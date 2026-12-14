@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from . import commands, errors, mcp_server, menu, prompts, registry, replies, roster, storage, tracker
+from . import commands, dashboard, errors, formfill, mcp_server, menu, prompts, registry, replies, roster, storage, tracker
 
 
 # Every command: its name, what it does, and what it takes.
@@ -22,6 +22,8 @@ COMMANDS = [
     ('checkform', 'read a broker\'s form and say what it would take from you, before you fill it', [('ref', {}), ('url', dict(nargs='?', default='', help='another page of their form, if the one on record is wrong'))]),
     ('send', 'send the drafts from your own mailbox', [('--limit', dict(type=int, default=20))]),
     ('forms', 'brokers with no email: their form and your details, ready to paste', [('--limit', dict(type=int, default=10)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
+    ('fill', 'open each broker form in a browser and fill in your details; you do the CAPTCHA and press submit', [('--limit', dict(type=int, default=10)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
+    ('dashboard', 'a page in your browser: where everything stands, and a button for every command', [('--port', dict(type=int, default=0, help='a fixed port; default: any free one')), ('--no-browser', dict(action='store_true', help='print the address instead of opening it'))]),
     ('update-list', '(maintainers) write the bundled brokers.json', [('file', dict(nargs='?', default=str(registry.BUNDLED_LIST))), ('--from', dict(dest='files', action='append', default=[], metavar='KEY=FILE', help='a registry file downloaded by hand, for example or=oregon.csv'))]),
     ('sent', 'record that you sent drafts yourself', [('refs', dict(nargs='+', help='references, or "all"; REF:LABEL when several emails wait for one request'))]),
     ('reply', 'read a broker reply and get your answer', [('ref', dict(nargs='?', help='the req-... reference; leave out if the reply contains it')), ('file', dict(nargs='?', help='file with the reply text; otherwise paste it'))]),
@@ -59,6 +61,8 @@ def run_cli(argv=None):
             pass
     if args.command in (None, 'mcp', 'update-list'):
         return menu.menu() if not args.command else mcp_server.mcp_serve() if args.command == 'mcp' else commands.do_update_list(args)
+    if args.command == 'dashboard':  # its buttons run commands of their own, and each takes the lock for itself
+        return commands.attempt(lambda: dashboard.serve(args.port, not args.no_browser))
     if args.command == 'persona':  # takes the state only to read and to record: a session is minutes of browsing
         return commands.attempt(lambda: commands.do_persona(args.action, args.name, args.minutes, args.show))
     if args.command in ('update', 'password'):  # touch no state
@@ -80,6 +84,7 @@ def run_command(args):
         'add': lambda: print('Added ' + roster.add_broker(state, args.name, args.email, args.website)),
         'letters': lambda: commands.do_letters(state, args.limit, args.match, args.everything), 'apps': lambda: prompts.show(roster.apps(state, args.text)), 'find': lambda: commands.do_find(state, args.text), 'list': lambda: commands.do_list(state, args.text, args.page, args.hide, args.theirs), 'skip': lambda: commands.do_skip(state, args.text, args.undo),
         'business': lambda: commands.do_business(state, args.switch), 'noid': lambda: commands.do_noid(state, args.ref), 'checkform': lambda: commands.do_checkform(state, args.ref, args.url), 'send': lambda: commands.do_send(state, args.limit), 'forms': lambda: commands.do_forms(state, args.limit, args.match),
+        'fill': lambda: print('\nSubmitted: ' +(', '.join(formfill.fill_forms(state, args.limit, args.match)) or 'nothing')),
         'sent': lambda: print('Marked as sent: ' + (', '.join(tracker.record_sent(state, args.refs)) or 'nothing')), 'reply': lambda: commands.do_reply(state, args.ref, args.file), 'auto': lambda: commands.do_auto(state, args.limit, args.send, args.inbox), 'inbox': lambda: commands.do_inbox(state),
         'teach': lambda: print('Learned. Rules you taught it: ' + str(replies.teach(state, args.kind, args.phrase)['rules_you_taught']) + '. Run "share" to give them to everyone.'),
         'share': lambda: print('\n'.join(replies.share(state)) or 'Nothing taught yet.'),

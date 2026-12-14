@@ -1,6 +1,8 @@
 """The send page and the forms page: plain HTML with copy buttons, no setup needed."""
 
 import html
+import os
+import time
 import urllib.parse
 
 from . import formcheck, person, records, storage
@@ -12,7 +14,10 @@ def refresh_pages(state):
     if state.get('profile'):
         for name, write in (('send.html', write_send_page), ('forms.html', write_forms_page)):
             if (storage.home() / 'outbox' / name).exists():
-                write(state)
+                try:
+                    write(state)
+                except OSError:  # a page is a convenience: one that cannot be written now is written at the next save
+                    pass
 
 
 # The copy buttons. Browsers differ: the modern clipboard can be missing or refused, so there is an older method
@@ -61,8 +66,20 @@ PAGE = ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="wid
 
 
 def write_page(name, title, heading, intro, cards):
-    storage.outbox(name).write_text(PAGE % (title, len(cards), heading, intro, ''.join(cards)) + COPY_SCRIPT, encoding='utf-8')
-    return str(storage.outbox(name))
+    """Write the page whole and then put it in place. On Windows a virus scanner, the search indexer or a sync program
+    often holds a file it has just seen being written for a moment, so a page rewritten soon after is refused
+    (PermissionError); a short wait and another try gets through."""
+    page, temp = storage.outbox(name), storage.outbox(name + '.tmp')
+    for attempt in range(6):
+        try:
+            temp.write_text(PAGE % (title, len(cards), heading, intro, ''.join(cards)) + COPY_SCRIPT, encoding='utf-8')
+            os.replace(temp, page)
+            return str(page)
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.25 * (attempt + 1))
+    return str(page)
 
 
 def mailto(to, subject, body):

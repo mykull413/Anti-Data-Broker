@@ -1,0 +1,101 @@
+# Running it on Windows
+
+Run these from this project folder in PowerShell.
+
+## 1. Set up (once)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\setup.ps1
+```
+
+It asks for:
+
+- **Your full legal name.**
+- **The address the letters come from.** A separate free mailbox keeps broker replies out of your main inbox.
+- **Other emails brokers may know you by.** Put your real, long-used addresses here. If the sending address is new and only for these requests, answer yes when asked: brokers then look you up by your real addresses only.
+- **Where you live.** This picks the law your letters quote.
+- **An app password for the sending mailbox.** It is saved encrypted with Windows DPAPI, so only your Windows account on this PC can read it.
+
+Then it checks that it can log in to the mailbox (read-only) and creates a daily task in Task Scheduler.
+
+Options: `-Limit 40` sets how many new letters go out per day. `-At 09:00` sets the time of the daily run.
+
+## 2. Every day, automatically
+
+The task runs `windows\run-daily.ps1`. It refreshes the broker list, writes and sends the next batch of letters, reads replies, and sends reminders to brokers that are late. Logs are in `%USERPROFILE%\.fuck_data_brokers\logs`.
+
+To run it by hand:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\run-daily.ps1
+```
+
+## 3. Forms, when you have time
+
+```powershell
+py fuck_data_brokers.py fill
+```
+
+A browser window opens with its own profile, separate from your everyday browser. For each broker that only takes a web form, it:
+
+- fills in your name, emails, place, "delete" and "do not sell", and "myself"
+- outlines in green what it filled in
+- outlines in orange what is yours to do: the CAPTCHA, sworn statements, and anything your letters never gave them, such as a phone number
+
+You check the form and press the broker's submit button. Then, in the terminal, type:
+
+- `d`: you submitted it
+- Enter: fill the page again, for example after you clicked "Next" or got to the actual form
+- `s`: skip it for now
+- `n`: the form demands ID. The request carries on in writing instead.
+- `q`: stop
+
+`--limit 10` sets how many forms per session. `--match "name"` picks brokers by name.
+
+## The dashboard
+
+Double-click **Data broker dashboard** on your desktop, or run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\dashboard.ps1
+```
+
+A page opens in your browser. It shows:
+
+- every request: where it stands, its dates, its history, and the broker's form link
+- totals at the top. Click one to show only those requests.
+- the daily run's log
+
+It also has a button for every command. Commands that need typing (fill, setup, the classic menu) open in a console window of their own.
+
+It runs on this PC only (127.0.0.1) and needs a secret key that changes every time it starts, so no website can press its buttons. A small minimized PowerShell window keeps it running. Close that window to stop it.
+
+## Other useful commands
+
+```powershell
+py fuck_data_brokers.py status
+```
+
+```powershell
+py fuck_data_brokers.py list
+```
+
+```powershell
+py fuck_data_brokers.py reply
+```
+
+## Stop everything
+
+```powershell
+powershell -ExecutionPolicy Bypass -File windows\remove.ps1
+```
+
+This removes the daily task and the saved password. Your request history stays. Also revoke the app password in your email account's settings.
+
+## Getting the latest broker list and fixes
+
+This folder is a git copy of https://github.com/gary23w/f-ck_data_brokers on a branch called `local-setup`. To pull in the author's updates:
+
+```powershell
+git pull origin main
+```
