@@ -56,6 +56,13 @@ class BringOverTests(FdbCase):
         self.assertTrue((self.old / 'state.json').exists() and self.secret.exists(), 'the old copy is a backup')
         self.assertTrue((self.old / moving.NOTE).exists())
 
+    def test_the_moved_note_stays_in_the_old_folder(self):
+        moving.bring_over(self.old, self.secret, self.new)
+        self.assertFalse((self.new / moving.NOTE).exists())
+        again = Path(self.folder.name, 'second', 'data')  # copying from that old folder once more: the note stays behind
+        moving.bring_over(self.old, self.secret, again)
+        self.assertFalse((again / moving.NOTE).exists())
+
     def test_folder_with_records_of_its_own_is_left_alone(self):
         self.new.mkdir(parents=True)
         (self.new / 'state.json').write_text('{"mine": 1}')

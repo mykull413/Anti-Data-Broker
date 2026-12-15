@@ -18,6 +18,7 @@ the SHA-256 python.org publishes, and kept in build\\cache for the next build.""
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -99,10 +100,34 @@ def python_files(package):
     return out
 
 
+def installed_data_folders():
+    """The data folders of the copies installed on this PC, found through their daily tasks."""
+    folders = []
+    try:
+        listed = subprocess.run(['schtasks.exe', '/Query', '/FO', 'CSV', '/NH'], capture_output=True, text=True).stdout
+    except OSError:
+        return folders
+    for line in listed.splitlines():
+        name = line.split('","', 1)[0].strip('"').lstrip('\\')
+        if not name.startswith('Anti Data Broker'):
+            continue
+        xml = subprocess.run(['schtasks.exe', '/Query', '/TN', name, '/XML'], capture_output=True, text=True).stdout
+        for match in re.findall(r'([A-Za-z]:\\[^"<]*?)\\anti_data_broker\.py', xml):
+            for folder in [Path(match), *Path(match).parents]:
+                if (folder / 'Setup.cmd').is_file():
+                    folders.append(folder / 'data')
+                    break
+    return folders
+
+
 def own_details():
-    """The strings that would give away whose copy this is: from your own profile, if this folder has one."""
+    """The strings that would give away whose copy this is: from your own profile, wherever it is on this PC (this
+    project's data folders, and every installed copy that has a daily task)."""
     found = set()
-    for folder in (ROOT / 'data', Path(os.environ.get('FDB_HOME', '') or ROOT / 'data')):
+    places = [ROOT / 'data', *sorted(ROOT.glob('data-*')), *installed_data_folders()]
+    if os.environ.get('FDB_HOME'):
+        places.append(Path(os.environ['FDB_HOME']))
+    for folder in places:
         try:
             profile = json.loads((folder / 'state.json').read_text(encoding='utf-8')).get('profile') or {}
         except (OSError, ValueError):

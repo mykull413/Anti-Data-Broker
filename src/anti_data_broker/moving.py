@@ -11,8 +11,8 @@ from pathlib import Path
 
 from . import errors, storage
 
-SKIP = {'state.lock', '__pycache__'}  # the lock belongs to the folder it sits in; nothing else is left behind
-NOTE = 'MOVED-TO-ANTI-DATA-BROKER.txt'
+NOTE = 'MOVED-TO-ANTI-DATA-BROKER.txt'  # left in the old folder; never carried into the new one
+SKIP = {'state.lock', '__pycache__', NOTE}  # the lock belongs to the folder it sits in; nothing else is left behind
 
 
 def fingerprint(file):
