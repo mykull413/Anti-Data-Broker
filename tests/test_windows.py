@@ -124,3 +124,40 @@ class WindowlessTests(FdbCase):
 
     def test_no_dashboard_running_means_none(self):
         self.assertIsNone(dashboard.running_already())
+
+
+class TwoCopiesTests(unittest.TestCase):
+    """Each extracted copy is one person's: a second copy on the same PC gets its own task, never the first one's."""
+
+    def setUp(self):
+        self.tasks = {}
+
+        def schtasks(*words):
+            done = mock.Mock(returncode=0, stdout='', stderr='')
+            if words[:3] == ('/Query', '/FO', 'CSV'):
+                done.stdout = ''.join('"\\' + name + '","N/A","Ready"\n' for name in self.tasks)
+            elif words[0] == '/Query' and '/XML' in words:
+                done.stdout = '<Arguments>"' + self.tasks.get(words[2], '') + '\\anti_data_broker.py" daily</Arguments>'
+            return done
+        patch = mock.patch.object(winsys, 'schtasks', side_effect=schtasks)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def name_for(self, folder):
+        with mock.patch.object(storage, 'install_folder', return_value=Path(folder)):
+            return winsys.task_name_for(), winsys.my_tasks()
+
+    def test_first_copy_gets_the_plain_name(self):
+        self.assertEqual(self.name_for('D:/Docs/AntiDataBroker'), ('Anti Data Broker (daily)', []))
+
+    def test_a_copy_keeps_its_own_task(self):
+        self.tasks['Anti Data Broker (daily)'] = 'D:\\Docs\\AntiDataBroker\\app'
+        self.assertEqual(self.name_for('D:/Docs/AntiDataBroker'), ('Anti Data Broker (daily)', ['Anti Data Broker (daily)']))
+
+    def test_a_second_copy_gets_a_name_of_its_own(self):
+        self.tasks['Anti Data Broker (daily)'] = 'D:\\Docs\\AntiDataBroker\\app'
+        self.assertEqual(self.name_for('D:/Docs/AntiDataBroker (1)'), ('Anti Data Broker (daily, AntiDataBroker (1))', []))
+
+    def test_a_similar_folder_name_is_not_ours(self):
+        self.assertFalse(winsys.ours('"D:\\Docs\\AntiDataBroker2\\app\\anti_data_broker.py"', 'D:/Docs/AntiDataBroker'))
+        self.assertTrue(winsys.ours('"D:\\Docs\\AntiDataBroker\\app\\anti_data_broker.py"', 'D:/Docs/AntiDataBroker'))

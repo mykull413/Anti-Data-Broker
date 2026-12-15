@@ -94,15 +94,15 @@ def install(limit=40, at='09:00'):
           'The PC needs to be on, or it runs when it next is. Logs go to ' + str(storage.home() / 'logs'))
     if ask('Set up the daily run?'):
         try:
-            winsys.make_task(limit, at)
-            print('Done. It shows in Task Scheduler as "' + winsys.TASK_NAME + '".')
+            name = winsys.make_task(limit, at)
+            print('Done. It shows in Task Scheduler as "' + name + '".')
         except errors.Oops as problem:
             print(problem)
 
     heading('5. Desktop shortcut')
     try:
-        winsys.make_shortcut()
-        print('Added "' + winsys.APP_NAME + '" to your desktop. It opens the dashboard: where everything stands, and a button\n'
+        link = winsys.make_shortcut()
+        print('Added "' + link.stem + '" to your desktop. It opens the dashboard: where everything stands, and a button\n'
               'for everything. It runs in the background with no window; press Stop on the page to close it.')
     except errors.Oops as problem:
         print(problem)

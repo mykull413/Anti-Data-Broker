@@ -181,29 +181,78 @@ def task_exists(name):
     return schtasks('/Query', '/TN', name).returncode == 0
 
 
+def folder_label():
+    """The program folder's own name ("AntiDataBroker", "AntiDataBroker (1)"), to tell copies apart."""
+    top = storage.install_folder() or launcher().parent
+    return top.name
+
+
+def ours(text, folder=None):
+    """True when a task's or shortcut's command line points into this program folder. Each extracted copy of the
+    folder is one person's, so two copies on one PC each keep their own task and shortcut."""
+    folder = str(folder or storage.install_folder() or launcher().parent).replace('/', '\\').rstrip('\\').lower()
+    text = str(text).replace('/', '\\').lower()
+    return any(folder + end in text for end in ('\\', '"'))
+
+
+def app_tasks():
+    """The names of this program's tasks on this PC (any copy's, and the ones from before the rename)."""
+    listed = schtasks('/Query', '/FO', 'CSV', '/NH')
+    names = []
+    for line in (listed.stdout or '').splitlines():
+        name = line.split('","', 1)[0].strip('"').lstrip('\\')
+        if name.startswith(APP_NAME) or name in OLD_TASK_NAMES:
+            names.append(name)
+    return names
+
+
+def my_tasks():
+    return [name for name in app_tasks() if ours(schtasks('/Query', '/TN', name, '/XML').stdout or '')]
+
+
+def task_name_for():
+    """This copy's task name: the one it already has, else the plain name when that is free, else the plain name with
+    this folder's name added (a second copy on the same PC must not replace the first one's task)."""
+    mine = [name for name in my_tasks() if name not in OLD_TASK_NAMES]
+    if mine:
+        return mine[0]
+    taken = set(app_tasks())
+    if TASK_NAME not in taken:
+        return TASK_NAME
+    name = APP_NAME + ' (daily, ' + folder_label() + ')'
+    number = 2
+    while name in taken:
+        name, number = APP_NAME + ' (daily, ' + folder_label() + ' ' + str(number) + ')', number + 1
+    return name
+
+
 def make_task(limit=40, at='09:00'):
-    """Create (or replace) the daily task. It runs this program windowless: `daily` sends, reads and logs."""
-    for old in OLD_TASK_NAMES:
-        if task_exists(old):
+    """Create (or replace) this copy's daily task. It runs this program windowless: `daily` sends, reads and logs.
+    Returns the task's name."""
+    name = task_name_for()
+    for old in my_tasks():
+        if old in OLD_TASK_NAMES:  # this folder's task from before the rename
             schtasks('/Delete', '/TN', old, '/F')
     command = program('daily', '--limit', str(int(limit)), windowless=True)
     xml = task_xml(command[0], subprocess.list2cmdline(command[1:]), str(launcher().parent), at,
-                   'Sends data broker deletion letters and reads replies (' + APP_NAME + ').')
+                   'Sends data broker deletion letters and reads replies (' + APP_NAME + ', ' + folder_label() + ').')
     handle, file = tempfile.mkstemp(suffix='.xml')
     try:
         with os.fdopen(handle, 'w', encoding='utf-16') as out:
             out.write(xml)
-        done = schtasks('/Create', '/TN', TASK_NAME, '/XML', file, '/F')
+        done = schtasks('/Create', '/TN', name, '/XML', file, '/F')
     finally:
         os.remove(file)
     if done.returncode != 0:
         raise errors.Oops('Windows would not create the daily task: ' + (done.stderr or done.stdout).strip())
+    return name
 
 
 def remove_tasks():
+    """Remove this copy's tasks only: another copy's task on the same PC stays."""
     removed = []
-    for name in (TASK_NAME,) + OLD_TASK_NAMES:
-        if task_exists(name) and schtasks('/Delete', '/TN', name, '/F').returncode == 0:
+    for name in my_tasks():
+        if schtasks('/Delete', '/TN', name, '/F').returncode == 0:
             removed.append(name)
     return removed
 
@@ -221,6 +270,23 @@ def ps_quote(text):
     return "'" + str(text).replace("'", "''") + "'"
 
 
+def shortcut_points_here(path):
+    """A shortcut file keeps its target and arguments as UTF-16 text: enough to see whether it opens this copy."""
+    try:
+        raw = Path(path).read_bytes()
+    except OSError:
+        return False
+    return ours(raw.decode('utf-16-le', errors='ignore')) or ours(raw.decode('latin-1'))
+
+
+def shortcut_name():
+    """This copy's shortcut: "Anti Data Broker.lnk", or with the folder's name added when another copy has that one."""
+    plain = desktop() / SHORTCUT
+    if not plain.exists() or shortcut_points_here(plain):
+        return SHORTCUT
+    return APP_NAME + ' (' + folder_label() + ').lnk'
+
+
 def make_shortcut():
     """An "Anti Data Broker" shortcut on the desktop that opens the dashboard, with no console window. Windows makes
     shortcuts only through its shell, so this one line goes to it; a command, not a script file, so no script policy
@@ -231,22 +297,28 @@ def make_shortcut():
             (where / old).unlink()
         except OSError:
             pass
+    name = shortcut_name()
     command = program('dashboard', windowless=True)
-    script = ('$s = (New-Object -ComObject WScript.Shell).CreateShortcut(' + ps_quote(where / SHORTCUT) + '); '
+    script = ('$s = (New-Object -ComObject WScript.Shell).CreateShortcut(' + ps_quote(where / name) + '); '
               '$s.TargetPath = ' + ps_quote(command[0]) + '; $s.Arguments = ' + ps_quote(subprocess.list2cmdline(command[1:])) + '; '
               '$s.WorkingDirectory = ' + ps_quote(launcher().parent) + '; '
               '$s.IconLocation = ' + ps_quote(Path(os.environ.get('WINDIR', 'C:\\Windows')) / 'System32' / 'shell32.dll') + " + ',21'; "
               '$s.Description = ' + ps_quote('Open the ' + APP_NAME + ' dashboard') + '; $s.Save()')
     done = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script], capture_output=True, text=True,
                           creationflags=NO_WINDOW)
-    if done.returncode != 0 or not (where / SHORTCUT).exists():
+    if done.returncode != 0 or not (where / name).exists():
         raise errors.Oops('Could not put the shortcut on the desktop (' + (done.stderr or '').strip()[:200] + ').')
-    return where / SHORTCUT
+    return where / name
 
 
 def remove_shortcut():
-    try:
-        (desktop() / SHORTCUT).unlink()
-        return True
-    except OSError:
-        return False
+    """Remove this copy's shortcuts only: another copy's stays."""
+    removed = False
+    for path in desktop().glob(APP_NAME + '*.lnk'):
+        if shortcut_points_here(path):
+            try:
+                path.unlink()
+                removed = True
+            except OSError:
+                pass
+    return removed
