@@ -18,7 +18,7 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 
-from . import clock, errors, extension, formcheck, formfill, laws, person, records, storage, tracker
+from . import addresses, clock, errors, extension, formcheck, formfill, laws, person, records, storage, tracker
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the fuck_data_brokers package
@@ -213,6 +213,65 @@ def copy_values(profile):
     return [[label, value] for label, value in pairs if value]
 
 
+# One line on what each request status means, for the dropdown under a row.
+STATE_NOTES = {
+    'draft': 'The letter is written and goes out with the next send (the daily run, or Send waiting letters).',
+    'form': 'They take requests only through their own form. It is on your Forms to do list.',
+    'form_waiting': 'They take requests only through their own form. It is on your Forms to do list.',
+    'sent': 'Your request went out. They have until the due date to answer; the tool chases them if they go quiet.',
+    'acknowledged': 'They confirmed they got it, but have not said it is done. The deadline still runs.',
+    'answered': 'They made an excuse, such as asking for ID, and the tool answered it. Waiting for them again.',
+    'answer_waiting': 'The tool wrote an answer to their reply. It goes out with the next send.',
+    'refused': 'They refused even after the tool answered back. Next step: a complaint to the regulator.',
+    'bounced': 'The email to them bounced, so the address no longer works. A form or another address is needed.',
+    'done': 'They say your data is deleted. The tool asks again in a while, because brokers buy the same data again.',
+    'no_record': 'They say they hold nothing on you. The tool asks again in a while, in case that changes.',
+    'id_wall': 'Their only way to opt out wants a photo ID and there is no email to write to. Complain to the regulator.',
+    'late': 'Their deadline has passed without an answer. Chase late brokers sends a reminder.',
+}
+
+
+def state_note(row):
+    """The explanation for a request row's status."""
+    return STATE_NOTES['late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
+
+
+def broker_statuses(state, latest):
+    """Every broker on the list and where it stands for you. `latest` is the newest request row for each broker key."""
+    profile = state.get('profile') or {}
+    skipped, out = set(state.get('skip', [])), []
+    for key, broker in state['brokers'].items():
+        row = latest.get(key)
+        note = state_note(row) if row else ''
+        # A short status for the table (the same words the requests table uses), and the why for the row's dropdown.
+        if row:
+            status, kind = ('overdue', 'late') if row['overdue'] else ('form to fill in', 'form') if row['form_waiting'] else (row['words'], row['state'])
+        elif key in skipped:
+            status, kind, note = 'skipped by you', 'skip', 'You chose to skip it (Brokers: Un-skip to undo).'
+        elif broker.get('same_as'):
+            status, kind, note = 'covered by another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
+        elif key.startswith('app-'):
+            status, kind, note = 'big tech or app', 'skip', 'Social media, a shop or big tech: written to only if you name it.'
+        elif broker.get('business') and not state.get('business'):
+            status, kind, note = 'work contacts: off', 'skip', 'It sells the contact details of people at work. Written to only after Brokers: Write to them.'
+        elif profile.get('place') and profile['place'] not in broker.get('only', laws.PLACES):
+            status, kind, note = "Doesn't collect data on you", 'skip', 'It works only in places other than the one you chose in setup.'
+        elif broker.get('email'):
+            status, kind, note = 'not written to yet', 'todo', 'The daily run writes to it soon, 40 a day.'
+        elif addresses.form_url(broker):
+            status, kind, note = 'form only, not added', 'todo', 'It takes requests only by form. Add form-only brokers puts it on your forms list.'
+        else:
+            status, kind, note = 'no email or form', 'skip', 'No email address or form on record, so there is no way to write to it.'
+        out.append({'ref': row['ref'] if row else '', 'company': broker['name'], 'status': status, 'kind': kind, 'note': note,
+                    'sent': row['sent'] if row else '', 'due': row['due'] if row else '', 'theirs': row['theirs'] if row else '',
+                    'to': broker.get('email', ''), 'site': addresses.web_address(broker.get('website')) or '',
+                    'form': row['form'] if row else '', 'queued': row['queued'] if row else [], 'log': row['log'] if row else [], 'request': row})
+    out.sort(key=lambda b: b['company'].lower())
+    for b in out:
+        b['request'] = bool(b['request'])
+    return out
+
+
 def snapshot():
     """Everything the page shows, read from the saved state. Reading only: nothing is changed."""
     state = storage.load()
@@ -221,8 +280,8 @@ def snapshot():
     queued = {}
     for item in state.get('mail', []):
         queued.setdefault(item['ref'], []).append(item['label'])
-    rows = []
-    for request in state['requests'].values():
+    rows, latest = [], {}
+    for request in sorted(state['requests'].values(), key=lambda r: r.get('sent_at') or 0):
         broker = state['brokers'].get(request['broker']) or {}
         waiting_form = records.form_waiting(request)
         rows.append({'ref': request['ref'], 'company': broker.get('name', request['broker']), 'state': request['state'],
@@ -232,6 +291,10 @@ def snapshot():
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', [])})
+        if request['state'] == 'answered' and any(label.startswith('answer-') for label in rows[-1]['queued']):
+            rows[-1].update(state='answer_waiting', words=tracker.STATE_WORDS['answer_waiting'])
+        rows[-1]['note'] = state_note(rows[-1])
+        latest[request['broker']] = rows[-1]
     rows.sort(key=lambda r: (r['company'].lower(), r['ref']))
     counts = {}
     for row in rows:
@@ -242,7 +305,7 @@ def snapshot():
                     'location': ', '.join(profile[k] for k in ('city', 'region', 'country') if profile.get(k)),
                     'law': laws.LAW_NAME.get(profile.get('place'), '') if profile.get('place') else '', 'reply_only': bool(profile.get('reply_only'))},
         'brokers': {'known': len(state['brokers']), 'with_email': sum(1 for b in state['brokers'].values() if b.get('email')), 'business': bool(state.get('business'))},
-        'counts': counts, 'overdue': sum(1 for r in rows if r['overdue']), 'to_send': len(records.unsent(state)), 'requests': rows,
+        'counts': counts, 'overdue': sum(1 for r in rows if r['overdue']), 'to_send': len(records.unsent(state)), 'requests': rows, 'all_brokers': broker_statuses(state, latest),
         'queue': [{k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser')} for e in formfill.own_browser_queue(state)] if profile else [],
         'bookmark': formfill.bookmarklet(state) if profile else '',
         'extension': {'ready': extension.folder().is_dir(), 'folder': str(extension.folder())},
@@ -356,7 +419,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
 tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
-.pill.done,.pill.no_record{color:var(--good)}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.bounced,.pill.late{color:var(--bad)}
+.pill.done,.pill.no_record{color:var(--good)}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.bounced,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
 .detail td{background:var(--chip)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
@@ -372,15 +435,15 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
   <div class="tiles" id="tiles"></div>
   <div class="card">
     <div class="bar"><h2 style="margin:0;flex:1">Forms to do <span class="muted" id="fcount"></span></h2>
-      <button onclick="go('extension')">Set up the browser button</button></div>
+      <button id="extbtn" onclick="go('extension')">Set up the browser button</button></div>
     <div class="muted small" id="exthelp"></div>
-    <div class="muted small" style="margin-top:4px">No extension? Drag this to your bookmarks bar instead, and again when new forms appear: <a class="btn bm" id="bm" href="#" title="Drag this to your bookmarks bar">&#9998; Fill this form</a></div>
+    <div class="muted small" id="bmline" style="margin-top:4px">No extension? Drag this to your bookmarks bar instead, and again when new forms appear: <a class="btn bm" id="bm" href="#" title="Drag this to your bookmarks bar">&#9998; Fill this form</a></div>
     <div id="fcur" style="margin-top:12px"></div>
   </div>
   <div class="card">
     <div class="bar"><h2 style="margin:0;flex:1">Requests</h2>
       <input id="q" placeholder="Search company or reference" style="min-width:220px">
-      <select id="f"><option value="">All</option></select>
+      <select id="f"><option value="">All Requests</option></select>
       <button onclick="load()">Refresh</button></div>
     <table><thead><tr><th>Company</th><th>Where it stands</th><th>Sent</th><th>Due</th><th>Their no.</th><th>Ref</th></tr></thead><tbody id="rows"></tbody></table>
     <div class="muted small" id="shown"></div>
@@ -424,7 +487,8 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
 <script>
 const KEY=new URLSearchParams(location.search).get('t');history.replaceState(null,'','/');
 let data=null,filter='',selected=null,open=null;
-const TILES=[['sent','Sent, waiting',''],['draft','Letters to send','warn'],['form','Forms to fill','warn'],['acknowledged','"Received"',''],['answered','Answered excuse',''],['answer_waiting','Answer to send','warn'],['done','They say deleted','good'],['no_record','Hold nothing','good'],['refused','Refused twice','bad'],['bounced','Dead address','bad'],['id_wall','Form wants ID','bad']];
+const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms to Fill','warn'],['id_wall','Form wants ID','bad'],
+  ['acknowledged','Answered; "Received"',''],['answered','Answered; Gave Excuse',''],['done','Answered; "Data Deleted"','good'],['no_record','Answered; "No Data"','good'],['refused','Refused Twice','bad'],['bounced','Dead Address','bad']];
 const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
 const el=(tag,props,...kids)=>{const e=document.createElement(tag);Object.assign(e,props||{});for(const k of kids)e.append(k);return e};
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:Object.assign({'X-Key':KEY},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});return r.json()}
@@ -437,15 +501,29 @@ async function load(){
   $('sched').textContent=(data.next_run?'Next daily run: '+data.next_run+'. ':'')+data.to_send+' email(s) waiting to go. '+data.brokers.known+' brokers known, '+data.brokers.with_email+' by email.';
   const t=$('tiles');t.innerHTML='';
   const tile=(key,label,cls,n)=>{const d=el('div',{className:'tile '+cls+(filter===key?' on':'')},el('div',{className:'n',textContent:n}),el('div',{className:'l',textContent:label}));d.onclick=()=>{filter=filter===key?'':key;$('f').value=filter;load()};t.append(d)};
-  tile('','All requests','',data.requests.length);
-  for(const [k,l,c] of TILES){if(data.counts[k]||['sent','draft','form','done'].includes(k))tile(k,l,c,data.counts[k]||0)}
-  tile('late','Overdue',data.overdue?'bad':'',data.overdue);
-  const f=$('f');if(f.options.length<2){for(const [k,l] of TILES.concat([['late','Overdue']]))f.append(el('option',{value:k,textContent:l}))}
+  const total={brokers:data.all_brokers.length,'':data.requests.length,late:data.overdue};
+  for(const [k,l,c] of TILES)tile(k,l,k==='late'&&!data.overdue?'':c,k in total?total[k]:data.counts[k]||0);
+  const f=$('f');if(f.options.length<2){for(const [k,l] of TILES)if(k)f.append(el('option',{value:k,textContent:l}))}
   f.value=filter;rows();queue();
   $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
 }
 function rows(){
   const q=v('q').toLowerCase(),body=$('rows');body.innerHTML='';let n=0;
+  if(filter==='brokers'){
+    for(const b of data.all_brokers){if(q&&!(b.company.toLowerCase().includes(q)||b.ref.includes(q)))continue;n++;
+      const id='b:'+b.company+':'+b.ref,req=b.request?data.requests.find(r=>r.ref===b.ref):null;
+      const tr=el('tr',{className:'req'},el('td',{textContent:b.company}),el('td',{},el('span',{className:'pill '+b.kind,textContent:b.status})),
+        el('td',{textContent:b.sent||'—'}),el('td',{textContent:b.due||'—'}),el('td',{textContent:b.theirs||''}),el('td',{className:'ref',textContent:b.ref}));
+      tr.onclick=()=>{open=open===id?null:id;if(req){selected=req;$('sel').textContent=b.company+' · '+b.ref+' · '+b.status}rows()};
+      body.append(tr);
+      if(open===id){const td=el('td',{colSpan:6});
+        if(b.note)td.append(el('div',{className:'small',textContent:b.note}));
+        td.append(el('div',{className:'small',textContent:(b.to?'Email: '+b.to:'No email on record')+(b.queued.length?' · waiting to go: '+b.queued.join(', '):'')}));
+        if(/^https?:\/\//i.test(b.site))td.append(el('div',{className:'small'},'Website: ',el('a',{href:b.site,target:'_blank',rel:'noopener noreferrer',textContent:b.site})));
+        if(/^https:\/\//i.test(b.form))td.append(el('div',{className:'small'},'Form: ',el('a',{href:b.form,target:'_blank',rel:'noopener noreferrer',textContent:b.form})));
+        if(b.log.length)td.append(el('pre',{textContent:b.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
+    }
+    $('shown').textContent=n+' of '+data.all_brokers.length+' brokers shown';return}
   for(const r of data.requests){
     const key=r.form_waiting?'form':r.state;
     if(filter==='late'?!r.overdue:filter&&key!==filter)continue;
@@ -456,16 +534,19 @@ function rows(){
     tr.onclick=()=>{selected=r;open=open===r.ref?null:r.ref;$('sel').textContent=r.company+' · '+r.ref+' · '+(r.form_waiting?'form to fill in':r.words);rows()};
     body.append(tr);
     if(open===r.ref){const td=el('td',{colSpan:6});
+      if(r.note)td.append(el('div',{className:'small',textContent:r.note}));
       td.append(el('div',{className:'small',textContent:(r.to?'Email: '+r.to:'No email on record')+(r.queued.length?' · waiting to go: '+r.queued.join(', '):'')}));
       if(r.form){td.append(el('div',{className:'small'},'Form: ',el('a',{href:r.form,target:'_blank',rel:'noopener noreferrer',textContent:r.form})))}
       td.append(el('pre',{textContent:r.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
   }
   $('shown').textContent=n+' of '+data.requests.length+' shown';
 }
-const skipped=new Set();
+const skipped=new Set();let showSetup=false;
 function queue(){
   $('bm').href=data.bookmark||'#';
-  $('exthelp').textContent=data.extension.ready?'Browser button: its folder is '+data.extension.folder+'. Not in your browser yet? chrome://extensions, Developer mode, Load unpacked, that folder. It keeps itself up to date.':'Once: press Set up the browser button, then follow the steps it shows (about a minute).';
+  $('extbtn').hidden=data.extension.ready;$('bmline').hidden=data.extension.ready&&!showSetup;$('exthelp').innerHTML='';
+  if(data.extension.ready){const a=el('a',{href:'#',textContent:'Extension setup steps'});a.onclick=e=>{e.preventDefault();showSetup=true;$('bmline').hidden=false;go('extension')};$('exthelp').append('Browser button is set up and keeps itself up to date. ',a)}
+  else $('exthelp').textContent='Once: press Set up the browser button, then follow the steps it shows in Output (about a minute).';
   const todo=data.queue.filter(e=>!skipped.has(e.ref)),box=$('fcur');box.innerHTML='';
   $('fcount').textContent=data.queue.length?'('+data.queue.length+')':'';
   if(!todo.length){box.append(el('div',{className:'muted',textContent:data.queue.length?'You skipped the rest for now. Reload the page to see them again.':'No forms waiting.'}));return}
