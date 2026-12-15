@@ -9,3 +9,4 @@ message.txt
 # Your records, letters, logs and saved app password: they stay on your computer
 /data/
 /data.incoming/
+/data-*/
