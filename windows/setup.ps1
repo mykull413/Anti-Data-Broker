@@ -1,5 +1,5 @@
-# Guided setup on Windows: your details, your app password (saved encrypted), and a daily scheduled run.
-# Run from the project folder:
+# Guided setup on Windows: Python, your details, your app password (saved encrypted), a daily scheduled run and a
+# desktop shortcut. Double-click Setup.cmd in the main folder, or run from the project folder:
 #   powershell -ExecutionPolicy Bypass -File windows\setup.ps1
 param(
     [int]$Limit = 40,
@@ -7,6 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
+$Host.UI.RawUI.WindowTitle = "$AppName setup"
 
 function Ask-YesNo([string]$Question, [bool]$Default = $true) {
     $hint = if ($Default) { '[Y/n]' } else { '[y/N]' }
@@ -15,26 +16,53 @@ function Ask-YesNo([string]$Question, [bool]$Default = $true) {
     return $answer.Trim().ToLower().StartsWith('y')
 }
 
-Write-Host "`n== 1. Check Python ==" -ForegroundColor Cyan
-& (Get-PythonLauncher) -3 --version
+Write-Host "`n  $AppName" -ForegroundColor Green
+Write-Host '  Asks data brokers to delete what they hold about you, and keeps after them until they do.'
+Write-Host '  Everything you type stays on this computer.'
+
+Write-Host "`n== 1. Python ==" -ForegroundColor Cyan
+$python = $null
+try { $python = Get-PythonLauncher } catch {}
+if (-not $python) {
+    Write-Host 'Python 3 runs this tool, and it is not installed yet.'
+    $winget = Get-Command winget -ErrorAction SilentlyContinue
+    if ($winget -and (Ask-YesNo 'Install Python 3 now, from Microsoft''s app installer (winget)?')) {
+        & $winget.Source install --exact --id Python.Python.3.12 --scope user --accept-package-agreements --accept-source-agreements
+        try { $python = Get-PythonLauncher } catch {}
+    }
+    if (-not $python) {
+        Write-Host 'Install Python 3 from https://www.python.org/downloads/ (tick "Add python.exe to PATH"), then run Setup again.' -ForegroundColor Yellow
+        exit 1
+    }
+}
+& $python -3 --version
 
 Write-Host "`n== 2. Your details ==" -ForegroundColor Cyan
-Write-Host 'Enter your full legal name, the address the letters are sent from, and every other email brokers may know you by.'
-Write-Host 'Tip: a separate free mailbox for sending keeps broker replies out of your main inbox. Put your real addresses under "other emails".'
+Write-Host 'Best: make a new free Gmail account just for this. It sends the letters and gets the brokers'' replies,'
+Write-Host 'so none of it lands in your own inbox. Your real email addresses go under "other email addresses".'
 Invoke-Tool setup
+if ($LASTEXITCODE -ne 0) { Write-Host 'Setup stopped before your details were saved. Run Setup again.' -ForegroundColor Yellow; exit 1 }
 
 Write-Host "`n== 3. App password for the sending mailbox ==" -ForegroundColor Cyan
-Write-Host 'Create one in your email account''s security settings (two-step sign-in must be on):'
-Write-Host '  Gmail:   https://myaccount.google.com/apppasswords'
-Write-Host '  Outlook: https://account.microsoft.com/security  (Advanced security options > App passwords)'
-Write-Host '  Yahoo:   https://login.yahoo.com/account/security  (Generate app password)'
-Write-Host '  iCloud:  https://account.apple.com  (Sign-In and Security > App-Specific Passwords)'
-Write-Host 'It is saved encrypted so that only your Windows account on this PC can read it.'
+Write-Host 'The tool sends from that mailbox with an "app password": a code just for this tool, not your normal password.'
+Write-Host 'For Gmail:'
+Write-Host '  1. Sign in to the sending Gmail account in your browser.'
+Write-Host '  2. Turn on 2-Step Verification:  https://myaccount.google.com/signinoptions/twosv'
+Write-Host '  3. Create an app password:       https://myaccount.google.com/apppasswords'
+Write-Host "     Name it $AppName and copy the 16-letter code it shows."
+Write-Host '  4. Paste it below (right-click pastes). Nothing shows as you type; that is normal.'
+Write-Host 'Other providers: Outlook, Yahoo and iCloud have app passwords in their security settings too.'
+Write-Host 'The code is saved encrypted, so only your Windows account on this PC can read it.'
 if ((Test-Path $SecretFile) -and -not (Ask-YesNo 'An app password is already saved. Replace it?' $false)) {
     Write-Host 'Keeping the saved one.'
 } else {
     $secure = Read-Host 'App password' -AsSecureString
-    Save-AppPassword $secure
+    # Gmail shows the code in groups of four; the spaces are not part of it.
+    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+    try { $plain = ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)) -replace '\s', '' }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+    Save-AppPassword (ConvertTo-SecureString $plain -AsPlainText -Force)
+    $plain = $null
     Write-Host 'Saved.'
 }
 
@@ -43,23 +71,45 @@ try {
     $env:FDB_SMTP_PASS = Read-AppPassword
     Invoke-Tool inbox
 } finally { Remove-Item Env:FDB_SMTP_PASS -ErrorAction SilentlyContinue }
-if ($LASTEXITCODE -ne 0) { Write-Host 'The mailbox test did not pass. Check the app password and run setup again.' -ForegroundColor Yellow }
+if ($LASTEXITCODE -ne 0) { Write-Host 'The mailbox test did not pass. Check the app password and run Setup again.' -ForegroundColor Yellow }
 
-Write-Host "`n== 5. Daily schedule ==" -ForegroundColor Cyan
-Write-Host "Every day at $At it will write up to $Limit new letters, send them, read replies and chase late brokers."
-Write-Host "At $Limit a day the whole list takes about $([math]::Ceiling(960 / $Limit)) days."
-if (Ask-YesNo 'Create the daily task in Task Scheduler?') {
+Write-Host "`n== 5. Daily run ==" -ForegroundColor Cyan
+Write-Host "Every day at $At it writes up to $Limit new letters, sends them, reads replies and chases late brokers."
+Write-Host "At $Limit a day it works through the whole broker list in a few weeks. The PC needs to be on, or it runs when it next is."
+if (Ask-YesNo 'Set up the daily run?') {
+    foreach ($old in $OldTaskNames) {
+        if (Get-ScheduledTask -TaskName $old -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $old -Confirm:$false }
+    }
     $runner = Join-Path $PSScriptRoot 'run-daily.ps1'
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$runner`" -Limit $Limit" -WorkingDirectory $Root
     $trigger = New-ScheduledTaskTrigger -Daily -At $At
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 2)
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings `
-        -Description 'Sends data broker deletion letters and reads replies (fuck_data_brokers).' -Force | Out-Null
-    Write-Host "Created the task ""$TaskName"". Logs go to $LogDir"
+        -Description "Sends data broker deletion letters and reads replies ($AppName)." -Force | Out-Null
+    Write-Host "Done. It shows in Task Scheduler as ""$TaskName"". Logs go to $LogDir"
 }
 
-Write-Host "`n== Done ==" -ForegroundColor Green
-Write-Host 'Run once now:          powershell -ExecutionPolicy Bypass -File windows\run-daily.ps1'
-Write-Host 'Fill in broker forms:  py fuck_data_brokers.py fill'
-Write-Host 'See where things are:  py fuck_data_brokers.py status'
-Write-Host 'Stop everything:       powershell -ExecutionPolicy Bypass -File windows\remove.ps1'
+Write-Host "`n== 6. Desktop shortcut ==" -ForegroundColor Cyan
+$desktop = [Environment]::GetFolderPath('Desktop')
+$shell = New-Object -ComObject WScript.Shell
+foreach ($old in @('Data broker dashboard.lnk')) {   # from before the rename
+    $path = Join-Path $desktop $old
+    if ((Test-Path $path) -and $shell.CreateShortcut($path).Arguments -like '*dashboard.ps1*') { Remove-Item $path }
+}
+$link = $shell.CreateShortcut((Join-Path $desktop "$AppName.lnk"))
+$link.TargetPath = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$link.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'dashboard.ps1')`""
+$link.WorkingDirectory = $Root
+$link.IconLocation = (Join-Path $env:WINDIR 'System32\shell32.dll') + ',21'
+$link.Description = "Open the $AppName dashboard"
+$link.Save()
+Write-Host "Added ""$AppName"" to your desktop. It opens the dashboard: where everything stands, and a button for everything."
+
+Write-Host "`n== All set ==" -ForegroundColor Green
+Write-Host "Open the dashboard from the ""$AppName"" shortcut on your desktop."
+Write-Host 'Some brokers only take requests through a form on their website. They show under "Forms to do" in the dashboard,'
+Write-Host 'and its "Set up the browser button" fills those forms in for you with one click.'
+Write-Host 'To stop everything later: powershell -ExecutionPolicy Bypass -File windows\remove.ps1'
+if (Ask-YesNo 'Open the dashboard now?') {
+    Start-Process -FilePath $link.TargetPath -ArgumentList $link.Arguments -WorkingDirectory $Root
+}

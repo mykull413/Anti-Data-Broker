@@ -18,12 +18,12 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, errors, extension, formcheck, formfill, laws, person, records, storage, tracker
+from . import addresses, clock, errors, extension, formcheck, formfill, laws, person, records, roster, storage, tracker
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the fuck_data_brokers package
 PROJECT = PACKAGE_PARENT.parent if (PACKAGE_PARENT.parent / 'fuck_data_brokers.py').is_file() else Path.home()
-TASK_NAME = 'Data broker removal (daily)'
+TASK_NAMES = ('Anti Data Broker (daily)', 'Data broker removal (daily)')  # the second: made by a setup from before the rename
 RUN_TIMEOUT = 900  # seconds; a long send can take a while, at two seconds an email
 
 # What the buttons may run, and what each one takes. Nothing else is ever run.
@@ -181,12 +181,15 @@ def next_run():
     """When Task Scheduler runs the daily task next, or why it will not."""
     if os.name != 'nt' or not shutil.which('schtasks'):
         return ''
-    try:
-        found = subprocess.run(['schtasks', '/Query', '/TN', TASK_NAME, '/FO', 'LIST'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return ''
-    if found.returncode != 0:
-        return 'No daily task. Run windows\\setup.ps1 to create one.'
+    for name in TASK_NAMES:
+        try:
+            found = subprocess.run(['schtasks', '/Query', '/TN', name, '/FO', 'LIST'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return ''
+        if found.returncode == 0:
+            break
+    else:
+        return 'No daily task. Run Setup to create one.'
     lines = dict(line.split(':', 1) for line in found.stdout.splitlines() if ':' in line)
     status = lines.get('Status', '').strip()
     return (lines.get('Next Run Time', '').strip() + (' (' + status + ')' if status and status != 'Ready' else '')).strip()
@@ -231,6 +234,18 @@ STATE_NOTES = {
 }
 
 
+# The Status column says it the way the boxes at the top do, one at a time.
+STATUS_WORDS = {'sent': 'Sent; Waiting', 'late': 'Overdue', 'draft': 'Letter to Send', 'answer_waiting': 'Reply to Send', 'form': 'Form to Fill',
+                'form_waiting': 'Form to Fill', 'id_wall': 'Form wants ID', 'acknowledged': 'Answered; "Received"', 'answered': 'Answered; Gave Excuse',
+                'done': 'Answered; "Data Deleted"', 'no_record': 'Answered; "No Data"', 'refused': 'Refused Twice', 'bounced': 'Dead Address'}
+
+
+def status_words(row):
+    """The Status column's words for a request row."""
+    key = 'late' if row['overdue'] else 'form_waiting' if row['form_waiting'] else row['state']
+    return STATUS_WORDS.get(key, row['words'])
+
+
 def state_note(row):
     """The explanation for a request row's status."""
     return STATE_NOTES['late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
@@ -245,23 +260,23 @@ def broker_statuses(state, latest):
         note = state_note(row) if row else ''
         # A short status for the table (the same words the requests table uses), and the why for the row's dropdown.
         if row:
-            status, kind = ('overdue', 'late') if row['overdue'] else ('form to fill in', 'form') if row['form_waiting'] else (row['words'], row['state'])
+            status, kind = row['status'], 'late' if row['overdue'] else 'form' if row['form_waiting'] else row['state']
         elif key in skipped:
-            status, kind, note = 'skipped by you', 'skip', 'You chose to skip it (Brokers: Un-skip to undo).'
+            status, kind, note = 'Skipped by You', 'skip', 'You chose to skip it (Brokers: Un-skip to undo).'
         elif broker.get('same_as'):
-            status, kind, note = 'covered by another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
+            status, kind, note = 'Covered by Another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
         elif key.startswith('app-'):
-            status, kind, note = 'big tech or app', 'skip', 'Social media, a shop or big tech: written to only if you name it.'
-        elif broker.get('business') and not state.get('business'):
-            status, kind, note = 'work contacts: off', 'skip', 'It sells the contact details of people at work. Written to only after Brokers: Write to them.'
+            status, kind, note = 'Big Tech or App', 'skip', 'Social media, a shop or big tech: written to only if you name it.'
+        elif broker.get('business') and not roster.work_contacts_on(state):
+            status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; Brokers: Write to them turns them back on.'
         elif profile.get('place') and profile['place'] not in broker.get('only', laws.PLACES):
-            status, kind, note = "Doesn't collect data on you", 'skip', 'It works only in places other than the one you chose in setup.'
+            status, kind, note = "Doesn't Collect Data on You", 'skip', 'It works only in places other than the one you chose in setup.'
         elif broker.get('email'):
-            status, kind, note = 'not written to yet', 'todo', 'The daily run writes to it soon, 40 a day.'
+            status, kind, note = 'Not Written to Yet', 'todo', 'The daily run writes to it soon, 40 a day.'
         elif addresses.form_url(broker):
-            status, kind, note = 'form only, not added', 'todo', 'It takes requests only by form. Add form-only brokers puts it on your forms list.'
+            status, kind, note = 'Form Only, Not Added', 'todo', 'It takes requests only by form. Add form-only brokers puts it on your forms list.'
         else:
-            status, kind, note = 'no email or form', 'skip', 'No email address or form on record, so there is no way to write to it.'
+            status, kind, note = 'No Email or Form', 'skip', 'No email address or form on record, so there is no way to write to it.'
         out.append({'ref': row['ref'] if row else '', 'company': broker['name'], 'status': status, 'kind': kind, 'note': note,
                     'sent': row['sent'] if row else '', 'due': row['due'] if row else '', 'theirs': row['theirs'] if row else '',
                     'to': broker.get('email', ''), 'site': addresses.web_address(broker.get('website')) or '',
@@ -293,7 +308,7 @@ def snapshot():
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', [])})
         if request['state'] == 'answered' and any(label.startswith('answer-') for label in rows[-1]['queued']):
             rows[-1].update(state='answer_waiting', words=tracker.STATE_WORDS['answer_waiting'])
-        rows[-1]['note'] = state_note(rows[-1])
+        rows[-1]['note'], rows[-1]['status'] = state_note(rows[-1]), status_words(rows[-1])
         latest[request['broker']] = rows[-1]
     rows.sort(key=lambda r: (r['company'].lower(), r['ref']))
     counts = {}
@@ -304,7 +319,7 @@ def snapshot():
         'profile': {'name': profile.get('name', ''), 'sender': profile.get('email', ''), 'lookup': person.lookup_emails(profile) if profile else [],
                     'location': ', '.join(profile[k] for k in ('city', 'region', 'country') if profile.get(k)),
                     'law': laws.LAW_NAME.get(profile.get('place'), '') if profile.get('place') else '', 'reply_only': bool(profile.get('reply_only'))},
-        'brokers': {'known': len(state['brokers']), 'with_email': sum(1 for b in state['brokers'].values() if b.get('email')), 'business': bool(state.get('business'))},
+        'brokers': {'known': len(state['brokers']), 'with_email': sum(1 for b in state['brokers'].values() if b.get('email')), 'business': roster.work_contacts_on(state)},
         'counts': counts, 'overdue': sum(1 for r in rows if r['overdue']), 'to_send': len(records.unsent(state)), 'requests': rows, 'all_brokers': broker_statuses(state, latest),
         'queue': [{k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser')} for e in formfill.own_browser_queue(state)] if profile else [],
         'bookmark': formfill.bookmarklet(state) if profile else '',
@@ -393,7 +408,7 @@ def serve(port=0, open_browser=True):
 
 PAGE = r'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Data broker dashboard</title>
+<title>Anti Data Broker</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#5d6472;--line:#e2e5ea;--accent:#1f5fd6;--good:#147a3d;--warn:#a15c00;--bad:#b42318;--chip:#eef1f5}
 @media (prefers-color-scheme:dark){:root{--bg:#121417;--card:#1b1e23;--ink:#e8eaee;--muted:#9aa3b2;--line:#2c3139;--accent:#6ea0ff;--good:#4cc27a;--warn:#f0a23a;--bad:#ff6b5e;--chip:#252a31}}
@@ -420,7 +435,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
 .pill.done,.pill.no_record{color:var(--good)}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.bounced,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
-.detail td{background:var(--chip)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
+.detail td{background:var(--chip)}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .err{color:var(--bad)}a{color:var(--accent)}
@@ -428,7 +443,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
 .fname{font-size:18px;font-weight:650}.badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--warn)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.chips button{font-size:13px;padding:4px 9px}
 </style></head><body>
-<header><h1>Data broker dashboard</h1><div class="who" id="who">Loading...</div></header>
+<header><h1>Anti Data Broker</h1><div class="who" id="who">Loading...</div></header>
 <main>
 <section style="display:grid;gap:18px;align-content:start">
   <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><pre class="out" id="log"></pre></div>
@@ -445,7 +460,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
       <input id="q" placeholder="Search company or reference" style="min-width:220px">
       <select id="f"><option value="">All Requests</option></select>
       <button onclick="load()">Refresh</button></div>
-    <table><thead><tr><th>Company</th><th>Where it stands</th><th>Sent</th><th>Due</th><th>Their no.</th><th>Ref</th></tr></thead><tbody id="rows"></tbody></table>
+    <table><thead><tr><th>Company</th><th>Status</th><th>Sent</th><th>Due</th><th>Their no.</th><th>Ref</th></tr></thead><tbody id="rows"></tbody></table>
     <div class="muted small" id="shown"></div>
   </div></section>
 <aside style="display:grid;gap:18px;align-content:start">
@@ -478,7 +493,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
       <div class="row">Work-contact sellers: <button onclick="go('business',{switch:'on'})">Write to them</button><button onclick="go('business',{switch:'off'})">Leave them out</button></div>
     </div>
     <div class="group"><h2>You and the tool</h2>
-      <div class="row"><button onclick="win('setup')">Edit my details</button><button onclick="win('menu')">Classic menu</button></div>
+      <div class="row"><button onclick="win('setup')">Edit my details</button></div>
       <div class="row"><button onclick="go('more')">Free official steps</button><button onclick="go('update')">Check for updates</button></div>
     </div>
   </div>
@@ -521,7 +536,7 @@ function rows(){
         td.append(el('div',{className:'small',textContent:(b.to?'Email: '+b.to:'No email on record')+(b.queued.length?' · waiting to go: '+b.queued.join(', '):'')}));
         if(/^https?:\/\//i.test(b.site))td.append(el('div',{className:'small'},'Website: ',el('a',{href:b.site,target:'_blank',rel:'noopener noreferrer',textContent:b.site})));
         if(/^https:\/\//i.test(b.form))td.append(el('div',{className:'small'},'Form: ',el('a',{href:b.form,target:'_blank',rel:'noopener noreferrer',textContent:b.form})));
-        if(b.log.length)td.append(el('pre',{textContent:b.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
+        if(b.log.length)td.append(el('div',{className:'loghead',textContent:'Log'}),el('pre',{textContent:b.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
     }
     $('shown').textContent=n+' of '+data.all_brokers.length+' brokers shown';return}
   for(const r of data.requests){
@@ -529,15 +544,15 @@ function rows(){
     if(filter==='late'?!r.overdue:filter&&key!==filter)continue;
     if(q&&!(r.company.toLowerCase().includes(q)||r.ref.includes(q)))continue;
     n++;
-    const tr=el('tr',{className:'req'},el('td',{textContent:r.company}),el('td',{},el('span',{className:'pill '+(r.overdue?'late':key),textContent:r.overdue?'overdue':(r.form_waiting?'form to fill in':r.words)})),
+    const tr=el('tr',{className:'req'},el('td',{textContent:r.company}),el('td',{},el('span',{className:'pill '+(r.overdue?'late':key),textContent:r.status})),
       el('td',{textContent:r.sent||'—'}),el('td',{textContent:r.due||'—'}),el('td',{textContent:r.theirs||''}),el('td',{className:'ref',textContent:r.ref}));
-    tr.onclick=()=>{selected=r;open=open===r.ref?null:r.ref;$('sel').textContent=r.company+' · '+r.ref+' · '+(r.form_waiting?'form to fill in':r.words);rows()};
+    tr.onclick=()=>{selected=r;open=open===r.ref?null:r.ref;$('sel').textContent=r.company+' · '+r.ref+' · '+r.status;rows()};
     body.append(tr);
     if(open===r.ref){const td=el('td',{colSpan:6});
       if(r.note)td.append(el('div',{className:'small',textContent:r.note}));
       td.append(el('div',{className:'small',textContent:(r.to?'Email: '+r.to:'No email on record')+(r.queued.length?' · waiting to go: '+r.queued.join(', '):'')}));
       if(r.form){td.append(el('div',{className:'small'},'Form: ',el('a',{href:r.form,target:'_blank',rel:'noopener noreferrer',textContent:r.form})))}
-      td.append(el('pre',{textContent:r.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
+      td.append(el('div',{className:'loghead',textContent:'Log'}),el('pre',{textContent:r.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
   }
   $('shown').textContent=n+' of '+data.requests.length+' shown';
 }

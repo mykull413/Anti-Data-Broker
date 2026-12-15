@@ -1,10 +1,10 @@
 """Manual mode, for humans: the paged menu."""
 
-from . import commands, intro, pages, prompts, roster, storage, tracker
+from . import commands, pages, prompts, roster, storage, tracker
 
 
 BANNER = '''
-  Fuck Data Brokers
+  Anti Data Broker
   Because "We value your privacy" is the funniest thing a data broker ever wrote.
 '''
 
@@ -15,10 +15,6 @@ MENU = [('setup', 'Set up or edit my details', commands.do_setup), ('brokers', '
 
 
 def menu():
-    try:
-        intro.show_first_run_agent()
-    except KeyboardInterrupt:  # Ctrl+C skips the intro, not the tool; its own finally gives the cursor back
-        print()
     print(BANNER)
     pages = ((0, 4, 'Get started'), (4, 8, 'Manage requests'), (8, len(MENU), 'More tools'))
     page = 0

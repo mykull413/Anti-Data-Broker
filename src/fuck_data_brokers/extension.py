@@ -14,10 +14,10 @@ import subprocess
 from . import formfill, storage
 
 
-NAME = 'Data broker form filler'
+NAME = 'Anti Data Broker form filler'
 MANIFEST = {
     'manifest_version': 3, 'name': NAME, 'version': '1.0',
-    'description': 'Fills in the data broker opt-out form you have open, from your fuck_data_brokers details. Acts only when you click it.',
+    'description': 'Fills in the data broker opt-out form you have open, from your Anti Data Broker details. Acts only when you click it.',
     'permissions': ['activeTab', 'scripting'],
     'action': {'default_title': 'Fill in this data broker form'},
     'background': {'service_worker': 'background.js'},

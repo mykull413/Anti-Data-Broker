@@ -127,7 +127,7 @@ def find_brokers(state, text='', limit=50):
     # went out has the last word for its broker.
     asked = {r['broker']: 'already asked' if went(r) else 'form sheet written, not submitted' if r.get('via') == 'form' else 'letter written, not sent'
              for r in sorted(state['requests'].values(), key=went)}
-    later = 'not asked yet' if state.get('business') else 'sells work contacts; written to only after "business on"'
+    later = 'not asked yet' if work_contacts_on(state) else 'sells work contacts; turned off ("business on" writes to them)'
     letters = {}  # issue 115: the reference a reply needs, when the broker rewrote the subject line
     for r in sorted(state['requests'].values(), key=lambda r: r.get('sent_at') or 0):
         letters.setdefault(r['broker'], []).append({'ref': r['ref'], 'state': r['state'], 'sent': clock.day(r['sent_at']) if r.get('sent_at') else '', 'theirs': r.get('their_ref', '')})
@@ -138,7 +138,12 @@ def find_brokers(state, text='', limit=50):
 
 
 WORK_CONTACTS = ('Some companies sell the contact details of people at work: name, job, work email and phone, to sales teams. '
-                 'They are on the list, but nobody writes to them unless they choose to. Turn it on if a work address of yours could be in such a list.')
+                 'They are written to like any other broker. Turn it off if no work address or job of yours could be in such a list.')
+
+
+def work_contacts_on(state):
+    """Letters go to work-contact sellers unless the person turned them off ("business off"). On by default in Anti Data Broker."""
+    return state.get('business') is not False
 
 
 def business(state, on=None):
@@ -148,13 +153,13 @@ def business(state, on=None):
         state['business'] = bool(on)
     if on is False:
         unwanted_business(state)
-    return {'written_to': bool(state.get('business')), 'companies': sum(1 for b in state['brokers'].values() if b.get('business') and not b.get('same_as')), 'what': WORK_CONTACTS}
+    return {'written_to': work_contacts_on(state), 'companies': sum(1 for b in state['brokers'].values() if b.get('business') and not b.get('same_as')), 'what': WORK_CONTACTS}
 
 
 def unwanted_business(state):
-    """Unless the person turned work-contact sellers on, a first letter to one that nobody has seen yet is thrown away:
+    """Once the person turned work-contact sellers off, a first letter to one that nobody has seen yet is thrown away:
     after "business off", and after a list update marks a company already on their list as one. Returns how many."""
-    if state.get('business'):
+    if work_contacts_on(state):
         return 0
     gone = [ref for ref, r in state['requests'].items() if state['brokers'].get(r['broker'], {}).get('business') and r['state'] == 'draft' and not r['sent_at']]
     for ref in gone:

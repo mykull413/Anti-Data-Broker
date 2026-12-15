@@ -31,7 +31,7 @@ class AgentIntroTests(unittest.TestCase):
                 intro.show_first_run_agent()
                 self.assertEqual(output.getvalue(), first)
 
-    def test_ctrl_c_during_the_animation_skips_it_and_gives_the_cursor_back(self):
+    def test_the_menu_starts_without_the_animated_intro(self):
         class Terminal(io.StringIO):
             encoding = "utf-8"
 
@@ -46,7 +46,6 @@ class AgentIntroTests(unittest.TestCase):
                     patch.object(time, "sleep", side_effect=KeyboardInterrupt), patch.object(prompts, "read_prompt", side_effect=EOFError), \
                     contextlib.redirect_stdout(output):
                 menu.menu()
-            intro, _, after = output.getvalue().partition("\033[?25h")
-            self.assertIn("\033[?25l", intro, "the animation had started")
-            self.assertIn("Get started (1/3)", after, "the menu still comes after Ctrl+C")
-            self.assertTrue((Path(directory) / "intro-seen").exists(), "a skipped intro counts as seen")
+            # Anti Data Broker leaves the animated intro out of the menu: it goes straight to the options.
+            self.assertNotIn("\033[?25l", output.getvalue(), "no animation")
+            self.assertIn("Get started (1/3)", output.getvalue())

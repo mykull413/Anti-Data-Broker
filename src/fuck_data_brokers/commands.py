@@ -13,8 +13,25 @@ from pathlib import Path
 from . import VERSION, addresses, errors, formcheck, inbound, laws, outbound, pages, person, persona, prompts, records, registry, replies, roster, storage, tracker
 
 
-def pick_place(default):
+def pick_place(default, guess=''):
+    """Which law the letters use. With a `guess` from the country and state typed just before, one Enter accepts it;
+    typing list (or a number or name from it) picks another. With no guess, the whole list."""
     keys = list(laws.PLACES)
+    if guess in keys:
+        print('Your requests will use the law for: ' + laws.PLACES[guess][0] + '. Press Enter to accept, or type list to choose another.')
+        while True:
+            answer = prompts.ask('Location for your requests', laws.PLACES[guess][0]).strip()
+            if answer.lower() in ('/back', '/forward'):
+                return answer.lower()
+            if answer.lower() == 'list':
+                break
+            number = prompts.menu_number(answer.lower(), len(keys))
+            if number:
+                return keys[number - 1]
+            for key in keys:
+                if answer.lower() in (key, laws.PLACES[key][0].lower()):
+                    return key
+            print('Press Enter to accept, or type list to see every choice.')
     print('Which location should the tool use for your request? Choose Anywhere else for a general privacy-policy request.')
     for number, key in enumerate(keys, 1):
         print('   ' + str(number) + '. ' + laws.PLACES[key][0])
@@ -52,9 +69,9 @@ def do_setup(state):
     print('When you send a request, the broker receives the details in that letter.')
     print('Enter to continue | Ctrl+Q to quit')
     print('Location details are optional. Leave them blank if they do not apply, or type - to clear a saved value.')
-    fields = [('name', 'Your full legal name'), ('email', 'Your email address (brokers reply here)'),
-              ('email2', 'Other emails brokers may have, separated by commas (optional; - to clear)'),
-              ('reply_only', 'Is your first address new, made only for these requests? Then letters give brokers only the other one (y/n)'),
+    fields = [('name', 'Your full legal name'), ('email', 'The email address that sends the letters (brokers reply here)'),
+              ('email2', 'Your other email addresses brokers may know you by, separated by commas (optional; - to clear)'),
+              ('reply_only', 'Did you make the sending address just for this? Then brokers are only given your other addresses (y/n)'),
               ('alias_domain', 'Your own catch-all domain, to give each broker its own address (optional; - to clear)'),
               ('country', 'Country or territory (optional)'), ('city', 'Town, city, village or other locality (optional)'),
               ('region', ''), ('place', '')]
@@ -65,13 +82,18 @@ def do_setup(state):
             old['reply_only'] = False  # only one address: brokers are given it whatever it is
             index += -1 if back else 1
             continue
+        if field == 'alias_domain' and not old.get('alias_domain') and not os.environ.get('FDB_ADVANCED'):
+            # Your own catch-all domain is for the few who run one: asked only once it is set, or with FDB_ADVANCED=1.
+            old.setdefault('alias_domain', '')
+            index += -1 if back else 1
+            continue
         back = False
         if index == 1:
             print('/back for the previous field | /forward to keep an answer')
         if field == 'region':
             label = region_prompt(old.get('country', '')) + ' (optional)'
         default = ('y' if old.get(field) is True else 'n') if field == 'reply_only' else old.get(field, '')
-        answer = pick_place(default) if field == 'place' else prompts.ask(label, default)
+        answer = pick_place(default, laws.guess_place(old.get('country', ''), old.get('region', ''))) if field == 'place' else prompts.ask(label, default)
         if answer.lower() == '/back':
             if index == 0:
                 print('This is the first field.')

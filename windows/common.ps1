@@ -4,7 +4,9 @@ $Root       = Split-Path -Parent $PSScriptRoot
 $Tool       = Join-Path $Root 'fuck_data_brokers.py'
 $SecretDir  = Join-Path $env:LOCALAPPDATA 'fuck_data_brokers'
 $SecretFile = Join-Path $SecretDir 'app-password.dpapi'   # encrypted for this Windows user only (DPAPI)
-$TaskName   = 'Data broker removal (daily)'
+$TaskName   = 'Anti Data Broker (daily)'
+$OldTaskNames = @('Data broker removal (daily)')   # made by a setup from before the rename
+$AppName    = 'Anti Data Broker'
 $FdbHome    = if ($env:FDB_HOME) { $env:FDB_HOME } else { Join-Path $HOME '.fuck_data_brokers' }
 $LogDir     = Join-Path $FdbHome 'logs'
 
@@ -12,6 +14,10 @@ function Get-PythonLauncher {
     # The plain "python" command on many Windows PCs is a Microsoft Store placeholder; the "py" launcher is the real thing.
     $py = Get-Command py -ErrorAction SilentlyContinue
     if ($py) { return $py.Source }
+    # Just installed in this window: PATH is not updated until a new window, so look where the installer puts it.
+    foreach ($place in @((Join-Path $env:LOCALAPPDATA 'Programs\Python\Launcher\py.exe'), (Join-Path $env:WINDIR 'py.exe'))) {
+        if (Test-Path $place) { return $place }
+    }
     throw 'The Python launcher "py" was not found. Install Python 3 from https://www.python.org/downloads/ and run this again.'
 }
 

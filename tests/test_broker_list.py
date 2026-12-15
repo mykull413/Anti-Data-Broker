@@ -126,7 +126,7 @@ class BrokerListTests(FdbCase):
         person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', 'Sampleville', '', 'Austria', 'eu')
         self.assertEqual(local & {r['broker'] for r in tracker.prepare(self.state, 9999)}, local, 'someone in the European Union is')
 
-    def test_a_seller_of_work_contacts_is_written_to_only_once_the_person_turns_it_on(self):  # issue 94
+    def test_a_seller_of_work_contacts_is_written_to_unless_the_person_turns_it_off(self):  # issue 94; on by default in Anti Data Broker
         registry.MORE_LIST = Path(self.folder.name, 'more.json')
         registry.MORE_LIST.write_text(json.dumps({'brokers': [
             {'name': 'Prospect Lists Example', 'email': 'privacy@prospects.example.com', 'website': 'https://prospects.example.com', 'evidence': 'https://prospects.example.com/lists', 'checked': '2026-12-06', 'business': True},
@@ -137,10 +137,15 @@ class BrokerListTests(FdbCase):
         self.assertNotIn('business', found[finder])
         self.person('california')
         roster.take(self.state, found)
+        # On by default: written to like any other broker.
+        self.assertTrue(roster.work_contacts_on(self.state))
+        self.assertEqual(roster.find_brokers(self.state, 'Prospect')['brokers'][0]['status'], 'not asked yet')
+        self.assertTrue(tracker.status(self.state)['work_contact_sellers'].startswith('written to'))
+        roster.business(self.state, False)
         written = {r['broker'] for r in tracker.prepare(self.state, 9999) + tracker.prepare_forms(self.state, 9999)}
         self.assertIn(finder, written)
-        self.assertNotIn(seller, written, 'off until the person turns it on, for the routine too')
-        self.assertEqual(roster.find_brokers(self.state, 'Prospect')['brokers'][0]['status'], 'sells work contacts; written to only after "business on"')
+        self.assertNotIn(seller, written, 'off once the person turns it off, for the routine too')
+        self.assertEqual(roster.find_brokers(self.state, 'Prospect')['brokers'][0]['status'], 'sells work contacts; turned off ("business on" writes to them)')
         self.assertTrue(tracker.status(self.state)['work_contact_sellers'].startswith('not written to'))
         # A word that merely appears in its name does not bring it in; its whole name writes to that one company.
         self.assertEqual(tracker.prepare(self.state, 9999, 'lists'), [])
@@ -175,6 +180,7 @@ class BrokerListTests(FdbCase):
         entry = {'name': 'Prospect Lists Example', 'email': 'privacy@prospects.example.com', 'website': 'https://prospects.example.com', 'evidence': 'https://prospects.example.com/lists', 'checked': '2026-12-06'}
         registry.MORE_LIST.write_text(json.dumps({'brokers': [entry]}), encoding='utf-8')
         self.person('california')
+        roster.business(self.state, False)  # this person turned work-contact sellers off
         roster.take(self.state, registry.read_more())
         waiting = [r for r in tracker.prepare(self.state, 9999) if r['broker'].startswith('more-')]
         self.assertEqual(len(waiting), 1, 'before it is marked, everyone writes to it')

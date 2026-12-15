@@ -2,10 +2,15 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
-    Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-    Write-Host "Removed the task ""$TaskName""."
-} else { Write-Host 'No scheduled task to remove.' }
+$removed = $false
+foreach ($name in @($TaskName) + $OldTaskNames) {
+    if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $name -Confirm:$false
+        Write-Host "Removed the task ""$name""."
+        $removed = $true
+    }
+}
+if (-not $removed) { Write-Host 'No scheduled task to remove.' }
 
 if (Test-Path $SecretFile) {
     Remove-Item $SecretFile

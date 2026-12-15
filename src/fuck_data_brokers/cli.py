@@ -38,6 +38,9 @@ COMMANDS = [
     ('status', 'where things stand', []), ('more', 'free official steps beyond brokers, for where you live', []), ('mcp', 'run as an MCP server for your AI', []),
 ]
 
+# Still there and still working, but left out of --help: tools for maintainers and power users, not for family setups.
+HIDDEN = {'persona', 'mcp', 'update-list', 'share', 'teach', 'password'}
+
 
 def main(argv=None):
     try:
@@ -47,11 +50,11 @@ def main(argv=None):
 
 
 def run_cli(argv=None):
-    parser = argparse.ArgumentParser(prog='fuck_data_brokers', description='Make data brokers delete you. Run with no command for the menu.')
+    parser = argparse.ArgumentParser(prog='fuck_data_brokers', description='Anti Data Broker: make data brokers delete you. Run with no command for the menu.')
     parser.add_argument('--version', action='version', version=commands.version_line())
-    sub = parser.add_subparsers(dest='command')
+    sub = parser.add_subparsers(dest='command', metavar='{' + ','.join(name for name, _, _ in COMMANDS if name not in HIDDEN) + '}')
     for name, text, takes in COMMANDS:
-        command = sub.add_parser(name, help=text)
+        command = sub.add_parser(name) if name in HIDDEN else sub.add_parser(name, help=text)
         for flag, options in takes:
             command.add_argument(flag, **options)
     args = parser.parse_args(argv)

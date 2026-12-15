@@ -2,7 +2,7 @@
 # It reads your saved app password so its send and inbox buttons work. Close this window to stop it.
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
-$Host.UI.RawUI.WindowTitle = 'Data broker dashboard (close to stop)'
+$Host.UI.RawUI.WindowTitle = "$AppName dashboard (close to stop)"
 
 $password = Read-AppPassword
 try {

@@ -1,24 +1,32 @@
-# Running it on Windows
+# Anti Data Broker on Windows
 
-Run these from this project folder in PowerShell.
+Anti Data Broker asks data brokers to delete what they hold about you, and keeps after them until they do.
 
 ## 1. Set up (once)
+
+Double-click **Setup.cmd** in the main folder. Or, from this project folder in PowerShell:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\setup.ps1
 ```
 
-It asks for:
+It:
 
-- **Your full legal name.**
-- **The address the letters come from.** A separate free mailbox keeps broker replies out of your main inbox.
-- **Other emails brokers may know you by.** Put your real, long-used addresses here. If the sending address is new and only for these requests, answer yes when asked: brokers then look you up by your real addresses only.
-- **Where you live.** This picks the law your letters quote.
-- **An app password for the sending mailbox.** It is saved encrypted with Windows DPAPI, so only your Windows account on this PC can read it.
-
-Then it checks that it can log in to the mailbox (read-only) and creates a daily task in Task Scheduler.
+- **Checks for Python 3**, and offers to install it if it is missing.
+- **Asks for your details:**
+  - your full legal name
+  - the email address that sends the letters. Best: a new free Gmail account made just for this, so broker replies stay out of your own inbox.
+  - your other email addresses brokers may know you by: your real, long-used ones
+  - whether you made the sending address just for this. Say yes, and brokers look you up by your real addresses only.
+  - your country, town and state. These pick the law your letters quote; if it can't tell, it shows a list.
+- **Asks for an app password for the sending mailbox**, with step-by-step Gmail instructions. It is saved encrypted with Windows DPAPI, so only your Windows account on this PC can read it.
+- **Checks it can log in to the mailbox** (read-only).
+- **Sets up the daily run** in Task Scheduler.
+- **Puts an "Anti Data Broker" shortcut on your desktop** that opens the dashboard.
 
 Options: `-Limit 40` sets how many new letters go out per day. `-At 09:00` sets the time of the daily run.
+
+Your own catch-all domain (a different sending address for each broker) is still supported for those who run one. Setup asks about it only when you start it with `FDB_ADVANCED=1` set.
 
 ## 2. Every day, automatically
 
@@ -54,7 +62,7 @@ You check the form and press the broker's submit button. Then, in the terminal, 
 
 ## The dashboard
 
-Double-click **Data broker dashboard** on your desktop, or run:
+Double-click **Anti Data Broker** on your desktop, or run:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File windows\dashboard.ps1
@@ -72,7 +80,7 @@ A page opens in your browser. It shows:
    - open `chrome://extensions` (in Edge, `edge://extensions`)
    - turn on **Developer mode**
    - click **Load unpacked** and choose the folder it shows (`%USERPROFILE%\.fuck_data_brokers\browser-extension`; the path is already copied for you)
-   - pin **Data broker form filler** to the toolbar
+   - pin **Anti Data Broker form filler** to the toolbar
    
    The tool keeps it up to date, so you never load it again. No extension? Drag the **Fill this form** bookmark instead.
 2. Press **Open their form**, then click the browser button. Your details go in. Anything left for you is outlined orange and listed in a small box.
@@ -82,7 +90,7 @@ The bookmark holds your name, emails, place and the request texts, and sends the
 
 `fill` now skips forms that have a robot check and adds them to that list.
 
-It also has a button for every command. Commands that need typing (fill, setup, the classic menu) open in a console window of their own.
+It also has a button for every command. Commands that need typing (fill, setup) open in a console window of their own.
 
 It runs on this PC only (127.0.0.1) and needs a secret key that changes every time it starts, so no website can press its buttons. A small minimized PowerShell window keeps it running. Close that window to stop it.
 

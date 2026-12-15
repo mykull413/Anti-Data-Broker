@@ -131,3 +131,46 @@ REGULATOR = {
 }
 
 NOTICE_DAYS = 7
+
+
+# Setup works out which of PLACES someone is in from the country and state they typed, so most people never see the list.
+_EEA = ('austria', 'osterreich', 'belgium', 'belgie', 'belgique', 'bulgaria', 'croatia', 'hrvatska', 'cyprus', 'czechia', 'czech republic', 'cesko',
+        'denmark', 'danmark', 'estonia', 'eesti', 'finland', 'suomi', 'france', 'germany', 'deutschland', 'greece', 'hellas', 'hungary', 'magyarorszag',
+        'ireland', 'eire', 'italy', 'italia', 'latvia', 'latvija', 'lithuania', 'lietuva', 'luxembourg', 'malta', 'netherlands', 'the netherlands', 'holland',
+        'nederland', 'poland', 'polska', 'portugal', 'romania', 'slovakia', 'slovensko', 'slovenia', 'slovenija', 'spain', 'espana', 'sweden', 'sverige',
+        'norway', 'norge', 'iceland', 'island', 'liechtenstein', 'eu', 'european union')
+_COUNTRIES = {
+    'eu': _EEA,
+    'uk': ('uk', 'gb', 'gbr', 'united kingdom', 'great britain', 'britain', 'england', 'scotland', 'wales', 'northern ireland',
+           'united kingdom of great britain and northern ireland'),
+    'brazil': ('brazil', 'brasil'), 'australia': ('australia', 'au', 'aus'), 'switzerland': ('switzerland', 'schweiz', 'suisse', 'svizzera', 'ch'),
+    'mexico': ('mexico', 'mx'), 'south_africa': ('south africa', 'za', 'rsa'), 'japan': ('japan', 'nihon', 'nippon', 'jp', '日本'),
+    'chile': ('chile',), 'argentina': ('argentina',), 'colombia': ('colombia',), 'ecuador': ('ecuador',), 'peru': ('peru',), 'uruguay': ('uruguay',),
+    'israel': ('israel',), 'india': ('india', 'bharat'), 'turkey': ('turkey', 'turkiye'),
+}
+_US = ('us', 'usa', 'united states', 'united states of america', 'america')
+
+
+def _plain(text):
+    """Lower case, no dots or accents, single spaces: "U.S.A." and "usa", "Québec" and "quebec" are the same answer."""
+    import unicodedata
+    text = unicodedata.normalize('NFKD', str(text or '')).encode('ascii', 'ignore').decode() or str(text or '')
+    return ' '.join(text.casefold().replace('.', '').replace(',', ' ').split())
+
+
+def guess_place(country, region=''):
+    """The PLACES key for a country and state or province, or '' when it cannot tell (then setup shows the list).
+    The US and Canada need the state or province too: California, New Jersey and Quebec have laws of their own."""
+    country, region = _plain(country), _plain(region)
+    if not country:
+        return ''
+    if country in _US:
+        if not region:
+            return ''
+        return 'california' if region in ('ca', 'california', 'calif') else 'new_jersey' if region in ('nj', 'new jersey') else 'us_other'
+    if country == 'canada':
+        if not region:
+            return ''
+        return 'quebec' if region in ('qc', 'quebec', 'que') else 'canada_other'
+    raw = str(country).strip()
+    return next((key for key, names in _COUNTRIES.items() if country in names or raw in names), '')
