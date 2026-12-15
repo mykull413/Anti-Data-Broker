@@ -51,7 +51,10 @@ COLLECT = r'''(() => {
                  required: el.required || el.getAttribute('aria-required') === 'true', filled: (type === 'checkbox' || type === 'radio') ? el.checked : !!el.value,
                  options: el.tagName === 'SELECT' ? [...el.options].map(o => txt(o.text)) : []});
   }
-  const captcha = !!document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="challenges.cloudflare"], .g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey]');
+  const kinds = [['Cloudflare', 'iframe[src*="challenges.cloudflare"], iframe[src*="turnstile"], .cf-turnstile, #challenge-form, #cf-challenge-running'],
+                 ['hCaptcha', 'iframe[src*="hcaptcha"], .h-captcha'], ['reCAPTCHA', 'iframe[src*="recaptcha"], .g-recaptcha'], ['CAPTCHA', '[data-sitekey]']];
+  const hit = kinds.find(k => document.querySelector(k[1]));
+  const captcha = hit ? hit[0] : '';
   const frames = [...document.querySelectorAll('iframe')].filter(f => shown(f) && !/recaptcha|hcaptcha|turnstile|cloudflare/.test(f.src || '')).length;
   return JSON.stringify({url: location.href, fields: fields, captcha: captcha, frames: frames, text: txt(document.body ? document.body.innerText : '').slice(0, 3000)});
 })()'''
@@ -91,6 +94,15 @@ AGENT = r'\bagent\b|on behalf|someone else|another person|authori[sz]ed|represen
 WHO = r'\bwho\b|\brelationship\b|\bbehalf\b|\bare you\b|\bi am\b|submitting'
 FREE_TEXT = r'\b(?:detail|request|message|comment|describe|description|additional|more information|explain|anything else)\b'
 ATTEST = r'\b(?:certify|attest|declare|swear|affirm|penalty of perjury|i agree|i consent|i understand|i acknowledge|terms)\b'
+NOT_DELETE = r'\bnot\b|correct|access|know'
+MIDDLE = r'middle.?(?:name|initial)|\bm\.?i\.?(?!\w)|\bmname\b'
+MIDDLE_INITIAL = r'initial|\bm\.?i\.?(?!\w)'
+NAME_WORDS = r'first.?name|given.?name|last.?name|sur.?name|family.?name|full.?name'
+FIRST = r'first|given|fname'
+LAST = r'last|sur.?name|family|lname'
+COMPANY = r'company|business|employer|organi[sz]ation|agent'
+# A whole page that checks for robots before it shows the site (Cloudflare's "Just a moment...", and the like).
+CHALLENGE = r'verify (?:that )?you are (?:a )?human|just a moment\.\.\.|checking if the site connection is secure|needs to review the security of your connection|press (?:&|and) hold|are you a robot'
 DONE_WORDS = r'\b(?:thank you|thanks)\b.{0,80}\b(?:request|submission)\b|\b(?:request|submission) (?:has been|was|is) (?:received|submitted|sent)\b|\bwe have received\b|\bconfirmation (?:number|id|code)\b'
 
 
@@ -121,15 +133,15 @@ def what_text_field(field):
     label = (field['label'] + ' ' + field['name']).lower()
     if field['type'] == 'email':
         return 'email'
-    if re.search(r'middle.?(?:name|initial)|\bm\.?i\.?(?!\w)|\bmname\b', label):
-        return 'middle initial' if re.search(r'initial|\bm\.?i\.?(?!\w)', label) else 'middle'
+    if re.search(MIDDLE, label):
+        return 'middle initial' if re.search(MIDDLE_INITIAL, label) else 'middle'
     asks = formcheck.asks_for(field['label'] or field['name'])
-    if asks == 'name' or re.search(r'first.?name|given.?name|last.?name|sur.?name|family.?name|full.?name', label):
-        if re.search(r'first|given|fname', label):
+    if asks == 'name' or re.search(NAME_WORDS, label):
+        if re.search(FIRST, label):
             return 'first'
-        if re.search(r'last|sur.?name|family|lname', label):
+        if re.search(LAST, label):
             return 'last'
-        if re.search(r'company|business|employer|organi[sz]ation|agent', label):
+        if re.search(COMPANY, label):
             return 'company name'
         return 'name'
     if asks:
@@ -167,7 +179,7 @@ def plan(fields, profile, body):
             if kind == 'checkbox' and re.search(ATTEST, option):
                 left.append('Read and tick it yourself if it is true: "' + label[:90] + '"')
                 steps.append({'i': field['i'], 'mark': True})
-            elif re.search(DELETE, option) and not re.search(r'\bnot\b|correct|access|know', option):
+            elif re.search(DELETE, option) and not re.search(NOT_DELETE, option):
                 steps.append({'i': field['i'], 'check': True})
                 if kind == 'radio':
                     radios_set.add(group)
@@ -214,6 +226,154 @@ def plan(fields, profile, body):
     return steps, left
 
 
+# The same plan as plan() above, for the "Fill this form" bookmark, which runs in your own browser. R holds the
+# patterns above, so both read a form the same way; tests compare the two on the same fields.
+PLAN_JS = r'''
+const t = s => String(s || '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+const has = (p, s) => new RegExp(p).test(s);
+const asks = (label, kind) => { const text = t(label); let what = '';
+  for (const a of R.asks) { if (has(a[1], text)) { what = a[0]; break; } }
+  if (kind === 'Select') return ['identity document', 'photo of you', 'region', 'country'].indexOf(what) >= 0 ? what : '';
+  return what; };
+const whatText = f => { const label = (f.label + ' ' + f.name).toLowerCase();
+  if (f.type === 'email') return 'email';
+  if (has(R.middle, label)) return has(R.middleInitial, label) ? 'middle initial' : 'middle';
+  const a = asks(f.label || f.name);
+  if (a === 'name' || has(R.nameWords, label)) {
+    if (has(R.first, label)) return 'first';
+    if (has(R.last, label)) return 'last';
+    if (has(R.company, label)) return 'company name';
+    return 'name'; }
+  if (a) return a;
+  if (f.tag === 'textarea' && (has(R.freeText, label) || !f.label)) return 'body';
+  return ''; };
+const pick = (options, wanted) => { wanted = t(wanted); if (!wanted) return null;
+  const rules = [o => o === wanted, o => o.indexOf(wanted) === 0 || (wanted.indexOf(o) === 0 && o.length > 3)];
+  for (const rule of rules) for (let n = 0; n < options.length; n++) if (rule(t(options[n]))) return n;
+  return null; };
+const firstOption = (options, test) => { for (let n = 0; n < options.length; n++) if (test(options[n].toLowerCase())) return n; return null; };
+const plan = (fields, V, middle) => { const steps = [], left = [], radios = {};
+  for (const f of fields) { const label = f.label, group = f.group, kind = f.type;
+    if (kind === 'checkbox' || kind === 'radio') { const text = (label + ' ' + group).toLowerCase(), option = label.toLowerCase();
+      if (kind === 'checkbox' && has(R.attest, option)) { left.push('Read and tick it yourself if it is true: "' + label.slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); }
+      else if (has(R.del, option) && !has(R.notDelete, option)) { steps.push({i: f.i, check: true}); if (kind === 'radio') radios[group] = 1; }
+      else if (kind === 'checkbox' && has(R.optOut, option)) steps.push({i: f.i, check: true});
+      else if (kind === 'radio' && has(R.self, option) && !has(R.agent, option) && has(R.who, text)) { steps.push({i: f.i, check: true}); radios[group] = 1; }
+      else if (f.required && !f.filled && !(kind === 'radio' && radios[group])) { left.push('A choice for you: "' + (group || label).slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); }
+      continue; }
+    if (f.tag === 'select') { const l = label.toLowerCase();
+      const want = asks(label, 'Select') || (has(R.requestType, l) ? 'request' : has(R.who, l) ? 'who' : '');
+      let index = null;
+      if (want === 'region' || want === 'country' || want === 'city') index = pick(f.options, V[want]);
+      else if (want === 'request') { index = firstOption(f.options, o => has(R.del, o)); if (index === null) index = firstOption(f.options, o => has(R.optOut, o)); }
+      else if (want === 'who') index = firstOption(f.options, o => has(R.self, o) && !has(R.agent, o));
+      if (index !== null) steps.push({i: f.i, option: index});
+      else if (f.required || want) { left.push('Pick one yourself: "' + label.slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); }
+      continue; }
+    if (kind === 'file') { left.push('It wants a file uploaded ("' + label.slice(0, 60) + '"). If that is your ID, leave this form and press "Wants ID" in the dashboard.'); steps.push({i: f.i, mark: true}); continue; }
+    const what = whatText(f);
+    if (what === 'middle' || what === 'middle initial') { if (!f.filled && middle) steps.push({i: f.i, value: what === 'middle initial' ? middle[0] : middle}); continue; }
+    if (Object.prototype.hasOwnProperty.call(V, what) && V[what]) { if (!f.filled) steps.push({i: f.i, value: V[what]}); }
+    else if (what === 'body') steps.push({i: f.i, mark: true});
+    else if (f.required && !f.filled) { left.push('It insists on ' + (what || '"' + label.slice(0, 60) + '"') + ', which your letter never gave them. Fill it in only if you are willing to.'); steps.push({i: f.i, mark: true}); }
+  }
+  return [steps, left]; };
+'''
+
+# The bookmark's own part: work out which broker this page belongs to, fill it in, and show a small box saying what
+# is left for you. Everything it shows is set as text, never as HTML, and it sends nothing anywhere.
+PANEL_JS = r'''
+const regDom = h => { const p = String(h).toLowerCase().replace(/^\.+|\.+$/g, '').split('.');
+  return (p.length > 2 && p[p.length - 1].length === 2 && ['co', 'com', 'org', 'net', 'gov', 'ac'].indexOf(p[p.length - 2]) >= 0 ? p.slice(-3) : p.slice(-2)).join('.'); };
+const bare = u => String(u || '').split(/[?#]/)[0].toLowerCase().replace(/\/+$/, '');
+const here = bare(location.href), dom = regDom(location.hostname);
+const score = e => (e.url && here.indexOf(bare(e.url)) === 0 ? 2 : 0) + (e.domains.indexOf(dom) >= 0 ? 1 : 0);
+const scores = D.forms.map(score), best = Math.max.apply(null, [0].concat(scores));
+const matched = best > 0 && scores.filter(s => s === best).length === 1 ? D.forms[scores.indexOf(best)] : null;
+const old = document.getElementById('fdb-helper'); if (old) old.remove();
+const host = document.createElement('div'); host.id = 'fdb-helper';
+host.style.cssText = 'all:initial;position:fixed;top:12px;right:12px;z-index:2147483647';
+const root = host.attachShadow({mode: 'open'}); document.documentElement.appendChild(host);
+const el = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text) e.textContent = text; return e; };
+const run = entry => {
+  let page; try { page = JSON.parse(collect()); } catch (e) { page = {fields: []}; }
+  const V = Object.assign({}, D.values, {body: entry ? entry.body : ''});
+  const r = plan(page.fields || [], V, D.middle);
+  const n = (page.fields || []).length ? apply(r[0]) : 0;
+  root.innerHTML = '';
+  const box = el('div', 'font:14px/1.4 system-ui,Segoe UI,sans-serif;color:#16181d;background:#fff;border:2px solid #1f5fd6;border-radius:10px;padding:12px 14px;width:330px;max-height:80vh;overflow:auto;box-shadow:0 6px 24px rgba(0,0,0,.25)');
+  const top = el('div', 'display:flex;align-items:center;gap:8px;margin-bottom:6px');
+  top.append(el('b', 'flex:1', 'Data broker helper'));
+  const x = el('button', 'border:0;background:none;font-size:18px;cursor:pointer', '×'); x.onclick = () => host.remove(); top.append(x);
+  box.append(top);
+  const which = el('select', 'width:100%;margin:2px 0 8px;font:inherit');
+  which.append(el('option', '', entry ? 'Broker: ' + entry.company : 'Which broker is this? Pick one'));
+  D.forms.forEach((e, k) => { const o = el('option', '', e.company + '  ' + e.ref); o.value = String(k); which.append(o); });
+  which.onchange = () => { if (which.value !== '') run(D.forms[Number(which.value)]); };
+  box.append(which);
+  const say = (text, css) => box.append(el('div', 'margin:4px 0;' + (css || ''), text));
+  if (!(page.fields || []).length) say('No form fields here yet. Click through to their request form, then click the bookmark again.' + (page.frames ? ' The form may be in a box from another site: fill that part in by hand.' : ''));
+  else {
+    say('Filled in ' + n + ' field' + (n === 1 ? '' : 's') + ' (outlined green).', 'color:#147a3d;font-weight:600');
+    if (!entry) say('Pick the broker above to fill in the request text.', 'color:#a15c00');
+    r[1].forEach(note => say('• ' + note, 'color:#a15c00'));
+    if (page.captcha) say('• ' + page.captcha + ' check (outlined orange): that one is yours.', 'color:#a15c00');
+    if (page.frames) say('• Part of this page is a box from another site: fill that in by hand.', 'color:#a15c00');
+    say('Check it, press their submit button, then press "Submitted" in the dashboard.', 'color:#5d6472;margin-top:8px');
+  }
+  say('Bookmark made ' + D.made + ' with ' + D.forms.length + ' form(s). A broker missing from the list? Drag a fresh bookmark from the dashboard.', 'color:#5d6472;font-size:12px;margin-top:8px');
+  root.append(box);
+};
+run(matched);
+'''
+
+
+def bookmark_patterns():
+    """The patterns plan() reads a form with, for the bookmark's copy of it."""
+    return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
+            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'attest': ATTEST, 'notDelete': NOT_DELETE,
+            'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'company': COMPANY}
+
+
+def bookmark_values(profile):
+    first, middle, last = name_parts(profile['name'])
+    emails = person.lookup_emails(profile)
+    return {'first': first, 'last': last, 'name': profile['name'], 'email': emails[0] if emails else '',
+            'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', '')}, middle
+
+
+def own_browser_queue(state):
+    """The forms waiting for you, in the order to do them: the ones with a robot check first, as only you can do those."""
+    waiting = [r for r in state['requests'].values() if records.form_waiting(r)]
+    waiting.sort(key=lambda r: (not r.get('own_browser'), state['brokers'][r['broker']]['name'].lower()))
+    return [{'ref': r['ref'], 'company': state['brokers'][r['broker']]['name'], 'url': formcheck.request_form(state, r),
+             'domains': sorted(formcheck.their_domains(state['brokers'][r['broker']])), 'body': r['body'], 'own_browser': r.get('own_browser', '')}
+            for r in waiting]
+
+
+def bookmarklet(state):
+    """The "Fill this form" bookmark: a javascript: link that fills a broker's form in your own browser. It holds your
+    name, emails, place and the request text for each form waiting, and sends them nowhere; it only types them in."""
+    values, middle = bookmark_values(state['profile'])
+    forms = [{k: e[k] for k in ('ref', 'company', 'url', 'domains', 'body')} for e in own_browser_queue(state)]
+    data = {'values': values, 'middle': middle, 'forms': forms, 'made': clock.day(clock.now())}
+    code = ('(()=>{const D=' + json.dumps(data) + ';const R=' + json.dumps(bookmark_patterns()) + ';const collect=()=>' + COLLECT.strip()
+            + ';const apply=' + APPLY.strip() + ';' + PLAN_JS + PANEL_JS + '})()')
+    return 'javascript:' + urllib.parse.quote(code, safe="()[]{};:,=!<>+*/'?&|.-_~$@")
+
+
+def anti_bot(page):
+    """Which robot check a page has, if any: those refuse a browser that a program drives, whoever clicks them."""
+    if page.get('captcha'):
+        return page['captcha']
+    return 'robot check' if re.search(CHALLENGE, page.get('text') or '', re.IGNORECASE) else ''
+
+
+def leave_for_own_browser(state, request, reason):
+    request['own_browser'] = reason
+    records.log(request, 'Its form has a ' + reason + ' check, which refuses the helper\'s browser: left for your own browser (dashboard, Forms to do).')
+
+
 class FormBrowser(browser.Browser):
     """A visible browser window that you work in. A page's own pop-up questions are left for you to answer."""
 
@@ -244,10 +404,10 @@ class FormBrowser(browser.Browser):
             self.listen(1)
 
 
-def fill_page(window, state, request, ask=prompts.read_prompt):
+def fill_page(window, state, request, ask=prompts.read_prompt, page=None):
     """Fill in the page the window shows now. Returns a few lines to tell you what happened."""
     broker, profile = state['brokers'][request['broker']], state['profile']
-    page = window.read_fields()
+    page = page or window.read_fields()
     url = page.get('url', '')
     host = (urllib.parse.urlsplit(url).hostname or '')
     if not page.get('fields'):
@@ -275,10 +435,14 @@ def fill_forms(state, limit=10, match='', ask=prompts.read_prompt, window_class=
     """Go through the forms waiting for you, one at a time. Returns the references you submitted."""
     person.need_profile(state)
     tracker.prepare_forms(state, limit, match)
-    waiting = [r for r in state['requests'].values() if records.form_waiting(r)
-               and (not match or match.lower() in state['brokers'][r['broker']]['name'].lower())][:max(0, limit)]
+    matching = [r for r in state['requests'].values() if records.form_waiting(r)
+                and (not match or match.lower() in state['brokers'][r['broker']]['name'].lower())]
+    waiting = [r for r in matching if not r.get('own_browser')][:max(0, limit)]
+    yours = len([r for r in matching if r.get('own_browser')])
+    if yours:
+        print(str(yours) + ' form' + 's' * (yours != 1) + ' with a robot check wait for your own browser: open the dashboard, "Forms to do".')
     if not waiting:
-        print('No forms are waiting. Brokers that only take a form show up here after "letters", "forms" or "auto".')
+        print('No forms are waiting for the helper.' + ('' if yours else ' Brokers that only take a form show up here after "letters", "forms" or "auto".'))
         return []
     print(str(len(waiting)) + ' form' + 's' * (len(waiting) != 1) + ' to go. A browser window will open; it has its own profile, apart from your everyday browser.\n'
           'For each form: the helper fills in what your letter already gives them. You check it, do the CAPTCHA, press their submit button, then come back here.')
@@ -291,8 +455,22 @@ def fill_forms(state, limit=10, match='', ask=prompts.read_prompt, window_class=
             if not url or not url.lower().startswith('https://') or not window.open(url):
                 print('Their form page would not open. It stays on your forms page (outbox/forms.html).')
                 continue
+            tried = False
             while True:
-                print('\n'.join(fill_page(window, state, request, ask)))
+                page = window.read_fields()
+                reason = '' if tried else anti_bot(page)
+                if reason:
+                    print('This page has a ' + reason + ' check. Those refuse a browser that a program drives, however you click them,\n'
+                          'so this one is for your own browser: the dashboard lists it under "Forms to do".')
+                    choice = ask('  [Enter] leave it for your own browser      [t] try here anyway      [q] stop\n> ').strip().lower()
+                    if choice == 'q':
+                        return submitted
+                    if choice != 't':
+                        leave_for_own_browser(state, request, reason)
+                        storage.save(state)
+                        break
+                    tried = True
+                print('\n'.join(fill_page(window, state, request, ask, page)))
                 page_text = (json.loads(window.run(COLLECT) or '{}').get('text') or '')
                 if re.search(DONE_WORDS, page_text, re.IGNORECASE):
                     print('  (The page reads like a confirmation. If you submitted it, press d.)')

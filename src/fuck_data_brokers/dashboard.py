@@ -18,7 +18,7 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 
-from . import clock, errors, formcheck, laws, person, records, storage, tracker
+from . import clock, errors, formcheck, formfill, laws, person, records, storage, tracker
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the fuck_data_brokers package
@@ -202,6 +202,17 @@ def latest_log(lines=60):
     return {'name': logs[-1].name, 'text': '\n'.join(text.replace('\x00', '').splitlines()[-lines:])}
 
 
+def copy_values(profile):
+    """What the copy buttons beside a form give you, in the order forms ask for it."""
+    if not profile:
+        return []
+    values, middle = formfill.bookmark_values(profile)
+    pairs = [('Full name', values['name']), ('First', values['first']), ('Middle', middle), ('Last', values['last'])]
+    pairs += [('Email' if n == 0 else 'Email ' + str(n + 1), e) for n, e in enumerate(person.lookup_emails(profile))]
+    pairs += [('City', values['city']), ('State', values['region']), ('Country', values['country'])]
+    return [[label, value] for label, value in pairs if value]
+
+
 def snapshot():
     """Everything the page shows, read from the saved state. Reading only: nothing is changed."""
     state = storage.load()
@@ -232,6 +243,9 @@ def snapshot():
                     'law': laws.LAW_NAME.get(profile.get('place'), '') if profile.get('place') else '', 'reply_only': bool(profile.get('reply_only'))},
         'brokers': {'known': len(state['brokers']), 'with_email': sum(1 for b in state['brokers'].values() if b.get('email')), 'business': bool(state.get('business'))},
         'counts': counts, 'overdue': sum(1 for r in rows if r['overdue']), 'to_send': len(records.unsent(state)), 'requests': rows,
+        'queue': [{k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser')} for e in formfill.own_browser_queue(state)] if profile else [],
+        'bookmark': formfill.bookmarklet(state) if profile else '',
+        'copy': copy_values(profile),
         'password': bool(os.environ.get('FDB_SMTP_PASS')), 'next_run': next_run(), 'log': latest_log(), 'today': clock.day(now),
     }
 
@@ -346,11 +360,21 @@ tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .err{color:var(--bad)}a{color:var(--accent)}
+a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);border-color:var(--accent);color:#fff;cursor:grab}
+.fname{font-size:18px;font-weight:650}.badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--warn)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.chips button{font-size:13px;padding:4px 9px}
 </style></head><body>
 <header><h1>Data broker dashboard</h1><div class="who" id="who">Loading...</div></header>
 <main>
 <section style="display:grid;gap:18px;align-content:start">
+  <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><pre class="out" id="log"></pre></div>
   <div class="tiles" id="tiles"></div>
+  <div class="card">
+    <div class="bar"><h2 style="margin:0;flex:1">Forms to do <span class="muted" id="fcount"></span></h2>
+      <a class="btn bm" id="bm" href="#" title="Drag this to your bookmarks bar">&#9998; Fill this form</a></div>
+    <div class="muted small">First time: drag the <b>Fill this form</b> button to your bookmarks bar (Ctrl+Shift+B shows the bar). Drag it again when new forms show up here, so it knows them.</div>
+    <div id="fcur" style="margin-top:12px"></div>
+  </div>
   <div class="card">
     <div class="bar"><h2 style="margin:0;flex:1">Requests</h2>
       <input id="q" placeholder="Search company or reference" style="min-width:220px">
@@ -358,9 +382,7 @@ pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:
       <button onclick="load()">Refresh</button></div>
     <table><thead><tr><th>Company</th><th>Where it stands</th><th>Sent</th><th>Due</th><th>Their no.</th><th>Ref</th></tr></thead><tbody id="rows"></tbody></table>
     <div class="muted small" id="shown"></div>
-  </div>
-  <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><pre class="out" id="log"></pre></div>
-</section>
+  </div></section>
 <aside style="display:grid;gap:18px;align-content:start">
   <div class="card"><h2>Output</h2><pre class="out" id="out">Press a button. What it prints shows up here.</pre></div>
   <div class="card">
@@ -417,7 +439,7 @@ async function load(){
   for(const [k,l,c] of TILES){if(data.counts[k]||['sent','draft','form','done'].includes(k))tile(k,l,c,data.counts[k]||0)}
   tile('late','Overdue',data.overdue?'bad':'',data.overdue);
   const f=$('f');if(f.options.length<2){for(const [k,l] of TILES.concat([['late','Overdue']]))f.append(el('option',{value:k,textContent:l}))}
-  f.value=filter;rows();
+  f.value=filter;rows();queue();
   $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
 }
 function rows(){
@@ -438,6 +460,28 @@ function rows(){
   }
   $('shown').textContent=n+' of '+data.requests.length+' shown';
 }
+const skipped=new Set();
+function queue(){
+  $('bm').href=data.bookmark||'#';
+  const todo=data.queue.filter(e=>!skipped.has(e.ref)),box=$('fcur');box.innerHTML='';
+  $('fcount').textContent=data.queue.length?'('+data.queue.length+')':'';
+  if(!todo.length){box.append(el('div',{className:'muted',textContent:data.queue.length?'You skipped the rest for now. Reload the page to see them again.':'No forms waiting.'}));return}
+  const e=todo[0];
+  box.append(el('div',{},el('span',{className:'fname',textContent:e.company}),el('span',{className:'muted small',textContent:'  '+e.ref}),
+    e.own_browser?el('span',{className:'badge',textContent:e.own_browser+' check: only your own browser gets through'}):''));
+  const row=el('div',{className:'row'});
+  const opener=el('a',{className:'btn primary',href:/^https:\/\//i.test(e.url)?e.url:'#',target:'_blank',rel:'noopener noreferrer',textContent:/^https:\/\//i.test(e.url)?'1. Open their form':'No form link on record'});
+  opener.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';
+  const done=el('button',{textContent:'3. Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
+  const id=el('button',{textContent:'Wants ID'});id.onclick=()=>go('noid',{ref:e.ref},e.company+': their form demands ID. Carry on in writing instead?');
+  const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{skipped.add(e.ref);queue()};
+  row.append(opener,el('span',{className:'muted small',textContent:'2. click Fill this form, do the check, submit'}),done,id,skip);box.append(row);
+  const chips=el('div',{className:'chips'});
+  for(const [label,value] of data.copy.concat([['Request text',e.body]])){const b=el('button',{textContent:'Copy '+label.toLowerCase(),title:value});
+    b.onclick=async()=>{try{await navigator.clipboard.writeText(value);b.textContent='Copied';setTimeout(()=>b.textContent='Copy '+label.toLowerCase(),1200)}catch(x){$('out').textContent=value}};chips.append(b)}
+  box.append(chips);
+  if(todo.length>1)box.append(el('div',{className:'muted small',textContent:'Next: '+todo.slice(1,6).map(n=>n.company).join(', ')+(todo.length>6?' and '+(todo.length-6)+' more':'')}));
+}
 async function go(command,args,ask){
   if(ask&&!confirm(ask))return;
   const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('out').textContent='Running '+command+'...';
@@ -449,6 +493,7 @@ async function win(name){const r=await api('/api/run',{do:'window',args:{name}})
 async function page(name){const r=await api('/api/run',{do:'page',args:{name}});$('out').textContent=r.output}
 function sel1(command,ask){if(!selected){$('out').textContent='Click a request in the table first.';return}go(command,{ref:selected.ref},ask&&selected.company+': '+ask)}
 function selTheirs(){if(!selected){$('out').textContent='Click a request in the table first.';return}go('theirs',{ref:selected.ref,number:v('theirs')})}
+$('bm').onclick=e=>{e.preventDefault();$('out').textContent='Drag the Fill this form button to your bookmarks bar, then click it there when a broker form is open.'};
 $('q').oninput=()=>data&&rows();$('f').onchange=e=>{filter=e.target.value;load()};
 load();setInterval(load,60000);
 </script></body></html>'''

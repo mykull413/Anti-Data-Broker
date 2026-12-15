@@ -106,7 +106,9 @@ class FakeWindow:
         return True
 
     def read_fields(self, settle=0):
-        return {'url': FakeWindow.pages[-1], 'fields': [field(0, 'Email', type='email')], 'captcha': True, 'frames': 0}
+        return {'url': FakeWindow.pages[-1], 'fields': [field(0, 'Email', type='email')], 'captcha': FakeWindow.captcha, 'frames': 0, 'text': ''}
+
+    captcha = ''
 
     def run(self, expression, wait=15):
         if expression.startswith(formfill.APPLY):
@@ -150,3 +152,78 @@ class FillFormsTest(FdbCase):
         self.assertTrue(asked)
         self.assertEqual(window.applied, [])
         self.assertIn('Nothing was filled in', lines[0])
+
+
+class RobotCheckTest(FdbCase):
+    def setUp(self):
+        super().setUp()
+        self.person()
+        self.state['brokers']['formonly'] = {'name': 'Form Only Data', 'email': '', 'website': 'https://formonly.example', 'rights_url': 'https://formonly.example/privacy'}
+        FakeWindow.captcha = 'Cloudflare'
+        self.addCleanup(setattr, FakeWindow, 'captcha', '')
+
+    def test_a_form_with_a_robot_check_is_left_for_your_own_browser(self):
+        answers = iter([''])
+        self.assertEqual(formfill.fill_forms(self.state, 5, 'Form Only', ask=lambda prompt: next(answers), window_class=FakeWindow), [])
+        request = next(iter(self.state['requests'].values()))
+        self.assertEqual(request['own_browser'], 'Cloudflare')
+        self.assertTrue(records.form_waiting(request))
+        self.assertIn('own browser', request['log'][-1])
+        # the next run does not open it again, and the queue puts it first
+        self.assertEqual(formfill.fill_forms(self.state, 5, 'Form Only', ask=lambda prompt: 1 / 0, window_class=FakeWindow), [])
+        self.assertEqual(formfill.own_browser_queue(self.state)[0]['own_browser'], 'Cloudflare')
+
+    def test_you_can_still_try_it_in_the_helper(self):
+        answers = iter(['t', 'd'])
+        self.assertEqual(len(formfill.fill_forms(self.state, 5, 'Form Only', ask=lambda prompt: next(answers), window_class=FakeWindow)), 1)
+
+    def test_a_challenge_page_counts_too(self):
+        self.assertEqual(formfill.anti_bot({'captcha': '', 'text': 'Just a moment... Verify you are human by completing the action below.'}), 'robot check')
+        self.assertEqual(formfill.anti_bot({'captcha': '', 'text': 'Request to delete your data'}), '')
+
+
+class BookmarkTest(FdbCase):
+    """The bookmark's copy of plan() must read a form the way plan() does. Needs Node.js to run the JavaScript."""
+
+    def node(self, code):
+        import shutil
+        import subprocess
+        if not shutil.which('node'):
+            self.skipTest('Node.js is not installed')
+        done = subprocess.run(['node', '-e', code], capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_the_bookmark_plans_like_the_helper(self):
+        import json
+        cases = [
+            [field(0, 'First Name'), field(1, 'Middle initial'), field(2, 'Last Name'), field(3, 'Email address', type='email'), field(4, 'City'),
+             field(5, 'State', tag='select', options=['Select...', 'Ohio', 'Oregon']), field(6, 'Country', tag='select', options=['Canada', 'United States'])],
+            [field(0, 'Phone number', required=True), field(1, 'Street address', required=True), field(2, 'Upload your ID', type='file', required=True), field(3, 'Zip code')],
+            [field(0, 'Delete my personal information', type='checkbox', group='What would you like to do?'),
+             field(1, 'Access my personal information', type='checkbox', group='What would you like to do?'),
+             field(2, 'Do not sell or share my personal information', type='checkbox', group='What would you like to do?'),
+             field(3, 'Myself', type='radio', group='Who are you submitting for?'), field(4, 'Someone else, as their authorized agent', type='radio', group='Who are you submitting for?'),
+             field(5, 'Request type', tag='select', options=['Choose', 'Know what you hold', 'Delete my data']),
+             field(6, 'I declare under penalty of perjury that I am the consumer', type='checkbox', required=True)],
+            [field(0, 'Additional details', tag='textarea'), field(1, 'Company name', required=True), field(2, 'Full name'), field(3, 'Family name'),
+             field(4, 'Email', type='email', filled=True), field(5, 'Middle name'), field(6, 'Please state what you want', required=True)],
+        ]
+        values, middle = formfill.bookmark_values(PROFILE)
+        values['body'] = 'the letter'
+        script = ('const R=' + json.dumps(formfill.bookmark_patterns()) + ';' + formfill.PLAN_JS
+                  + 'const out=' + json.dumps(cases) + '.map(f=>plan(f,' + json.dumps(values) + ',' + json.dumps(middle) + ')[0]);console.log(JSON.stringify(out));')
+        got = json.loads(self.node(script))
+        self.assertEqual(got, [formfill.plan(case, PROFILE, 'the letter')[0] for case in cases])
+
+    def test_the_bookmark_is_a_working_script(self):
+        import urllib.parse
+        self.person()
+        self.state['brokers']['formonly'] = {'name': 'Form Only Data', 'email': '', 'website': 'https://formonly.example'}
+        formfill.tracker.prepare_forms(self.state, 5, 'Form Only')
+        link = formfill.bookmarklet(self.state)
+        self.assertTrue(link.startswith('javascript:'))
+        self.assertNotIn(' ', link)
+        code = urllib.parse.unquote(link[len('javascript:'):])
+        self.assertIn('Form Only Data', code)
+        self.node('new Function(' + __import__('json').dumps(code) + ')')  # it parses

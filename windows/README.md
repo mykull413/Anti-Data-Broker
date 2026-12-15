@@ -66,6 +66,16 @@ A page opens in your browser. It shows:
 - totals at the top. Click one to show only those requests.
 - the daily run's log
 
+**Forms to do** takes you through the broker forms one at a time, in your own browser, which gets through Cloudflare and other robot checks:
+
+1. Once: drag its **Fill this form** button to your Chrome bookmarks bar. Drag it again when new forms appear.
+2. Press **Open their form**, then click **Fill this form** on your bookmarks bar. Your details go in. Anything left for you is outlined orange and listed in a small box.
+3. Do the check, press their submit button, then press **Submitted**. The next form comes up.
+
+The bookmark holds your name, emails, place and the request texts, and sends them nowhere. If Chrome sync is on, your bookmarks (this one included) are copied to your Google account like any other bookmark.
+
+`fill` now skips forms that have a robot check and adds them to that list.
+
 It also has a button for every command. Commands that need typing (fill, setup, the classic menu) open in a console window of their own.
 
 It runs on this PC only (127.0.0.1) and needs a secret key that changes every time it starts, so no website can press its buttons. A small minimized PowerShell window keeps it running. Close that window to stop it.
