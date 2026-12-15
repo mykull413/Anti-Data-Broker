@@ -42,14 +42,30 @@ COLLECT = r'''(() => {
   };
   const fields = [];
   window.__fdb = [];
+  // A drop-down styled by Select2, Chosen, Selectize and the like hides the real list and shows a look-alike beside it.
+  const behind = el => el.tagName === 'SELECT' && !el.multiple && el.parentElement && shown(el.parentElement);
+  const near = el => { // the label of a drop-down built from scratch: often a <label> just above it, tied to nothing
+    for (let n = el.parentElement, up = 0; n && up < 3; up++, n = n.parentElement) { const l = n.querySelector('label'); if (l && !l.contains(el)) return txt(l.innerText).slice(0, 200); }
+    return ''; };
   for (const el of document.querySelectorAll('input, textarea, select')) {
     const type = (el.type || el.tagName).toLowerCase();
-    if (['hidden', 'submit', 'button', 'reset', 'image', 'password', 'search'].includes(type) || el.disabled || el.readOnly || !shown(el)) continue;
+    if (['hidden', 'submit', 'button', 'reset', 'image', 'password', 'search'].includes(type) || el.disabled || el.readOnly || !(shown(el) || behind(el))) continue;
     window.__fdb.push(el);
+    const select = el.tagName === 'SELECT', role = (el.getAttribute('role') || '').toLowerCase();
     fields.push({i: window.__fdb.length - 1, tag: el.tagName.toLowerCase(), type: type, name: el.name || el.id || '',
-                 label: own(el) || txt(el.name || el.id || ''), group: (type === 'radio' || type === 'checkbox') ? question(el) : '',
-                 required: el.required || el.getAttribute('aria-required') === 'true', filled: (type === 'checkbox' || type === 'radio') ? el.checked : !!el.value,
-                 options: el.tagName === 'SELECT' ? [...el.options].map(o => txt(o.text)) : []});
+                 label: own(el) || near(el) || txt(el.name || el.id || ''), group: (type === 'radio' || type === 'checkbox') ? question(el) : '',
+                 required: el.required || el.getAttribute('aria-required') === 'true', filled: (type === 'checkbox' || type === 'radio') ? el.checked : select ? el.selectedIndex > 0 : !!el.value,
+                 options: select ? [...el.options].map(o => txt(o.text)) : [], values: select ? [...el.options].map(o => txt(o.value)) : [],
+                 combo: !select && (role === 'combobox' || el.getAttribute('aria-autocomplete') === 'list' || el.getAttribute('aria-haspopup') === 'listbox')});
+  }
+  // Drop-downs built from scratch: a box you click that pops up a list. Their choices only exist once it is open.
+  for (const el of document.querySelectorAll('[role=combobox], [aria-haspopup=listbox]')) {
+    if (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.querySelector('input, select, textarea') || el.closest('[aria-disabled=true]') || !shown(el)) continue;
+    if (window.__fdb.some(f => f.contains && (f.contains(el) || el.contains(f)))) continue;
+    window.__fdb.push(el);
+    const label = own(el), shows = txt(el.innerText);
+    fields.push({i: window.__fdb.length - 1, tag: 'combo', type: 'combo', name: el.id || '', label: (label && label !== shows ? label : near(el)) || label,
+                 group: '', required: el.getAttribute('aria-required') === 'true', filled: false, options: [], values: [], combo: true});
   }
   const kinds = [['Cloudflare', 'iframe[src*="challenges.cloudflare"], iframe[src*="turnstile"], .cf-turnstile, #challenge-form, #cf-challenge-running'],
                  ['hCaptcha', 'iframe[src*="hcaptcha"], .h-captcha'], ['reCAPTCHA', 'iframe[src*="recaptcha"], .g-recaptcha'], ['CAPTCHA', '[data-sitekey]']];
@@ -66,24 +82,64 @@ APPLY = r'''((plan) => {
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
   };
+  const seen = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const outline = (el, colour) => { const box = seen(el) ? el : (el.nextElementSibling && seen(el.nextElementSibling) ? el.nextElementSibling : el.parentElement);
+    if (box) box.style.outline = '3px solid ' + colour; };
+  const choose = el => { // tell a styled look-alike that its hidden list changed
+    const $ = window.jQuery, v = el.value;
+    if ($) { try { $(el).trigger('change'); $(el).trigger('chosen:updated'); if ($.fn && $.fn.selectpicker) $(el).selectpicker('refresh'); } catch (e) {} }
+    try { if (el.selectize) el.selectize.setValue(v, true); if (el.tomselect) el.tomselect.setValue(v, true); } catch (e) {} };
   let done = 0;
+  const picks = [];
+  window.__fdbMissed = [];
   for (const step of plan) {
     const el = (window.__fdb || [])[step.i];
     if (!el) continue;
-    if (step.mark) { el.style.outline = '3px solid #f59e0b'; continue; }
+    if (step.mark) { outline(el, '#f59e0b'); continue; }
+    if (step.pick) { picks.push([el, step]); continue; }
     el.focus();
     if ('check' in step) { if (el.checked !== step.check) el.click(); }
-    else if ('option' in step) { el.selectedIndex = step.option; }
+    else if ('option' in step) { el.selectedIndex = step.option; setValue(el, el.value); }
     else { setValue(el, step.value); }
     el.dispatchEvent(new Event('input', {bubbles: true}));
     el.dispatchEvent(new Event('change', {bubbles: true}));
+    if ('option' in step) choose(el);
     el.blur();
-    el.style.outline = '3px solid #16a34a';
+    outline(el, '#16a34a');
     done++;
   }
   const c = document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, .cf-turnstile');
   if (c) { c.style.outline = '3px solid #f59e0b'; c.scrollIntoView({block: 'center'}); }
-  return done;
+  if (!picks.length) return done;
+  // Drop-downs built from scratch: open each one (or type into its search box), wait for its list, click the right choice.
+  const norm = s => String(s || '').toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const press = e => { for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+    const E = t.indexOf('pointer') === 0 && window.PointerEvent ? PointerEvent : MouseEvent;
+    e.dispatchEvent(new E(t, {bubbles: true, cancelable: true, view: window})); } };
+  const listed = el => { const ids = ((el.getAttribute('aria-controls') || '') + ' ' + (el.getAttribute('aria-owns') || '')).split(/\s+/).filter(Boolean);
+    let found = [];
+    for (const id of ids) { const l = document.getElementById(id); if (l) found = found.concat([...l.querySelectorAll('[role=option]')]); }
+    if (!found.length) found = [...document.querySelectorAll('[role=option]')];
+    return found.filter(seen); };
+  const best = (options, names) => { const wanted = names.map(norm);
+    return options.find(o => wanted.indexOf(norm(o.innerText)) >= 0)
+      || options.find(o => wanted.some(w => w.length > 3 && norm(o.innerText).indexOf(w) === 0)) || null; };
+  return (async () => {
+    for (const [el, step] of picks) {
+      el.scrollIntoView({block: 'center'});
+      el.focus();
+      if (el.tagName === 'INPUT') { setValue(el, step.type || step.pick[0]); el.dispatchEvent(new Event('input', {bubbles: true})); }
+      else press(el);
+      let hit = null;
+      for (let wait = 0; wait < 25 && !hit; wait++) { await sleep(100); hit = best(listed(el), step.pick); }
+      if (hit) { hit.scrollIntoView({block: 'nearest'}); press(hit); await sleep(150); outline(el, '#16a34a'); done++; }
+      else { el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
+        if (el.tagName === 'INPUT') { setValue(el, ''); el.dispatchEvent(new Event('input', {bubbles: true})); }
+        outline(el, '#f59e0b'); window.__fdbMissed.push(step.label || 'a drop-down'); }
+    }
+    return done;
+  })();
 })'''
 
 DELETE = r'\b(?:delet|eras|remov)\w*|right to be forgotten'
@@ -104,6 +160,57 @@ COMPANY = r'company|business|employer|organi[sz]ation|agent'
 # A whole page that checks for robots before it shows the site (Cloudflare's "Just a moment...", and the like).
 CHALLENGE = r'verify (?:that )?you are (?:a )?human|just a moment\.\.\.|checking if the site connection is secure|needs to review the security of your connection|press (?:&|and) hold|are you a robot'
 DONE_WORDS = r'\b(?:thank you|thanks)\b.{0,80}\b(?:request|submission)\b|\b(?:request|submission) (?:has been|was|is) (?:received|submitted|sent)\b|\bwe have received\b|\bconfirmation (?:number|id|code)\b'
+
+
+# A state or province by its name and its code, so "Ohio" also picks "OH" from a list and the other way round.
+REGIONS = {
+    'Alabama': 'AL', 'Alaska': 'AK', 'Arizona': 'AZ', 'Arkansas': 'AR', 'California': 'CA', 'Colorado': 'CO', 'Connecticut': 'CT',
+    'Delaware': 'DE', 'District of Columbia': 'DC', 'Florida': 'FL', 'Georgia': 'GA', 'Hawaii': 'HI', 'Idaho': 'ID', 'Illinois': 'IL',
+    'Indiana': 'IN', 'Iowa': 'IA', 'Kansas': 'KS', 'Kentucky': 'KY', 'Louisiana': 'LA', 'Maine': 'ME', 'Maryland': 'MD',
+    'Massachusetts': 'MA', 'Michigan': 'MI', 'Minnesota': 'MN', 'Mississippi': 'MS', 'Missouri': 'MO', 'Montana': 'MT', 'Nebraska': 'NE',
+    'Nevada': 'NV', 'New Hampshire': 'NH', 'New Jersey': 'NJ', 'New Mexico': 'NM', 'New York': 'NY', 'North Carolina': 'NC',
+    'North Dakota': 'ND', 'Ohio': 'OH', 'Oklahoma': 'OK', 'Oregon': 'OR', 'Pennsylvania': 'PA', 'Rhode Island': 'RI',
+    'South Carolina': 'SC', 'South Dakota': 'SD', 'Tennessee': 'TN', 'Texas': 'TX', 'Utah': 'UT', 'Vermont': 'VT', 'Virginia': 'VA',
+    'Washington': 'WA', 'West Virginia': 'WV', 'Wisconsin': 'WI', 'Wyoming': 'WY', 'Puerto Rico': 'PR', 'Guam': 'GU',
+    'U.S. Virgin Islands': 'VI', 'American Samoa': 'AS', 'Northern Mariana Islands': 'MP',
+    'Alberta': 'AB', 'British Columbia': 'BC', 'Manitoba': 'MB', 'New Brunswick': 'NB', 'Newfoundland and Labrador': 'NL',
+    'Nova Scotia': 'NS', 'Ontario': 'ON', 'Prince Edward Island': 'PE', 'Quebec': 'QC', 'Saskatchewan': 'SK',
+    'Northwest Territories': 'NT', 'Nunavut': 'NU', 'Yukon': 'YT'}
+COUNTRIES = [
+    ['United States', 'United States of America', 'USA', 'US', 'U.S.', 'U.S.A.', 'America'],
+    ['Canada', 'CA', 'CAN'],
+    ['United Kingdom', 'UK', 'U.K.', 'GB', 'Great Britain', 'Britain', 'England'],
+    ['Australia', 'AU', 'AUS'],
+    ['Brazil', 'Brasil', 'BR']]
+
+
+def place_names(value, kind):
+    """Every name a list may give your state (region) or country under, yours first."""
+    value = ' '.join(str(value or '').split())
+    if not value:
+        return []
+    key = value.lower().replace('.', '')
+    if kind == 'region':
+        for name, code in REGIONS.items():
+            if key in (name.lower().replace('.', ''), code.lower()):
+                return list(dict.fromkeys([value, name, code]))
+    if kind == 'country':
+        for names in COUNTRIES:
+            if key in (n.lower().replace('.', '') for n in names):
+                return list(dict.fromkeys([value] + names))
+    return [value]
+
+
+def list_of_regions(options):
+    """True for a list that is plainly states or provinces, whatever its label says."""
+    known = {n.lower() for n in REGIONS} | {c.lower() for c in REGIONS.values()}
+    return sum(' '.join(str(o).lower().replace('.', '').split()) in known for o in options) >= 10
+
+
+def list_of_countries(options):
+    """True for a list that is plainly countries: long, with the United States or Canada among them."""
+    lowered = {' '.join(str(o).lower().split()) for o in options}
+    return len(options) > 40 and bool(lowered & {'united states', 'united states of america', 'canada', 'usa'})
 
 
 # Words that belong with the surname after them ("Van Buren", "de la Cruz") and endings that stay with it ("Smith Jr").
@@ -151,16 +258,33 @@ def what_text_field(field):
     return ''
 
 
-def pick_option(options, wanted):
-    """The index of the option that is `wanted` (a place, compared as words), or None."""
-    wanted = ' '.join(str(wanted).lower().split())
-    if not wanted:
+def pick_option(options, wanted, values=()):
+    """The index of the option that is `wanted` (a place, or a list of the names it goes by), compared as words on
+    the text each option shows and on the value behind it, or None. A whole match anywhere wins over a partial one."""
+    names = [wanted] if isinstance(wanted, str) else list(wanted or [])
+    names = [n for n in (' '.join(str(n).lower().replace('.', '').split()) for n in names) if n]
+    if not names:
         return None
-    for rule in (lambda o: o == wanted, lambda o: o.startswith(wanted) or wanted.startswith(o) and len(o) > 3):
-        for index, option in enumerate(options):
-            if rule(' '.join(option.lower().split())):
+    norm = lambda o: ' '.join(str(o).lower().replace('.', '').split())
+    shown, behind = [norm(o) for o in options], [norm(v) for v in values]
+    for name in names:
+        for index, option in enumerate(shown):
+            if option == name or index < len(behind) and behind[index] == name:
+                return index
+    for name in names:
+        for index, option in enumerate(shown):
+            if len(name) > 3 and option.startswith(name) or len(option) > 3 and name.startswith(option):
                 return index
     return None
+
+
+def select_wants(field):
+    """What a drop-down asks for: by its label, else by what its choices plainly are."""
+    label = field['label'].lower()
+    want = formcheck.asks_for(field['label'], 'Select') or ('request' if re.search(REQUEST_TYPE, label) else 'who' if re.search(WHO, label) else '')
+    if not want and field['options']:
+        want = 'region' if list_of_regions(field['options']) else 'country' if list_of_countries(field['options']) else ''
+    return want
 
 
 def plan(fields, profile, body):
@@ -170,6 +294,7 @@ def plan(fields, profile, body):
     emails = person.lookup_emails(profile)
     values = {'first': first, 'last': last, 'name': profile['name'], 'email': emails[0] if emails else '',
               'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), 'body': body}
+    names = {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}
     steps, left, radios_set = [], [], set()
     for field in fields:
         label, group, kind = field['label'], field['group'], field['type']
@@ -192,11 +317,26 @@ def plan(fields, profile, body):
                 left.append('A choice for you: "' + (group or label)[:90] + '"')
                 steps.append({'i': field['i'], 'mark': True})
             continue
+        if field['tag'] == 'combo' or field.get('combo'):
+            want = select_wants(field) if field['tag'] == 'combo' else what_text_field(field)
+            if want in ('region', 'country') and names[want]:
+                if not field['filled']:
+                    steps.append({'i': field['i'], 'pick': names[want], 'type': values[want], 'label': label[:90]})
+                continue
+            if field['tag'] == 'combo':
+                if field['required'] or want:
+                    left.append('Pick one yourself: "' + label[:90] + '"')
+                    steps.append({'i': field['i'], 'mark': True})
+                continue
         if field['tag'] == 'select':
-            want = formcheck.asks_for(label, 'Select') or ('request' if re.search(REQUEST_TYPE, label.lower()) else 'who' if re.search(WHO, label.lower()) else '')
+            want = select_wants(field)
             index = None
+            if field['filled'] and want in ('region', 'country', 'city'):
+                index = pick_option(field['options'], names[want], field.get('values', ()))
+                if index is not None:
+                    continue  # already showing your place
             if want in ('region', 'country', 'city'):
-                index = pick_option(field['options'], values[want])
+                index = pick_option(field['options'], names[want], field.get('values', ()))
             elif want == 'request':
                 index = next((n for n, o in enumerate(field['options']) if re.search(DELETE, o.lower())), None)
                 index = index if index is not None else next((n for n, o in enumerate(field['options']) if re.search(OPT_OUT, o.lower())), None)
@@ -247,10 +387,19 @@ const whatText = f => { const label = (f.label + ' ' + f.name).toLowerCase();
   if (a) return a;
   if (f.tag === 'textarea' && (has(R.freeText, label) || !f.label)) return 'body';
   return ''; };
-const pick = (options, wanted) => { wanted = t(wanted); if (!wanted) return null;
-  const rules = [o => o === wanted, o => o.indexOf(wanted) === 0 || (wanted.indexOf(o) === 0 && o.length > 3)];
-  for (const rule of rules) for (let n = 0; n < options.length; n++) if (rule(t(options[n]))) return n;
+const nd = s => t(String(s).replace(/\./g, ''));
+const pick = (options, wanted, values) => { const names = (Array.isArray(wanted) ? wanted : [wanted]).map(nd).filter(Boolean);
+  if (!names.length) return null;
+  const shown = options.map(nd), behind = (values || []).map(nd);
+  for (const w of names) for (let n = 0; n < shown.length; n++) if (shown[n] === w || (n < behind.length && behind[n] === w)) return n;
+  for (const w of names) for (let n = 0; n < shown.length; n++) { const o = shown[n]; if ((w.length > 3 && o.indexOf(w) === 0) || (o.length > 3 && w.indexOf(o) === 0)) return n; }
   return null; };
+const listOfRegions = options => options.filter(o => R.regions.indexOf(nd(o)) >= 0).length >= 10;
+const listOfCountries = options => { const l = options.map(t); return options.length > 40 && ['united states', 'united states of america', 'canada', 'usa'].some(c => l.indexOf(c) >= 0); };
+const selectWants = f => { const l = f.label.toLowerCase();
+  let want = asks(f.label, 'Select') || (has(R.requestType, l) ? 'request' : has(R.who, l) ? 'who' : '');
+  if (!want && f.options.length) want = listOfRegions(f.options) ? 'region' : listOfCountries(f.options) ? 'country' : '';
+  return want; };
 const firstOption = (options, test) => { for (let n = 0; n < options.length; n++) if (test(options[n].toLowerCase())) return n; return null; };
 const plan = (fields, V, middle) => { const steps = [], left = [], radios = {};
   for (const f of fields) { const label = f.label, group = f.group, kind = f.type;
@@ -261,10 +410,16 @@ const plan = (fields, V, middle) => { const steps = [], left = [], radios = {};
       else if (kind === 'radio' && has(R.self, option) && !has(R.agent, option) && has(R.who, text)) { steps.push({i: f.i, check: true}); radios[group] = 1; }
       else if (f.required && !f.filled && !(kind === 'radio' && radios[group])) { left.push('A choice for you: "' + (group || label).slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); }
       continue; }
-    if (f.tag === 'select') { const l = label.toLowerCase();
-      const want = asks(label, 'Select') || (has(R.requestType, l) ? 'request' : has(R.who, l) ? 'who' : '');
+    const N = V.names || {};
+    if (f.tag === 'combo' || f.combo) {
+      const want = f.tag === 'combo' ? selectWants(f) : whatText(f);
+      if ((want === 'region' || want === 'country') && N[want] && N[want].length) { if (!f.filled) steps.push({i: f.i, pick: N[want], type: V[want], label: label.slice(0, 90)}); continue; }
+      if (f.tag === 'combo') { if (f.required || want) { left.push('Pick one yourself: "' + label.slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); } continue; } }
+    if (f.tag === 'select') {
+      const want = selectWants(f);
       let index = null;
-      if (want === 'region' || want === 'country' || want === 'city') index = pick(f.options, V[want]);
+      if (f.filled && (want === 'region' || want === 'country' || want === 'city') && pick(f.options, N[want], f.values) !== null) continue;
+      if (want === 'region' || want === 'country' || want === 'city') index = pick(f.options, N[want], f.values);
       else if (want === 'request') { index = firstOption(f.options, o => has(R.del, o)); if (index === null) index = firstOption(f.options, o => has(R.optOut, o)); }
       else if (want === 'who') index = firstOption(f.options, o => has(R.self, o) && !has(R.agent, o));
       if (index !== null) steps.push({i: f.i, option: index});
@@ -299,7 +454,12 @@ const run = entry => {
   let page; try { page = JSON.parse(collect()); } catch (e) { page = {fields: []}; }
   const V = Object.assign({}, D.values, {body: entry ? entry.body : ''});
   const r = plan(page.fields || [], V, D.middle);
-  const n = (page.fields || []).length ? apply(r[0]) : 0;
+  root.innerHTML = '';
+  root.append(el('div', 'font:14px system-ui,Segoe UI,sans-serif;background:#fff;border:2px solid #1f5fd6;border-radius:10px;padding:10px 14px', 'Filling in...'));
+  Promise.resolve((page.fields || []).length ? apply(r[0]) : 0).then(n => show(entry, page, r, n));
+};
+const show = (entry, page, r, n) => {
+  (window.__fdbMissed || []).forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
   root.innerHTML = '';
   const box = el('div', 'font:14px/1.4 system-ui,Segoe UI,sans-serif;color:#16181d;background:#fff;border:2px solid #1f5fd6;border-radius:10px;padding:12px 14px;width:330px;max-height:80vh;overflow:auto;box-shadow:0 6px 24px rgba(0,0,0,.25)');
   const top = el('div', 'display:flex;align-items:center;gap:8px;margin-bottom:6px');
@@ -332,14 +492,16 @@ def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
             'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'attest': ATTEST, 'notDelete': NOT_DELETE,
-            'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'company': COMPANY}
+            'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'company': COMPANY,
+            'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
 
 
 def bookmark_values(profile):
     first, middle, last = name_parts(profile['name'])
     emails = person.lookup_emails(profile)
     return {'first': first, 'last': last, 'name': profile['name'], 'email': emails[0] if emails else '',
-            'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', '')}, middle
+            'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''),
+            'names': {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}}, middle
 
 
 def own_browser_queue(state):
@@ -393,7 +555,7 @@ class FormBrowser(browser.Browser):
             self.events.append(event['method'])
 
     def run(self, expression, wait=15):
-        got = self.call('Runtime.evaluate', {'expression': expression, 'returnByValue': True}, tab=True, wait=wait)
+        got = self.call('Runtime.evaluate', {'expression': expression, 'returnByValue': True, 'awaitPromise': True}, tab=True, wait=wait)
         if 'exceptionDetails' in got:
             raise errors.Oops('The page would not let the helper read it.')
         return (got.get('result') or {}).get('value')
@@ -428,7 +590,9 @@ def fill_page(window, state, request, ask=prompts.read_prompt, page=None):
         if not ask('This page is on ' + host + ', which is not ' + broker['name'] + '\'s own site or a known privacy form service. Fill in your details here anyway? [y/N] ').strip().lower().startswith('y'):
             return ['Nothing was filled in on ' + host + '.']
     steps, left = plan(page['fields'], profile, request['body'])
-    filled = window.run(APPLY + '(' + json.dumps(steps) + ')') or 0
+    filled = window.run(APPLY + '(' + json.dumps(steps) + ')', wait=60) or 0
+    missed = window.run('window.__fdbMissed || []')
+    left += ['Pick one yourself: "' + str(label) + '" (its list would not open for the helper)' for label in (missed if isinstance(missed, list) else [])]
     lines = ['Filled in ' + str(filled) + ' field' + 's' * (filled != 1) + ' (outlined green).']
     lines += ['  - ' + note for note in left]
     if page.get('captcha'):

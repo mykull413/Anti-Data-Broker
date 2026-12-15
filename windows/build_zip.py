@@ -10,6 +10,11 @@
 Run from the project folder:   py windows\\build_zip.py
 It writes build\\AntiDataBroker.zip.
 
+To update the copy installed on this PC with what is in this folder now:   py windows\\build_zip.py --install
+It builds the zip, then swaps the new program into the installed copy (found through its daily task; or name the
+folder: --install "C:\\path\\AntiDataBroker"). Your data folder is never touched. It stops the dashboard first, waits
+for a daily run that is under way, checks the new copy starts, and puts the old one back if it does not.
+
 Only files git tracks go in (as they are in this folder now), so your data folder, logs and saved password, which
 git never tracks, can never end up in the zip. As a second check it looks for the details in your own profile (name,
 email addresses, town) in every file of the zip and stops if it finds one. The Python download is checked against
@@ -23,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import urllib.request
+import time
 import zipfile
 from pathlib import Path
 
@@ -162,7 +168,153 @@ def check(files):
     return len(details)
 
 
+def installed_copies():
+    """The AntiDataBroker folders installed on this PC, found through their daily tasks."""
+    return sorted({folder.parent for folder in installed_data_folders()})
+
+
+def stop_dashboard(data):
+    """Press Stop on the installed copy's dashboard, if it is running. True when one was stopped."""
+    try:
+        known = json.loads((data / 'dashboard.json').read_text(encoding='utf-8'))
+        origin = 'http://127.0.0.1:' + str(int(known['port']))
+        asked = urllib.request.Request(origin + '/api/run', data=b'{"do": "stop"}', headers={
+            'X-Key': str(known['key']), 'Content-Type': 'application/json'})
+        urllib.request.urlopen(asked, timeout=5).read()  # nosec B310: this computer only
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    for _ in range(50):  # it lets go of the dashboard.json file as it ends
+        if not (data / 'dashboard.json').exists():
+            break
+        time.sleep(0.2)
+    return True
+
+
+def hold_lock(data, minutes=30):
+    """Take the installed copy's lock, so no daily run starts while its program is swapped, and wait for one that is
+    under way to finish. The open file is the lock: it is let go when the file is closed."""
+    sys.path.insert(0, str(ROOT / 'src'))
+    from anti_data_broker import storage
+    handle = open(data / 'state.lock', 'a+')
+    until, told = time.monotonic() + minutes * 60, False
+    while not storage.take(handle):
+        if time.monotonic() > until:
+            handle.close()
+            sys.exit('The installed copy has been busy for ' + str(minutes) + ' minutes (a daily run?). Nothing was changed. Try again later.')
+        if not told:
+            print('The daily run is under way in the installed copy. Waiting for it to finish...')
+            told = True
+        time.sleep(2)
+    return handle
+
+
+def same(folder, files, prefix):
+    """True when `folder` already holds exactly these files (those under `prefix` in the zip)."""
+    wanted = {path[len(prefix):]: data for path, data in files if path.startswith(prefix)}
+    have = {str(file.relative_to(folder)).replace(os.sep, '/') for file in folder.rglob('*') if file.is_file() and '__pycache__' not in file.parts} if folder.is_dir() else set()
+    if have != set(wanted):
+        return False
+    return all((folder / name).read_bytes() == data for name, data in wanted.items())
+
+
+def swap_in(target, files, prefix):
+    """Write the new folder beside the old one, then swap them by renaming. Returns the old folder (to put back or
+    delete), or None when nothing changed."""
+    live = target / prefix.rstrip('/')
+    if same(live, files, prefix):
+        return None
+    fresh, old = live.with_name(live.name + '.new'), live.with_name(live.name + '.old')
+    for leftover in (fresh, old):
+        if leftover.exists():
+            shutil.rmtree(leftover)
+    for path, data in files:
+        if path.startswith(prefix):
+            file = fresh / path[len(prefix):]
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data)
+    if live.exists():
+        try:
+            os.rename(live, old)
+        except OSError as problem:
+            shutil.rmtree(fresh, ignore_errors=True)
+            raise OSError(live.name + ' is in use (' + str(problem) + ')')
+    os.rename(fresh, live)
+    return old
+
+
+def starts(target):
+    """The installed copy runs: its Python, its program, every command it knows."""
+    env = {key: value for key, value in os.environ.items() if key != 'FDB_HOME'}
+    for words in (['--version'], ['--help']):
+        done = subprocess.run([str(target / 'python' / 'python.exe'), str(target / 'app' / 'anti_data_broker.py')] + words,
+                              cwd=str(target), env=env, capture_output=True, text=True, timeout=120)
+        if done.returncode != 0:
+            return False, (done.stdout + done.stderr).strip()[-600:]
+    return True, ''
+
+
+def install(files, target=None):
+    """Put the program just built into the copy installed on this PC. Its data folder is never touched."""
+    if target:
+        target = Path(target).resolve()
+    else:
+        copies = installed_copies()
+        if not copies:
+            sys.exit('No installed copy found (none has a daily task). Name it: --install "C:\\path\\AntiDataBroker"')
+        if len(copies) > 1:
+            sys.exit('More than one installed copy: ' + ', '.join(str(copy) for copy in copies) + '. Name the one to update with --install "path".')
+        target = copies[0]
+    if not (target / 'Setup.cmd').is_file() or not (target / 'app' / 'anti_data_broker.py').is_file():
+        sys.exit(str(target) + ' is not an installed AntiDataBroker folder. Nothing was changed.')
+    if target == ROOT:
+        sys.exit('That is this project folder, not an installed copy. Nothing was changed.')
+    data = target / 'data'
+    data.mkdir(exist_ok=True)
+    print('Updating ' + str(target) + ' (its data folder is not touched).')
+    stopped = stop_dashboard(data)
+    if stopped:
+        print('Stopped its dashboard.')
+    lock = hold_lock(data)
+    swapped = []
+    try:
+        try:
+            for prefix in ('app/', 'python/'):
+                old = swap_in(target, files, prefix)
+                if old is not None:
+                    swapped.append((prefix, old))
+        except OSError as problem:
+            for prefix, old in reversed(swapped):
+                live = target / prefix.rstrip('/')
+                shutil.rmtree(live, ignore_errors=True)
+                os.rename(old, live)
+            sys.exit('Could not update: ' + str(problem) + '. Close anything using it (the dashboard, a console window) and try again. '
+                     'The installed copy is as it was.')
+        if not swapped:
+            print('The installed copy already has this exact program. Nothing to change.')
+            return
+        for path, content in files:  # Setup.cmd, README.txt and LICENSE beside them
+            if '/' not in path and (not (target / path).exists() or (target / path).read_bytes() != content):
+                (target / path).write_bytes(content)
+    finally:
+        lock.close()
+    ok, said = starts(target)
+    if not ok:
+        for prefix, old in reversed(swapped):
+            live = target / prefix.rstrip('/')
+            shutil.rmtree(live, ignore_errors=True)
+            os.rename(old, live)
+        sys.exit('The updated copy did not start, so the old program was put back:\n' + said)
+    for _, old in swapped:
+        shutil.rmtree(old, ignore_errors=True)
+    print('Updated ' + ' and '.join(prefix.rstrip('/') for prefix, _ in swapped) + ' in ' + str(target) + ', and checked it starts.')
+    if stopped:
+        print('Open the dashboard again from its desktop shortcut.')
+
+
 def main():
+    wanted = sys.argv[1:]
+    if wanted and wanted[0] not in ('--install',) or len(wanted) > 2:
+        sys.exit('Usage: py windows\\build_zip.py [--install ["C:\\path\\AntiDataBroker"]]')
     dirty = bool(git('status', '--porcelain', '--', *[source for source, _ in PICK]).strip())
     if dirty:
         print('Note: some program files have changes that are not committed yet. The zip has them as they are now.')
@@ -184,6 +336,8 @@ def main():
           'from commit ' + commit + (' plus changes not committed yet' if dirty else '') + ', with Python ' + PYTHON_VERSION + '.')
     print('Checked: no data folder, saved password or letters inside' + (', and none of your ' + str(checked) +
           ' profile details appear in any file.' if checked else '. (No profile here to check for your details.)'))
+    if wanted:
+        install(files, wanted[1] if len(wanted) > 1 else None)
 
 
 if __name__ == '__main__':

@@ -8,8 +8,9 @@ from .support import FdbCase
 PROFILE = {'name': 'Avery Quinn Example', 'email': 'avery@example.com', 'email2': 'aq@example.org', 'city': 'Springfield', 'region': 'Ohio', 'country': 'United States', 'place': 'ohio'}
 
 
-def field(i, label, tag='input', type='text', required=False, group='', options=(), name='', filled=False):
-    return {'i': i, 'tag': tag, 'type': type, 'label': label, 'group': group, 'required': required, 'options': list(options), 'name': name, 'filled': filled}
+def field(i, label, tag='input', type='text', required=False, group='', options=(), name='', filled=False, values=(), combo=False):
+    return {'i': i, 'tag': tag, 'type': type, 'label': label, 'group': group, 'required': required, 'options': list(options), 'name': name, 'filled': filled,
+            'values': list(values), 'combo': combo}
 
 
 class PlanTest(FdbCase):
@@ -23,6 +24,38 @@ class PlanTest(FdbCase):
         self.assertEqual((got[0]['value'], got[1]['value'], got[2]['value'], got[3]['value']), ('Avery', 'Example', 'avery@example.com', 'Springfield'))
         self.assertEqual((got[4]['option'], got[5]['option']), (1, 1))
         self.assertEqual(left, [])
+
+    def test_state_and_country_lists_match_by_code_or_by_value(self):
+        states = ['Select a state', 'OH', 'OK', 'OR']
+        got, left = self.steps([field(0, 'State', tag='select', options=states),
+                                field(1, 'Country', tag='select', options=['Choose', 'Canada', 'USA']),
+                                field(2, 'Province / State', tag='select', options=['--', 'Oklahoma', 'Ohio'], values=['', 'ok', 'oh'])])
+        self.assertEqual((got[0]['option'], got[1]['option'], got[2]['option']), (1, 2, 2))
+        self.assertEqual(left, [])
+        coded = dict(PROFILE, region='OH', country='US')
+        got, _ = self.steps([field(0, 'State', tag='select', options=['Pick', 'Oregon', 'Ohio']),
+                             field(1, 'Country', tag='select', options=['Canada', 'United States of America'])], coded)
+        self.assertEqual((got[0]['option'], got[1]['option']), (2, 1))
+
+    def test_a_state_list_without_a_label_is_known_by_its_choices(self):
+        names = ['Choose one'] + list(formfill.REGIONS)
+        got, _ = self.steps([field(0, 'field_17', tag='select', options=names)])
+        self.assertEqual(names[got[0]['option']], 'Ohio')
+        got, _ = self.steps([field(0, '', tag='select', options=['Hawaii', 'Idaho', 'Iowa', 'Illinois'])])
+        self.assertEqual(got, {})  # four states is not plainly a list of them
+
+    def test_a_list_already_showing_your_state_is_left_alone(self):
+        got, _ = self.steps([field(0, 'State', tag='select', options=['Select', 'Ohio'], filled=True)])
+        self.assertEqual(got, {})
+
+    def test_a_drop_down_built_from_scratch_is_opened_and_picked(self):
+        got, left = self.steps([field(0, 'State', tag='combo', type='combo', combo=True),
+                                field(1, 'Country', combo=True), field(2, 'How did you hear about us?', tag='combo', type='combo', combo=True, required=True)])
+        self.assertEqual(got[0]['pick'][:2], ['Ohio', 'OH'])
+        self.assertIn('USA', got[1]['pick'])
+        self.assertEqual(got[1]['type'], 'United States')
+        self.assertTrue(got[2]['mark'])
+        self.assertEqual(len(left), 1)
 
     def test_never_fills_what_the_letter_never_gave(self):
         got, left = self.steps([field(0, 'Phone number', required=True), field(1, 'Street address', required=True), field(2, 'Date of birth', required=True),
@@ -208,6 +241,10 @@ class BookmarkTest(FdbCase):
              field(6, 'I declare under penalty of perjury that I am the consumer', type='checkbox', required=True)],
             [field(0, 'Additional details', tag='textarea'), field(1, 'Company name', required=True), field(2, 'Full name'), field(3, 'Family name'),
              field(4, 'Email', type='email', filled=True), field(5, 'Middle name'), field(6, 'Please state what you want', required=True)],
+            [field(0, 'State', tag='select', options=['Select a state', 'OH', 'OK']), field(1, 'Country', tag='select', options=['Canada', 'USA']),
+             field(2, 'Province', tag='select', options=['--', 'Oklahoma', 'Ohio'], values=['', 'ok', 'oh']), field(3, 'x', tag='select', options=['Choose'] + list(formfill.REGIONS)),
+             field(4, 'State', tag='select', options=['Select', 'Ohio'], filled=True), field(5, 'State', tag='combo', type='combo', combo=True),
+             field(6, 'Country', combo=True), field(7, 'Heard of us how?', tag='combo', type='combo', combo=True, required=True)],
         ]
         values, middle = formfill.bookmark_values(PROFILE)
         values['body'] = 'the letter'
