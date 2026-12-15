@@ -1,9 +1,10 @@
 """The command line: every command, its options, and the entry point."""
 
 import argparse
+import os
 import sys
 
-from . import commands, dashboard, errors, extension, formfill, mcp_server, menu, moving, prompts, registry, replies, roster, storage, tracker
+from . import commands, dashboard, errors, extension, formfill, install, mcp_server, menu, moving, prompts, registry, replies, roster, storage, tracker, winsys
 
 
 # Every command: its name, what it does, and what it takes.
@@ -36,18 +37,30 @@ COMMANDS = [
     ('update', 'which version this is, and how to get a newer one; it changes nothing itself', []),
     ('password', 'is a password of yours in a known leak? only 5 characters of its fingerprint leave your computer', []),
     ('bring-over', 'copy the records of an earlier version into this folder', [('--from', dict(dest='old', default='', help='the earlier data folder (default: ~/.fuck_data_brokers)'))]),
+    ('install', 'Windows: the guided setup Setup.cmd runs', [('--limit', dict(type=int, default=40, help='new letters a day (default 40)')), ('--at', dict(default='09:00', help='time of the daily run (default 09:00)')), ('--remove', dict(action='store_true', help='stop the daily run, remove the shortcut, forget the app password'))]),
+    ('daily', 'Windows: the scheduled run, with the saved app password, written to the log', [('--limit', dict(type=int, default=40))]),
     ('status', 'where things stand', []), ('more', 'free official steps beyond brokers, for where you live', []), ('mcp', 'run as an MCP server for your AI', []),
 ]
 
 # Still there and still working, but left out of --help: tools for maintainers and power users, not for family setups.
-HIDDEN = {'persona', 'mcp', 'update-list', 'share', 'teach', 'password', 'bring-over'}
+HIDDEN = {'persona', 'mcp', 'update-list', 'share', 'teach', 'password', 'bring-over', 'install', 'daily'}
 
 
 def main(argv=None):
+    quiet_window()
     try:
         return run_cli(argv)
     except errors.QuitRequested:
         return 0
+
+
+def quiet_window():
+    """Run with no window (pythonw: the shortcut and the daily task), there is nowhere to print: what would be
+    printed goes to logs/background.log instead of stopping the program."""
+    if sys.stdout is None or sys.stderr is None:
+        logs = storage.home() / 'logs'
+        logs.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = open(logs / 'background.log', 'a', encoding='utf-8', errors='replace', buffering=1)
 
 
 def run_cli(argv=None):
@@ -67,9 +80,15 @@ def run_cli(argv=None):
     if args.command in (None, 'mcp', 'update-list'):
         return menu.menu() if not args.command else mcp_server.mcp_serve() if args.command == 'mcp' else commands.do_update_list(args)
     if args.command == 'dashboard':  # its buttons run commands of their own, and each takes the lock for itself
+        if os.name == 'nt':  # its send and inbox buttons use the saved app password
+            winsys.with_saved_password()
         return commands.attempt(lambda: dashboard.serve(args.port, not args.no_browser))
     if args.command == 'persona':  # takes the state only to read and to record: a session is minutes of browsing
         return commands.attempt(lambda: commands.do_persona(args.action, args.name, args.minutes, args.show))
+    if args.command == 'install':  # runs setup and the rest itself, each taking the lock as it needs
+        return install.remove() if args.remove else install.install(args.limit, args.at)
+    if args.command == 'daily':
+        return install.daily(args.limit)
     if args.command == 'bring-over':  # moves a whole state in: loading and saving one here would write over it
         return commands.attempt(lambda: print(moving.bring_over(args.old or None)))
     if args.command in ('update', 'password'):  # touch no state

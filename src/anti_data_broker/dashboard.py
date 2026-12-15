@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import urllib.parse
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -99,9 +100,17 @@ def arguments(command, given):
     return line
 
 
-def tool_command(line):
-    """How to start the tool itself with these words: the same Python, the same copy of the code."""
-    return [sys.executable, '-m', 'anti_data_broker'] + list(line)
+LAUNCHER = PACKAGE_PARENT.parent / 'anti_data_broker.py'
+NO_WINDOW = 0x08000000 if os.name == 'nt' else 0  # a button's command runs out of sight; its output comes back here
+
+
+def tool_command(line, console=False):
+    """How to start the tool itself with these words: the same Python, the same copy of the code. Through the
+    launcher where there is one: it finds the code by itself, on any Python (the one in the program folder ignores
+    PYTHONPATH). `console`: python.exe, for a window someone types in, even when the dashboard runs windowless."""
+    here = Path(sys.executable)
+    python = here.with_name('python.exe') if console and here.name.lower() == 'pythonw.exe' and here.with_name('python.exe').is_file() else here
+    return [str(python)] + ([str(LAUNCHER)] if LAUNCHER.is_file() else ['-m', 'anti_data_broker']) + list(line)
 
 
 def child_env():
@@ -120,7 +129,7 @@ def run(command, given, runner=subprocess.run):
     if command == 'send' or command == 'auto' and given.get('send'):
         if not os.environ.get('FDB_SMTP_PASS'):
             raise errors.Oops('No app password in this dashboard, so it cannot send. Start the dashboard with its shortcut '
-                              '(windows\\dashboard.ps1), which reads your saved password, or let the daily run send.')
+                              'on your desktop, which reads your saved password, or let the daily run send.')
     if command == 'inbox' or command == 'auto' and given.get('inbox'):
         if not os.environ.get('FDB_SMTP_PASS'):
             raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. Start it with its shortcut.')
@@ -137,7 +146,7 @@ def run(command, given, runner=subprocess.run):
         raise errors.Oops('Another button is still at work. Wait for it to finish.')
     try:
         done = runner(tool_command(line), cwd=str(PROJECT), env=child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                      stderr=subprocess.STDOUT, timeout=RUN_TIMEOUT, encoding='utf-8', errors='replace')
+                      stderr=subprocess.STDOUT, timeout=RUN_TIMEOUT, encoding='utf-8', errors='replace', creationflags=NO_WINDOW)
         return {'command': ' '.join(line[:1] + [w for w in line[1:] if w != reply_file]), 'code': done.returncode, 'output': (done.stdout or '').strip() or '(nothing printed)'}
     except subprocess.TimeoutExpired:
         return {'command': line[0], 'code': 1, 'output': 'It took longer than ' + str(RUN_TIMEOUT // 60) + ' minutes and was stopped. Whatever it finished is recorded.'}
@@ -158,7 +167,7 @@ def open_window(name):
     if os.name != 'nt':
         return {'command': name, 'code': 0, 'output': 'Run this in a terminal: anti-data-broker ' + words}
     script = ('$env:PYTHONPATH = ' + ps_quote(str(PACKAGE_PARENT)) + '; Set-Location -LiteralPath ' + ps_quote(str(PROJECT)) + '; & '
-              + ps_quote(sys.executable) + ' -m anti_data_broker ' + words)
+              + ' '.join(ps_quote(part) for part in tool_command(WINDOWS[name], console=True)))
     subprocess.Popen(['powershell.exe', '-NoExit', '-NoProfile', '-Command', script], cwd=str(PROJECT), creationflags=subprocess.CREATE_NEW_CONSOLE)
     return {'command': name, 'code': 0, 'output': 'Opened in a new window: ' + (words or 'the menu') + '. Come back here and press Refresh when you are done.'}
 
@@ -376,6 +385,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length') or 0)
             asked = json.loads(self.rfile.read(min(length, 400000)) or b'{}')
             what, given = str(asked.get('do', '')), asked.get('args') or {}
+            if what == 'stop':  # after this answer: the page shows it has stopped, and the program ends
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return self.answer(200, {'command': 'stop', 'code': 0, 'output': 'The dashboard has stopped.'})
             if what == 'window':
                 return self.answer(200, open_window(str(given.get('name', ''))))
             if what == 'page':
@@ -387,15 +399,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.answer(400, {'command': '', 'code': 1, 'output': 'That request could not be read.'})
 
 
+def running_already():
+    """The address of a dashboard of this data folder that is already running, or None. The shortcut starts one with
+    no window: a second click opens that one again instead of starting another out of sight."""
+    try:
+        known = json.loads((storage.home() / 'dashboard.json').read_text(encoding='utf-8'))
+        origin, key = 'http://127.0.0.1:' + str(int(known['port'])), str(known['key'])
+        asked = urllib.request.Request(origin + '/api/state', headers={'X-Key': key})
+        with urllib.request.urlopen(asked, timeout=3) as answer:  # nosec B310: this computer only
+            if answer.status == 200:
+                return origin + '/?t=' + key
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 def serve(port=0, open_browser=True):
     person.need_profile(storage.load())
+    earlier = None if port else running_already()
+    if earlier:
+        print('The dashboard is already running. Open: ' + earlier)
+        if open_browser:
+            webbrowser.open(earlier)
+        return
     server = http.server.ThreadingHTTPServer(('127.0.0.1', int(port)), Handler)
     Handler.key = secrets.token_urlsafe(24)
     Handler.origin = 'http://127.0.0.1:' + str(server.server_address[1])
     address = Handler.origin + '/?t=' + Handler.key
-    print('The dashboard is running on this computer only.\n' + ('It can send and read mail with your saved app password.\n' if os.environ.get('FDB_SMTP_PASS') else
-          'No app password here: sending and reading mail are off. Start it with windows\\dashboard.ps1 for those.\n')
-          + 'Open: ' + address + '\nClose this window, or press Ctrl+C, to stop it.')
+    known = storage.home() / 'dashboard.json'
+    known.write_text(json.dumps({'port': server.server_address[1], 'key': Handler.key, 'pid': os.getpid()}), encoding='utf-8')
+    storage.only_you(known, 0o600)
+    print('The dashboard is running on this computer only.' + chr(10) + ('It can send and read mail with your saved app password.' + chr(10)
+          if os.environ.get('FDB_SMTP_PASS') else 'No app password here: sending and reading mail are off. Run Setup.cmd to save one.' + chr(10))
+          + 'Open: ' + address + chr(10) + 'Press Stop on the page, close this window, or press Ctrl+C, to stop it.')
     if open_browser:
         webbrowser.open(address)
     try:
@@ -404,6 +440,11 @@ def serve(port=0, open_browser=True):
         pass
     finally:
         server.server_close()
+        try:
+            if json.loads(known.read_text(encoding='utf-8')).get('key') == Handler.key:
+                known.unlink()
+        except (OSError, ValueError):
+            pass
 
 
 PAGE = r'''<!doctype html>
@@ -443,7 +484,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
 .fname{font-size:18px;font-weight:650}.badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--warn)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.chips button{font-size:13px;padding:4px 9px}
 </style></head><body>
-<header><h1>Anti Data Broker</h1><div class="who" id="who">Loading...</div></header>
+<header><h1>Anti Data Broker</h1><div class="who" id="who">Loading...</div><button style="margin-left:auto" onclick="stopIt()" title="Close the dashboard program; open it again from its desktop shortcut">Stop the dashboard</button></header>
 <main>
 <section style="display:grid;gap:18px;align-content:start">
   <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><pre class="out" id="log"></pre></div>
@@ -507,6 +548,7 @@ const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; 
 const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
 const el=(tag,props,...kids)=>{const e=document.createElement(tag);Object.assign(e,props||{});for(const k of kids)e.append(k);return e};
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:Object.assign({'X-Key':KEY},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});return r.json()}
+async function stopIt(){if(!confirm('Stop the dashboard? The daily run carries on. Open it again from the "Anti Data Broker" shortcut on your desktop.'))return;try{await api('/api/run',{do:'stop'})}catch(e){}document.body.innerHTML='<p style="padding:28px">The dashboard has stopped. You can close this tab, and open it again from the &quot;Anti Data Broker&quot; shortcut on your desktop.</p>'}
 async function load(){
   try{data=await api('/api/state')}catch(e){$('who').textContent='The dashboard has stopped. Start it again from its shortcut.';return}
   if(data.error){$('who').textContent=data.error;return}
