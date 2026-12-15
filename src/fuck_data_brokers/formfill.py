@@ -321,7 +321,7 @@ const run = entry => {
     if (page.frames) say('• Part of this page is a box from another site: fill that in by hand.', 'color:#a15c00');
     say('Check it, press their submit button, then press "Submitted" in the dashboard.', 'color:#5d6472;margin-top:8px');
   }
-  say('Bookmark made ' + D.made + ' with ' + D.forms.length + ' form(s). A broker missing from the list? Drag a fresh bookmark from the dashboard.', 'color:#5d6472;font-size:12px;margin-top:8px');
+  if (D.note) say(D.note, 'color:#5d6472;font-size:12px;margin-top:8px');
   root.append(box);
 };
 run(matched);
@@ -351,15 +351,26 @@ def own_browser_queue(state):
             for r in waiting]
 
 
+def fill_data(state, note=''):
+    """What filling a form in your own browser needs: your name, emails and place, and the request text for each form
+    waiting, with the sites each belongs to."""
+    values, middle = bookmark_values(state['profile'])
+    forms = [{k: e[k] for k in ('ref', 'company', 'url', 'domains', 'body')} for e in own_browser_queue(state)]
+    return {'values': values, 'middle': middle, 'forms': forms, 'note': note}
+
+
+def fill_code(data_expression):
+    """The script that fills the page, given a JavaScript expression for its data."""
+    return ('(()=>{const D=' + data_expression + ';const R=' + json.dumps(bookmark_patterns()) + ';const collect=()=>' + COLLECT.strip()
+            + ';const apply=' + APPLY.strip() + ';' + PLAN_JS + PANEL_JS + '})()')
+
+
 def bookmarklet(state):
     """The "Fill this form" bookmark: a javascript: link that fills a broker's form in your own browser. It holds your
     name, emails, place and the request text for each form waiting, and sends them nowhere; it only types them in."""
-    values, middle = bookmark_values(state['profile'])
-    forms = [{k: e[k] for k in ('ref', 'company', 'url', 'domains', 'body')} for e in own_browser_queue(state)]
-    data = {'values': values, 'middle': middle, 'forms': forms, 'made': clock.day(clock.now())}
-    code = ('(()=>{const D=' + json.dumps(data) + ';const R=' + json.dumps(bookmark_patterns()) + ';const collect=()=>' + COLLECT.strip()
-            + ';const apply=' + APPLY.strip() + ';' + PLAN_JS + PANEL_JS + '})()')
-    return 'javascript:' + urllib.parse.quote(code, safe="()[]{};:,=!<>+*/'?&|.-_~$@")
+    count = len(own_browser_queue(state))
+    data = fill_data(state, 'This bookmark holds ' + str(count) + ' form(s). A broker missing from the list? Drag a fresh bookmark from the dashboard.')
+    return 'javascript:' + urllib.parse.quote(fill_code(json.dumps(data)), safe="()[]{};:,=!<>+*/'?&|.-_~$@")
 
 
 def anti_bot(page):

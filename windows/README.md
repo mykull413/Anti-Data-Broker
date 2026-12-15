@@ -68,8 +68,14 @@ A page opens in your browser. It shows:
 
 **Forms to do** takes you through the broker forms one at a time, in your own browser, which gets through Cloudflare and other robot checks:
 
-1. Once: drag its **Fill this form** button to your Chrome bookmarks bar. Drag it again when new forms appear.
-2. Press **Open their form**, then click **Fill this form** on your bookmarks bar. Your details go in. Anything left for you is outlined orange and listed in a small box.
+1. Once: press **Set up the browser button**, or run `py fuck_data_brokers.py extension`. Then:
+   - open `chrome://extensions` (in Edge, `edge://extensions`)
+   - turn on **Developer mode**
+   - click **Load unpacked** and choose the folder it shows (`%USERPROFILE%\.fuck_data_brokers\browser-extension`; the path is already copied for you)
+   - pin **Data broker form filler** to the toolbar
+   
+   The tool keeps it up to date, so you never load it again. No extension? Drag the **Fill this form** bookmark instead.
+2. Press **Open their form**, then click the browser button. Your details go in. Anything left for you is outlined orange and listed in a small box.
 3. Do the check, press their submit button, then press **Submitted**. The next form comes up.
 
 The bookmark holds your name, emails, place and the request texts, and sends them nowhere. If Chrome sync is on, your bookmarks (this one included) are copied to your Google account like any other bookmark.

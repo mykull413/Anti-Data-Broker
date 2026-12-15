@@ -18,7 +18,7 @@ import urllib.parse
 import webbrowser
 from pathlib import Path
 
-from . import clock, errors, formcheck, formfill, laws, person, records, storage, tracker
+from . import clock, errors, extension, formcheck, formfill, laws, person, records, storage, tracker
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the fuck_data_brokers package
@@ -29,7 +29,7 @@ RUN_TIMEOUT = 900  # seconds; a long send can take a while, at two seconds an em
 # What the buttons may run, and what each one takes. Nothing else is ever run.
 INT, TEXT, REF, FLAG = 'int', 'text', 'ref', 'flag'
 COMMANDS = {
-    'status': {}, 'inbox': {}, 'chase': {}, 'brokers': {}, 'more': {}, 'update': {},
+    'status': {}, 'extension': {}, 'inbox': {}, 'chase': {}, 'brokers': {}, 'more': {}, 'update': {},
     'letters': {'limit': INT, 'match': TEXT},
     'send': {'limit': INT},
     'auto': {'limit': INT, 'send': FLAG, 'inbox': FLAG},
@@ -245,6 +245,7 @@ def snapshot():
         'counts': counts, 'overdue': sum(1 for r in rows if r['overdue']), 'to_send': len(records.unsent(state)), 'requests': rows,
         'queue': [{k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser')} for e in formfill.own_browser_queue(state)] if profile else [],
         'bookmark': formfill.bookmarklet(state) if profile else '',
+        'extension': {'ready': extension.folder().is_dir(), 'folder': str(extension.folder())},
         'copy': copy_values(profile),
         'password': bool(os.environ.get('FDB_SMTP_PASS')), 'next_run': next_run(), 'log': latest_log(), 'today': clock.day(now),
     }
@@ -371,8 +372,9 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
   <div class="tiles" id="tiles"></div>
   <div class="card">
     <div class="bar"><h2 style="margin:0;flex:1">Forms to do <span class="muted" id="fcount"></span></h2>
-      <a class="btn bm" id="bm" href="#" title="Drag this to your bookmarks bar">&#9998; Fill this form</a></div>
-    <div class="muted small">First time: drag the <b>Fill this form</b> button to your bookmarks bar (Ctrl+Shift+B shows the bar). Drag it again when new forms show up here, so it knows them.</div>
+      <button onclick="go('extension')">Set up the browser button</button></div>
+    <div class="muted small" id="exthelp"></div>
+    <div class="muted small" style="margin-top:4px">No extension? Drag this to your bookmarks bar instead, and again when new forms appear: <a class="btn bm" id="bm" href="#" title="Drag this to your bookmarks bar">&#9998; Fill this form</a></div>
     <div id="fcur" style="margin-top:12px"></div>
   </div>
   <div class="card">
@@ -463,6 +465,7 @@ function rows(){
 const skipped=new Set();
 function queue(){
   $('bm').href=data.bookmark||'#';
+  $('exthelp').textContent=data.extension.ready?'Browser button: its folder is '+data.extension.folder+'. Not in your browser yet? chrome://extensions, Developer mode, Load unpacked, that folder. It keeps itself up to date.':'Once: press Set up the browser button, then follow the steps it shows (about a minute).';
   const todo=data.queue.filter(e=>!skipped.has(e.ref)),box=$('fcur');box.innerHTML='';
   $('fcount').textContent=data.queue.length?'('+data.queue.length+')':'';
   if(!todo.length){box.append(el('div',{className:'muted',textContent:data.queue.length?'You skipped the rest for now. Reload the page to see them again.':'No forms waiting.'}));return}
@@ -475,7 +478,7 @@ function queue(){
   const done=el('button',{textContent:'3. Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
   const id=el('button',{textContent:'Wants ID'});id.onclick=()=>go('noid',{ref:e.ref},e.company+': their form demands ID. Carry on in writing instead?');
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{skipped.add(e.ref);queue()};
-  row.append(opener,el('span',{className:'muted small',textContent:'2. click Fill this form, do the check, submit'}),done,id,skip);box.append(row);
+  row.append(opener,el('span',{className:'muted small',textContent:'2. click the browser button, do the check, submit'}),done,id,skip);box.append(row);
   const chips=el('div',{className:'chips'});
   for(const [label,value] of data.copy.concat([['Request text',e.body]])){const b=el('button',{textContent:'Copy '+label.toLowerCase(),title:value});
     b.onclick=async()=>{try{await navigator.clipboard.writeText(value);b.textContent='Copied';setTimeout(()=>b.textContent='Copy '+label.toLowerCase(),1200)}catch(x){$('out').textContent=value}};chips.append(b)}

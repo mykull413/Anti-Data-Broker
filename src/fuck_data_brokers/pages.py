@@ -18,6 +18,11 @@ def refresh_pages(state):
                     write(state)
                 except OSError:  # a page is a convenience: one that cannot be written now is written at the next save
                     pass
+        from . import extension  # here, not at the top: it needs the form helper, which needs storage, which needs this
+        try:
+            extension.refresh(state)
+        except OSError:
+            pass
 
 
 # The copy buttons. Browsers differ: the modern clipboard can be missing or refused, so there is an older method
