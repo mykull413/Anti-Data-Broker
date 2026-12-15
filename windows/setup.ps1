@@ -37,6 +37,16 @@ if (-not $python) {
 }
 & $python -3 --version
 
+# Records from a version before the install folder: offered, never taken unasked. A second copy of this folder for
+# someone else in the family says no, and starts with records of its own.
+if ((Test-Path (Join-Path $LegacyHome 'state.json')) -and -not (Test-Path (Join-Path $FdbHome 'state.json'))) {
+    Write-Host "`nFound records from an earlier version in $LegacyHome."
+    if (Ask-YesNo "Copy them into this folder ($FdbHome) and carry on with them?") {
+        Invoke-Tool bring-over
+        if ($LASTEXITCODE -ne 0) { Write-Host 'The records were not copied; nothing was changed. Run Setup again.' -ForegroundColor Yellow; exit 1 }
+    }
+}
+
 Write-Host "`n== 2. Your details ==" -ForegroundColor Cyan
 Write-Host 'Best: make a new free Gmail account just for this. It sends the letters and gets the brokers'' replies,'
 Write-Host 'so none of it lands in your own inbox. Your real email addresses go under "other email addresses".'

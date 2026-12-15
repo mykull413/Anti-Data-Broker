@@ -24,13 +24,15 @@ It:
 - **Sets up the daily run** in Task Scheduler.
 - **Puts an "Anti Data Broker" shortcut on your desktop** that opens the dashboard.
 
+Everything it saves (your details, letters, replies, logs and the encrypted app password) goes in the `data` folder inside this folder. To move the program, move the whole folder and run Setup again from its new place; the browser button then needs **Load unpacked** once more. Records from an earlier version in `%USERPROFILE%\.fuck_data_brokers` are offered for copying the first time; the old folder is kept as a backup.
+
 Options: `-Limit 40` sets how many new letters go out per day. `-At 09:00` sets the time of the daily run.
 
 Your own catch-all domain (a different sending address for each broker) is still supported for those who run one. Setup asks about it only when you start it with `FDB_ADVANCED=1` set.
 
 ## 2. Every day, automatically
 
-The task runs `windows\run-daily.ps1`. It refreshes the broker list, writes and sends the next batch of letters, reads replies, and sends reminders to brokers that are late. Logs are in `%USERPROFILE%\.fuck_data_brokers\logs`.
+The task runs `windows\run-daily.ps1`. It refreshes the broker list, writes and sends the next batch of letters, reads replies, and sends reminders to brokers that are late. Logs are in `data\logs` inside this folder.
 
 To run it by hand:
 
@@ -79,7 +81,7 @@ A page opens in your browser. It shows:
 1. Once: press **Set up the browser button**, or run `py anti_data_broker.py extension`. Then:
    - open `chrome://extensions` (in Edge, `edge://extensions`)
    - turn on **Developer mode**
-   - click **Load unpacked** and choose the folder it shows (`%USERPROFILE%\.fuck_data_brokers\browser-extension`; the path is already copied for you)
+   - click **Load unpacked** and choose the folder it shows (`data\browser-extension` inside this folder; the path is already copied for you)
    - pin **Anti Data Broker form filler** to the toolbar
    
    The tool keeps it up to date, so you never load it again. No extension? Drag the **Fill this form** bookmark instead.

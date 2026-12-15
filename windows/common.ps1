@@ -2,12 +2,16 @@
 
 $Root       = Split-Path -Parent $PSScriptRoot
 $Tool       = Join-Path $Root 'anti_data_broker.py'
-$SecretDir  = Join-Path $env:LOCALAPPDATA 'fuck_data_brokers'
-$SecretFile = Join-Path $SecretDir 'app-password.dpapi'   # encrypted for this Windows user only (DPAPI)
 $TaskName   = 'Anti Data Broker (daily)'
 $OldTaskNames = @('Data broker removal (daily)')   # made by a setup from before the rename
 $AppName    = 'Anti Data Broker'
-$FdbHome    = if ($env:FDB_HOME) { $env:FDB_HOME } else { Join-Path $HOME '.fuck_data_brokers' }
+# Everything the tool saves lives in the data folder inside this install folder (beside Setup.cmd). The tool is told
+# so through FDB_HOME, so the scripts, the daily task and the dashboard always agree on it.
+$FdbHome    = if ($env:FDB_HOME) { $env:FDB_HOME } else { Join-Path $Root 'data' }
+$env:FDB_HOME = $FdbHome
+$SecretDir  = $FdbHome
+$SecretFile = Join-Path $SecretDir 'app-password.dpapi'   # encrypted for this Windows user only (DPAPI)
+$LegacyHome = Join-Path $HOME '.fuck_data_brokers'         # where versions before the install folder kept everything
 $LogDir     = Join-Path $FdbHome 'logs'
 
 function Get-PythonLauncher {

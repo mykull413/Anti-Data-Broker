@@ -23,8 +23,33 @@ def only_you(path, mode):
         pass
 
 
+MARKER = 'Setup.cmd'  # the file at the top of an Anti Data Broker folder; the data folder sits beside it
+
+
+def install_folder(start=None):
+    """The AntiDataBroker folder this copy runs from: the nearest folder above the code that holds Setup.cmd. None for
+    a copy installed some other way (pip), which keeps its data in the user's home folder instead."""
+    for folder in Path(start or __file__).resolve().parents:
+        if (folder / MARKER).is_file():
+            return folder
+    return None
+
+
+def default_home():
+    """Everything the tool saves lives in one folder: `data` inside the install folder, so the whole program and its
+    records move, back up and delete together, and each extracted copy is one person's."""
+    top = install_folder()
+    return top / 'data' if top else Path.home() / '.anti_data_broker'
+
+
+# Where versions before the move to the install folder kept everything, and the Windows app password.
+LEGACY_HOME = Path.home() / '.fuck_data_brokers'
+LEGACY_SECRET = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'fuck_data_brokers' / 'app-password.dpapi'
+SECRET_NAME = 'app-password.dpapi'
+
+
 def home():
-    path, ours = Path(os.environ.get('FDB_HOME') or Path.home() / '.fuck_data_brokers'), not os.environ.get('FDB_HOME')
+    path, ours = Path(os.environ.get('FDB_HOME') or default_home()), not os.environ.get('FDB_HOME')
     if not path.exists():
         path.mkdir(parents=True, exist_ok=True)
         ours = True

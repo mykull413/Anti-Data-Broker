@@ -3,7 +3,7 @@
 import argparse
 import sys
 
-from . import commands, dashboard, errors, extension, formfill, mcp_server, menu, prompts, registry, replies, roster, storage, tracker
+from . import commands, dashboard, errors, extension, formfill, mcp_server, menu, moving, prompts, registry, replies, roster, storage, tracker
 
 
 # Every command: its name, what it does, and what it takes.
@@ -35,11 +35,12 @@ COMMANDS = [
     ('persona', 'be someone else for the trackers: a browser here reads a made-up person\'s favourite sites', [('action', dict(nargs='?', default='list', choices=['list', 'show', 'run', 'add', 'remove', 'template', 'status'])), ('name', dict(nargs='?', default='', help='a persona, or for "add" the file to take in')), ('--minutes', dict(type=int, default=5, help='how long a session lasts (default 5)')), ('--show', dict(action='store_true', help='keep the browser window on screen'))]),
     ('update', 'which version this is, and how to get a newer one; it changes nothing itself', []),
     ('password', 'is a password of yours in a known leak? only 5 characters of its fingerprint leave your computer', []),
+    ('bring-over', 'copy the records of an earlier version into this folder', [('--from', dict(dest='old', default='', help='the earlier data folder (default: ~/.fuck_data_brokers)'))]),
     ('status', 'where things stand', []), ('more', 'free official steps beyond brokers, for where you live', []), ('mcp', 'run as an MCP server for your AI', []),
 ]
 
 # Still there and still working, but left out of --help: tools for maintainers and power users, not for family setups.
-HIDDEN = {'persona', 'mcp', 'update-list', 'share', 'teach', 'password'}
+HIDDEN = {'persona', 'mcp', 'update-list', 'share', 'teach', 'password', 'bring-over'}
 
 
 def main(argv=None):
@@ -69,6 +70,8 @@ def run_cli(argv=None):
         return commands.attempt(lambda: dashboard.serve(args.port, not args.no_browser))
     if args.command == 'persona':  # takes the state only to read and to record: a session is minutes of browsing
         return commands.attempt(lambda: commands.do_persona(args.action, args.name, args.minutes, args.show))
+    if args.command == 'bring-over':  # moves a whole state in: loading and saving one here would write over it
+        return commands.attempt(lambda: print(moving.bring_over(args.old or None)))
     if args.command in ('update', 'password'):  # touch no state
         return commands.attempt(commands.do_update if args.command == 'update' else commands.do_password)
     try:

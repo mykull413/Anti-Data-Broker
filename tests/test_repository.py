@@ -24,7 +24,7 @@ class RepositoryTests(FdbCase):
         """Runs on every push. It knows nobody's name: it looks for the shapes that leaks take."""
         root, names = self.repository_files()
         self.assertIn('anti_data_broker.py', names)
-        local_only = [name for name in names if name.split('/')[0] in ('outbox', '.fuck_data_brokers') or name.endswith(('state.json', '.eml', 'send.html', 'forms.html', 'update.txt', 'message.txt'))]
+        local_only = [name for name in names if name.split('/')[0] in ('outbox', 'data', 'data.incoming', '.fuck_data_brokers', '.anti_data_broker') or name.endswith(('state.json', '.eml', 'send.html', 'forms.html', 'update.txt', 'message.txt'))]
         self.assertEqual(local_only, [], 'files that hold a real person\'s details are never committed')
         shapes = {
             'a path on someone\'s computer': r'[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s<]|/(?:home|Users)/(?!runner/)[a-z][a-z0-9_.-]+/|\bOneDrive\b|\bAppData\b',
