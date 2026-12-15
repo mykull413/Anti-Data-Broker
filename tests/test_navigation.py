@@ -8,7 +8,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from fuck_data_brokers import commands, laws, menu, prompts, storage
+from anti_data_broker import commands, laws, menu, prompts, storage
 
 
 class Terminal(io.StringIO):

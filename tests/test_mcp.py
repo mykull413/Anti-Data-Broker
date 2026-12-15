@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import clock, inbound, mcp_server, storage, tracker
+from anti_data_broker import clock, inbound, mcp_server, storage, tracker
 
 from .support import FdbCase
 
@@ -30,7 +30,7 @@ class McpTests(FdbCase):
 
         hello = rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'test', 'version': '0'}})['result']
         self.assertEqual(hello['protocolVersion'], '2025-06-18')
-        self.assertEqual(hello['serverInfo']['name'], 'fuck_data_brokers')
+        self.assertEqual(hello['serverInfo']['name'], 'anti_data_broker')
         self.assertIsNone(mcp_server.mcp_reply({'jsonrpc': '2.0', 'method': 'notifications/initialized'}))
         tools = rpc('tools/list')['result']['tools']
         self.assertEqual([t['name'] for t in tools], [t[0] for t in mcp_server.TOOLS])

@@ -132,7 +132,7 @@ def one_company(first, other):
 def fetch(url, known=None):
     """Download a registry politely: say who is asking, and tell the server what we already have so an
     unchanged file costs it nothing. Returns (None, known) when the file has not changed."""
-    headers = {'Accept': 'text/csv,*/*', 'User-Agent': 'fuck_data_brokers/' + VERSION + ' (public registry list updater)'}
+    headers = {'Accept': 'text/csv,*/*', 'User-Agent': 'anti_data_broker/' + VERSION + ' (public registry list updater)'}
     for field, header in (('etag', 'If-None-Match'), ('last_modified', 'If-Modified-Since')):
         if known and known.get(field):
             headers[header] = known[field]

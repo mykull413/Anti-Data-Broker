@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import addresses, commands, errors, formcheck, inbound, mcp_server, pages, person, persona, records, replies, roster, storage, tracker
+from anti_data_broker import addresses, commands, errors, formcheck, inbound, mcp_server, pages, person, persona, records, replies, roster, storage, tracker
 
 from .support import FdbCase
 
@@ -223,7 +223,7 @@ class HardeningTests(FdbCase):
                     self.assertIn('from 1 to 500', text)
         self.assertEqual(sum(1 for r in self.state['requests'].values() if r['state'] != 'draft'), 0)
         # The command line and the menu reach send_all too: a negative limit there sends no first letter.
-        with mock.patch('fuck_data_brokers.outbound.smtp_send') as send:
+        with mock.patch('anti_data_broker.outbound.smtp_send') as send:
             tracker.send_all(self.state, -1, password='app-password-for-test')
         self.assertEqual([item['label'] for item in send.call_args[0][1]], [])
 

@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import cli, mcp_server, outbound, person, replies, roster, storage, tracker
+from anti_data_broker import cli, mcp_server, outbound, person, replies, roster, storage, tracker
 
 from .support import FdbCase
 

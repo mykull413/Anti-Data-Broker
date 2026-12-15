@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import addresses, errors, formcheck, pages, person, replies
+from anti_data_broker import addresses, errors, formcheck, pages, person, replies
 
 from .support import FdbCase
 
@@ -139,7 +139,7 @@ class FormCheckTests(FdbCase):
             formcheck.read_page('https://broker1.example.com/privacy', broker)
             sent = opened.call_args[0][0]
             self.assertNotIn('Cookie', sent.headers)
-            self.assertIn('fuck_data_brokers', sent.headers['User-agent'])
+            self.assertIn('anti_data_broker', sent.headers['User-agent'])
 
     def test_every_hop_of_a_redirect_is_checked_before_it_is_asked_for(self):
         hop, asked = formcheck.StayOnTheirSite(self.form_broker()), urllib.request.Request('https://broker1.example.com/privacy')

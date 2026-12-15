@@ -5,7 +5,7 @@ import shutil
 import subprocess
 from unittest import mock
 
-from fuck_data_brokers import extension, storage, tracker
+from anti_data_broker import extension, storage, tracker
 
 from .support import FdbCase
 

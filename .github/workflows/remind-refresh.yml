@@ -36,7 +36,7 @@ jobs:
         run: |
           python - > stale.md <<'EOF'
           import datetime, json
-          LISTS = 'src/fuck_data_brokers/data/'
+          LISTS = 'src/anti_data_broker/data/'
           sources = json.load(open(LISTS + 'brokers.json', encoding='utf-8'))['sources']
           today, lines = datetime.date.today(), []
           for key, source in sorted(sources.items()):
@@ -44,11 +44,11 @@ jobs:
                   continue  # fetched automatically, or never captured
               age = (today - datetime.date.fromisoformat(source['captured'])).days
               if age > 45:
-                  lines.append('- **' + source['name'] + '**: taken ' + source['captured'] + ', ' + str(age) + ' days ago. Download it from ' + source['page'] + ' and run `python fuck_data_brokers.py update-list --from ' + key + '=FILE`.')
+                  lines.append('- **' + source['name'] + '**: taken ' + source['captured'] + ', ' + str(age) + ' days ago. Download it from ' + source['page'] + ' and run `python anti_data_broker.py update-list --from ' + key + '=FILE`.')
           if lines:
               print('These broker lists are refreshed by hand, because their websites do not allow programs to fetch them. They are getting old:\n')
               print('\n'.join(lines))
-              print('\nBrokers that registered since then are missing from the list until this is done. Commit the changed `src/fuck_data_brokers/data/brokers.json` and close this issue.')
+              print('\nBrokers that registered since then are missing from the list until this is done. Commit the changed `src/anti_data_broker/data/brokers.json` and close this issue.')
           for file, group, what in (('platforms.json', 'platforms', 'platforms'), ('more_brokers.json', 'brokers', 'reported brokers')):
               old = [entry for entry in json.load(open(LISTS + file, encoding='utf-8'))[group] if (today - datetime.date.fromisoformat(entry['checked'])).days > 90]
               if old:
@@ -61,7 +61,7 @@ jobs:
           git clone --quiet --depth 1 https://github.com/datenanfragen/data directory
           python - > hunt.md <<'EOF'
           import glob, json, re
-          LISTS = 'src/fuck_data_brokers/data/'
+          LISTS = 'src/anti_data_broker/data/'
           EUROPE = set('at be bg hr cy cz dk ee fi fr de gr hu ie it lv lt lu mt nl pl pt ro sk si es se'.split())
           key = lambda name: re.sub(r'[^a-z0-9]+', ' ', name.lower()).strip()
           plain = lambda words: re.sub(r'[^\w .,:/()&+-]', ' ', str(words))[:120]  # their words, in our issue: no mentions, links or markup
@@ -75,7 +75,7 @@ jobs:
                                + ' , their record: https://github.com/datenanfragen/data/blob/master/companies/' + re.sub(r'[^A-Za-z0-9._-]', '', str(record['slug'])) + '.json')
           if found:
               print('The open Data Requests directory lists these European companies as address traders, and nobody here has looked at them yet. A directory entry is not evidence.\n')
-              print('For each one, read the company\'s own pages. If it rents, sells or passes on consumer data, add it to `src/fuck_data_brokers/data/more_brokers.json` with the privacy address printed on its own pages, a link to the evidence, `"only": ["eu"]` and today as `checked`. If it does not, add its name to `looked_at` in that file with the reason. Either way it leaves this list.\n')
+              print('For each one, read the company\'s own pages. If it rents, sells or passes on consumer data, add it to `src/anti_data_broker/data/more_brokers.json` with the privacy address printed on its own pages, a link to the evidence, `"only": ["eu"]` and today as `checked`. If it does not, add its name to `looked_at` in that file with the reason. Either way it leaves this list.\n')
               print('\n'.join(found))
           EOF
           cat hunt.md

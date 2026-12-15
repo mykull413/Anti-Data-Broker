@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import browser, cli, errors, persona, storage
+from anti_data_broker import browser, cli, errors, persona, storage
 
 from .support import FdbCase
 

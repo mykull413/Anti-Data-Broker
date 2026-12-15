@@ -1,4 +1,4 @@
-"""python -m fuck_data_brokers"""
+"""python -m anti_data_broker"""
 import sys
 
 from .cli import main

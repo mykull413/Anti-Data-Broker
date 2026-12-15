@@ -1,16 +1,16 @@
-"""f*ck_data_brokers
+"""Anti Data Broker
 
 Data brokers collect your name, address and habits without asking, sell them to
 strangers, and then act confused when you object. This tool makes them delete you.
 
 No dependencies. Everything stays on your computer.
 
-    fuck-data-brokers          manual mode: a menu, no AI needed
-    fuck-data-brokers mcp      let your AI drive it over MCP
-    fuck-data-brokers auto     the whole routine in one go; schedule it
-    fuck-data-brokers --help   every command
+    anti-data-broker          manual mode: a menu, no AI needed
+    anti-data-broker mcp      let your AI drive it over MCP
+    anti-data-broker auto     the whole routine in one go; schedule it
+    anti-data-broker --help   every command
 
-From a download of the repository, `python fuck_data_brokers.py` runs the same thing.
+From a download of the repository, `python anti_data_broker.py` runs the same thing.
 
 What it does:
   1. Gets the list of registered data brokers from official public registries.
@@ -39,7 +39,7 @@ __version__ = VERSION
 
 
 def main(argv=None):
-    """The command line. Kept here so `fuck_data_brokers:main`, the entry point of every release before the package
+    """The command line. Kept here so `anti_data_broker:main`, the entry point of every release before the package
     was split up, still works for packagers and scripts that name it."""
     from .cli import main as run
     return run(argv)

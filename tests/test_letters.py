@@ -4,7 +4,7 @@ import email
 import email.policy
 from pathlib import Path
 
-from fuck_data_brokers import laws, person, replies, roster, templates, tracker
+from anti_data_broker import laws, person, replies, roster, templates, tracker
 
 from .support import FdbCase
 

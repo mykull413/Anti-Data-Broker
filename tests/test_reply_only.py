@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import commands, errors, mcp_server, pages, person, roster, storage, tracker
+from anti_data_broker import commands, errors, mcp_server, pages, person, roster, storage, tracker
 
 from .support import REGISTRY, FdbCase
 

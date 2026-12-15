@@ -21,8 +21,8 @@ from pathlib import Path
 from . import addresses, clock, errors, extension, formcheck, formfill, laws, person, records, roster, storage, tracker
 
 
-PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the fuck_data_brokers package
-PROJECT = PACKAGE_PARENT.parent if (PACKAGE_PARENT.parent / 'fuck_data_brokers.py').is_file() else Path.home()
+PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
+PROJECT = PACKAGE_PARENT.parent if (PACKAGE_PARENT.parent / 'anti_data_broker.py').is_file() else Path.home()
 TASK_NAMES = ('Anti Data Broker (daily)', 'Data broker removal (daily)')  # the second: made by a setup from before the rename
 RUN_TIMEOUT = 900  # seconds; a long send can take a while, at two seconds an email
 
@@ -101,7 +101,7 @@ def arguments(command, given):
 
 def tool_command(line):
     """How to start the tool itself with these words: the same Python, the same copy of the code."""
-    return [sys.executable, '-m', 'fuck_data_brokers'] + list(line)
+    return [sys.executable, '-m', 'anti_data_broker'] + list(line)
 
 
 def child_env():
@@ -156,9 +156,9 @@ def open_window(name):
         raise errors.Oops('Not a dashboard window: ' + str(name)[:40])
     words = ' '.join(WINDOWS[name])
     if os.name != 'nt':
-        return {'command': name, 'code': 0, 'output': 'Run this in a terminal: fuck-data-brokers ' + words}
+        return {'command': name, 'code': 0, 'output': 'Run this in a terminal: anti-data-broker ' + words}
     script = ('$env:PYTHONPATH = ' + ps_quote(str(PACKAGE_PARENT)) + '; Set-Location -LiteralPath ' + ps_quote(str(PROJECT)) + '; & '
-              + ps_quote(sys.executable) + ' -m fuck_data_brokers ' + words)
+              + ps_quote(sys.executable) + ' -m anti_data_broker ' + words)
     subprocess.Popen(['powershell.exe', '-NoExit', '-NoProfile', '-Command', script], cwd=str(PROJECT), creationflags=subprocess.CREATE_NEW_CONSOLE)
     return {'command': name, 'code': 0, 'output': 'Opened in a new window: ' + (words or 'the menu') + '. Come back here and press Refresh when you are done.'}
 

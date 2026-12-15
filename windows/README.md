@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File windows\run-daily.ps1
 ## 3. Forms, when you have time
 
 ```powershell
-py fuck_data_brokers.py fill
+py anti_data_broker.py fill
 ```
 
 A browser window opens with its own profile, separate from your everyday browser. For each broker that only takes a web form, it:
@@ -76,7 +76,7 @@ A page opens in your browser. It shows:
 
 **Forms to do** takes you through the broker forms one at a time, in your own browser, which gets through Cloudflare and other robot checks:
 
-1. Once: press **Set up the browser button**, or run `py fuck_data_brokers.py extension`. Then:
+1. Once: press **Set up the browser button**, or run `py anti_data_broker.py extension`. Then:
    - open `chrome://extensions` (in Edge, `edge://extensions`)
    - turn on **Developer mode**
    - click **Load unpacked** and choose the folder it shows (`%USERPROFILE%\.fuck_data_brokers\browser-extension`; the path is already copied for you)
@@ -97,15 +97,15 @@ It runs on this PC only (127.0.0.1) and needs a secret key that changes every ti
 ## Other useful commands
 
 ```powershell
-py fuck_data_brokers.py status
+py anti_data_broker.py status
 ```
 
 ```powershell
-py fuck_data_brokers.py list
+py anti_data_broker.py list
 ```
 
 ```powershell
-py fuck_data_brokers.py reply
+py anti_data_broker.py reply
 ```
 
 ## Stop everything

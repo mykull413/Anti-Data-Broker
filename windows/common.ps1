@@ -1,7 +1,7 @@
 # Shared settings for the Windows scripts. Dot-sourced by setup.ps1, run-daily.ps1 and remove.ps1.
 
 $Root       = Split-Path -Parent $PSScriptRoot
-$Tool       = Join-Path $Root 'fuck_data_brokers.py'
+$Tool       = Join-Path $Root 'anti_data_broker.py'
 $SecretDir  = Join-Path $env:LOCALAPPDATA 'fuck_data_brokers'
 $SecretFile = Join-Path $SecretDir 'app-password.dpapi'   # encrypted for this Windows user only (DPAPI)
 $TaskName   = 'Anti Data Broker (daily)'

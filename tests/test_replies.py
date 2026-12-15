@@ -6,7 +6,7 @@ import textwrap
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import cli, clock, errors, inbound, laws, person, records, replies, roster, storage, templates, tracker
+from anti_data_broker import cli, clock, errors, inbound, laws, person, records, replies, roster, storage, templates, tracker
 
 from .support import FdbCase
 

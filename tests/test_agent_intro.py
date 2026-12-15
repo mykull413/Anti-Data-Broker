@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from fuck_data_brokers import intro, menu, prompts
+from anti_data_broker import intro, menu, prompts
 
 
 class AgentIntroTests(unittest.TestCase):

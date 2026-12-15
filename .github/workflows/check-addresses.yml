@@ -53,7 +53,7 @@ jobs:
           # soon as either one finds a mail server. Anything unclear changes nothing.
           RESOLVERS = ('https://cloudflare-dns.com/dns-query', 'https://dns.google/resolve')
           MARK = 'Found by the daily check'
-          LISTS = 'src/fuck_data_brokers/data/'
+          LISTS = 'src/anti_data_broker/data/'
 
 
           def ask(resolver, name, kind):
@@ -126,13 +126,13 @@ jobs:
       - name: Keep the list if an address died or came back
         id: keep
         run: |
-          if git diff --quiet -- src/fuck_data_brokers/data/more_brokers.json; then
+          if git diff --quiet -- src/anti_data_broker/data/more_brokers.json; then
             echo "No address changed."
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           mkdir -p "$RUNNER_TEMP/list"
-          cp src/fuck_data_brokers/data/more_brokers.json "$RUNNER_TEMP/list/more_brokers.json"
+          cp src/anti_data_broker/data/more_brokers.json "$RUNNER_TEMP/list/more_brokers.json"
           {
             tail -n 1 check.txt
             echo
@@ -163,7 +163,7 @@ jobs:
           path: ${{ runner.temp }}/list/
       - name: Check the list and push it
         env:
-          LIST: src/fuck_data_brokers/data/more_brokers.json
+          LIST: src/anti_data_broker/data/more_brokers.json
           NEW: ${{ runner.temp }}/list/more_brokers.json
           MESSAGE: ${{ runner.temp }}/list/message.txt
         run: |

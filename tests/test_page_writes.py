@@ -3,7 +3,7 @@
 import os
 from unittest import mock
 
-from fuck_data_brokers import pages, storage, tracker
+from anti_data_broker import pages, storage, tracker
 
 from .support import FdbCase
 
@@ -19,7 +19,7 @@ class PageWriteTest(FdbCase):
                 raise PermissionError(13, 'Permission denied')
             return real(source, target)
 
-        with mock.patch('fuck_data_brokers.pages.os.replace', held_once), mock.patch('fuck_data_brokers.pages.time.sleep'):
+        with mock.patch('anti_data_broker.pages.os.replace', held_once), mock.patch('anti_data_broker.pages.time.sleep'):
             written = pages.write_forms_page(self.state)
         self.assertTrue(refusals)
         self.assertIn('<h1>', open(written, encoding='utf-8').read())
@@ -28,6 +28,6 @@ class PageWriteTest(FdbCase):
         self.person()
         tracker.prepare(self.state, 2)
         pages.write_send_page(self.state)
-        with mock.patch('fuck_data_brokers.pages.write_send_page', side_effect=PermissionError(13, 'Permission denied')):
+        with mock.patch('anti_data_broker.pages.write_send_page', side_effect=PermissionError(13, 'Permission denied')):
             storage.save(self.state)  # no exception: the state is saved, the page catches up at the next save
         self.assertEqual(len(storage.load()['requests']), 2)

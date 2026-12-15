@@ -1,7 +1,7 @@
 name: Publish to PyPI
 
-# Puts the tool on PyPI, so `pip install fuck-data-brokers`, `pipx install fuck-data-brokers` or
-# `uvx fuck-data-brokers` gets the same code and lists as this repository.
+# Puts the tool on PyPI, so `pip install anti-data-broker`, `pipx install anti-data-broker` or
+# `uvx anti-data-broker` gets the same code and lists as this repository.
 #
 # A pip copy fetches California's registry live, but Oregon, Texas, the reported companies and the platforms come
 # from the lists inside the package. So once a week this job compares what would ship with the newest release on
@@ -16,7 +16,7 @@ on:
     - cron: '29 7 * * 1'
   push:
     branches: [main]
-    paths: ['src/**/*.py', fuck_data_brokers.py]
+    paths: ['src/**/*.py', anti_data_broker.py]
   workflow_dispatch:
 
 permissions:
@@ -47,8 +47,8 @@ jobs:
           python - <<'EOF' >> "$GITHUB_OUTPUT"
           import datetime, io, json, pathlib, re, urllib.error, urllib.request, zipfile
 
-          PROJECT = 'https://pypi.org/pypi/fuck-data-brokers/json'
-          PACKAGE = pathlib.Path('src/fuck_data_brokers')
+          PROJECT = 'https://pypi.org/pypi/anti-data-broker/json'
+          PACKAGE = pathlib.Path('src/anti_data_broker')
           VERSION_FILE = PACKAGE / '__init__.py'
           VERSION_LINE = re.compile(rb"(?m)^VERSION = '([^']+)'")
 
@@ -70,7 +70,7 @@ jobs:
               wheel = next(file['url'] for file in project['urls'] if file['packagetype'] == 'bdist_wheel')
               with urllib.request.urlopen(wheel, timeout=60) as response:  # nosec B310
                   released = zipfile.ZipFile(io.BytesIO(response.read()))
-              inside = {name for name in released.namelist() if name.startswith('fuck_data_brokers/')}
+              inside = {name for name in released.namelist() if name.startswith('anti_data_broker/')}
               here = {path.relative_to(PACKAGE.parent).as_posix(): path for path in PACKAGE.rglob('*') if path.is_file() and '__pycache__' not in path.parts}
               if set(here) != inside:
                   return True
@@ -99,7 +99,7 @@ jobs:
         env:
           VERSION: ${{ steps.pick.outputs.version }}
         run: |
-          sed -i "s/^VERSION = '.*'/VERSION = '$VERSION'/" src/fuck_data_brokers/__init__.py
+          sed -i "s/^VERSION = '.*'/VERSION = '$VERSION'/" src/anti_data_broker/__init__.py
           # The build tools come from the pinned list, checked against their hashes, and build the package themselves:
           # without --no-isolation the newest releases of them would be fetched afresh, unchecked, for every build.
           python -m pip install --quiet --require-hashes -r .github/build-requirements.txt
@@ -109,9 +109,9 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/try"
           "$RUNNER_TEMP/try/bin/pip" install --quiet dist/*.whl
-          "$RUNNER_TEMP/try/bin/fuck-data-brokers" --help
-          FDB_HOME="$RUNNER_TEMP/fdb-home" "$RUNNER_TEMP/try/bin/fuck-data-brokers" status
-          "$RUNNER_TEMP/try/bin/python" -I -c "from fuck_data_brokers import registry, replies; assert registry.BUNDLED_LIST.exists() and registry.MORE_LIST.exists() and registry.APPS_LIST.exists() and replies.LEARNED"
+          "$RUNNER_TEMP/try/bin/anti-data-broker" --help
+          FDB_HOME="$RUNNER_TEMP/fdb-home" "$RUNNER_TEMP/try/bin/anti-data-broker" status
+          "$RUNNER_TEMP/try/bin/python" -I -c "from anti_data_broker import registry, replies; assert registry.BUNDLED_LIST.exists() and registry.MORE_LIST.exists() and registry.APPS_LIST.exists() and replies.LEARNED"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: steps.pick.outputs.version != ''
         with:
@@ -125,7 +125,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: pypi
-      url: https://pypi.org/project/fuck-data-brokers/
+      url: https://pypi.org/project/anti-data-broker/
     permissions:
       id-token: write
     steps:

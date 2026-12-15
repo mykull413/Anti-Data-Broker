@@ -7,7 +7,7 @@ import os
 import threading
 from unittest import mock
 
-from fuck_data_brokers import dashboard, errors, tracker
+from anti_data_broker import dashboard, errors, tracker
 
 from .support import FdbCase
 
@@ -69,7 +69,7 @@ class RunTest(FdbCase):
     def test_snapshot_shows_every_request(self):
         self.person()
         tracker.prepare(self.state, 3)
-        from fuck_data_brokers import storage
+        from anti_data_broker import storage
         storage.save(self.state)
         got = dashboard.snapshot()
         self.assertEqual(len(got['requests']), 3)

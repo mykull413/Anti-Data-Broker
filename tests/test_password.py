@@ -7,7 +7,7 @@ import io
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import cli, commands, mcp_server, menu, prompts
+from anti_data_broker import cli, commands, mcp_server, menu, prompts
 
 from .support import FdbCase
 

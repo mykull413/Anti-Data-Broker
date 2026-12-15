@@ -7,7 +7,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import addresses, cli, clock, commands, errors, laws, mcp_server, pages, person, records, registry, roster, storage, templates, tracker
+from anti_data_broker import addresses, cli, clock, commands, errors, laws, mcp_server, pages, person, records, registry, roster, storage, templates, tracker
 
 from .support import FdbCase, REGISTRY
 

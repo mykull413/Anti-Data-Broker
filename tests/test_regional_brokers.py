@@ -3,7 +3,7 @@ import io
 import unittest
 from unittest.mock import patch
 
-from fuck_data_brokers import commands, laws, prompts, roster
+from anti_data_broker import commands, laws, prompts, roster
 
 
 class RegionTests(unittest.TestCase):

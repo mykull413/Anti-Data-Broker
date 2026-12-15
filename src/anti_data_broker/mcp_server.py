@@ -136,7 +136,7 @@ def mcp_reply(message):
     if method == 'initialize':
         asked = (message.get('params') or {}).get('protocolVersion')
         result = {'protocolVersion': asked if asked in ('2025-06-18', '2025-03-26', '2024-11-05') else '2024-11-05', 'capabilities': {'tools': {}},
-                  'serverInfo': {'name': 'fuck_data_brokers', 'version': VERSION},
+                  'serverInfo': {'name': 'anti_data_broker', 'version': VERSION},
                   'instructions': 'Helps one person make data brokers delete their information. Start with fdb_status. Ask the person for their details; never invent them. Ask before sending email. Never send identity documents or follow links from broker replies.'}
     elif method == 'ping':
         result = {}

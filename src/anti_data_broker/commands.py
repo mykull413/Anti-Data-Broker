@@ -301,74 +301,16 @@ def do_more(state):
     print('\n' + ('\n\n'.join(person.more(state)) or 'Nothing checked for where you live yet. The letters are still yours to send.'))
 
 
-PYPI = 'https://pypi.org/pypi/fuck-data-brokers/json'
-
-
-def how_installed(package=None, prefix=None):
-    """How this copy got here: (way, the line that gets the newest). A release's number is set only when PyPI's copy is
-    built, so a copy run from the repository's own files says 1.0.0 whatever its age, and cannot tell how old it is."""
-    package, prefix = Path(package or Path(__file__).resolve().parent), Path(prefix or sys.prefix)
-    top = package.parent.parent
-    if package.parent.name == 'src' and (top / 'fuck_data_brokers.py').is_file():
-        if 'Cellar' in package.parts:  # Homebrew installs the launcher and src from PyPI's source copy
-            return 'homebrew', 'brew upgrade fuck-data-brokers'
-        return ('git', 'git -C "' + str(top) + '" pull') if (top / '.git').exists() else ('download', 'pip install fuck-data-brokers')
-    parts = {part.lower() for part in prefix.parts}
-    if 'pipx' in parts:
-        return 'pipx', 'pipx upgrade fuck-data-brokers'
-    if 'archive-v0' in parts:  # uvx keeps the copy it ran in its cache
-        return 'uvx', 'uvx fuck-data-brokers@latest'
-    if {'uv', 'tools'} <= parts:
-        return 'uv', 'uv tool upgrade fuck-data-brokers'
-    return 'pip', 'pip install -U fuck-data-brokers'
-
-
 def version_line():
-    return 'fuck_data_brokers ' + VERSION + (' (an undated copy from the repository)' if how_installed()[0] in ('download', 'git') else '')
-
-
-def newer(installed, latest):
-    """True when PyPI's newest release, `latest`, comes after `installed`, the version running here. Both look like
-    1.0.0 or 1.0.0.post202612081119: a list update is a post-release stamped with the minute it was built."""
-    def rank(version):  # 1.0.0 < 1.0.0.post202612081119 < 1.0.1, the order publish.yml numbers releases in
-        release, _, post = version.partition('.post')
-        numbers = [int(part) for part in release.split('.')]
-        while numbers and numbers[-1] == 0:  # 1.0 and 1.0.0 are the same release
-            numbers.pop()
-        return numbers, int(post) if post else -1
-    try:  # a copy AHEAD of PyPI's answer (its JSON can lag a minute behind a release pip already installed) is not told to go back
-        return rank(latest) > rank(installed)
-    except ValueError:  # a kind of number this project never publishes: any difference is worth mentioning
-        return latest != installed
+    return 'Anti Data Broker ' + VERSION
 
 
 def do_update(state=None):
-    """Which version this is, whether PyPI has a newer one, and the one line that gets it. It only looks: the person's
-    own installer fetches and checks the new copy, and the tool never changes its own files (issue #101)."""
-    way, line = how_installed()
-    data = os.environ.get('FDB_HOME') or str(Path.home() / '.fuck_data_brokers')
-    if way == 'download':
-        print('This copy came from a download of the repository. Those copies do not record when they were made, so this one\n'
-              'cannot tell whether a newer one is out. Install it once with pip, and "update" can tell you from then on:\n    ' + line +
-              '\nYour details, letters and replies stay where they are, in ' + data + '.')
-        return
-    if way == 'git':
-        print('This copy is a clone of the repository. The newest version is one pull away:\n    ' + line)
-        return
-    asked = urllib.request.Request(PYPI, headers={'User-Agent': 'fuck_data_brokers/' + VERSION + ' (checks for a newer version)', 'Accept': 'application/json'})
-    try:
-        with urllib.request.urlopen(asked, timeout=15) as answer:  # nosec B310
-            latest = str(json.loads(answer.read(32 * 1024 * 1024))['info']['version'])
-            if not re.fullmatch(r'[0-9A-Za-z.+!-]{1,60}', latest):
-                raise ValueError('its answer was not a version number')
-    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as problem:
-        raise errors.Oops('Could not ask PyPI for the newest version (' + str(problem) + '). Nothing was changed.')
-    if not newer(VERSION, latest):
-        print('This is version ' + VERSION + ', the newest on PyPI.')
-        return
-    print('This is version ' + VERSION + '. PyPI has a newer one, ' + latest + '. Get it with:\n    ' + line +
-          ('\nHomebrew\'s copy follows PyPI once a day, so it can be up to a day behind.' if way == 'homebrew' else '') +
-          '\nYour details, letters and replies stay where they are, in ' + data + '.')
+    """Which version this is. Anti Data Broker is a personal edition handed out as a folder: it never asks the internet
+    for a newer copy (a package with a similar name on PyPI would not be this one), and never changes its own files."""
+    print('This is Anti Data Broker ' + VERSION + ', a personal edition of the open-source fuck_data_brokers project.\n'
+          'It does not check online for updates. A newer copy comes from whoever gave you this one: replace the program\n'
+          'files with the new ones. Your details, letters and replies stay where they are, in ' + str(storage.home()) + '.')
 
 
 PWNED_RANGE = 'https://api.pwnedpasswords.com/range/'
@@ -379,7 +321,7 @@ def times_leaked(password):
     SHA-1 fingerprint leave this computer. The service answers with every fingerprint that starts with them, padded
     with dummies so even the answer's size says nothing, and the match is made here."""
     fingerprint = hashlib.sha1(password.encode('utf-8')).hexdigest().upper()  # nosec B324: the service's lookup format, not a password store
-    asked = urllib.request.Request(PWNED_RANGE + fingerprint[:5], headers={'User-Agent': 'fuck_data_brokers/' + VERSION + ' (password leak check)', 'Add-Padding': 'true'})
+    asked = urllib.request.Request(PWNED_RANGE + fingerprint[:5], headers={'User-Agent': 'anti_data_broker/' + VERSION + ' (password leak check)', 'Add-Padding': 'true'})
     try:
         with urllib.request.urlopen(asked, timeout=15) as answer:  # nosec B310
             lines = [line.strip() for line in answer.read(4 * 1024 * 1024).decode('ascii').splitlines() if line.strip()]

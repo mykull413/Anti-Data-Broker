@@ -9,7 +9,7 @@ import urllib.parse
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import commands, errors, laws, menu, outbound, pages, person, prompts, roster, storage, templates, tracker
+from anti_data_broker import commands, errors, laws, menu, outbound, pages, person, prompts, roster, storage, templates, tracker
 
 from .support import FdbCase, REGISTRY
 

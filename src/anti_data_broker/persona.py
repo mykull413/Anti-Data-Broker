@@ -181,7 +181,7 @@ class StayPublic(urllib.request.HTTPRedirectHandler):
 def fetch_robots(site):
     """A site's robots file as (status, text). Read by the tool itself, with no cookies, before any visit, and only
     from public websites: never from this computer or your own network, however the site's name or redirect points."""
-    asked = urllib.request.Request(site + '/robots.txt', headers={'User-Agent': 'fuck_data_brokers/' + VERSION + ' (reads robots.txt before a visit)', 'Accept': 'text/plain,*/*'})
+    asked = urllib.request.Request(site + '/robots.txt', headers={'User-Agent': 'anti_data_broker/' + VERSION + ' (reads robots.txt before a visit)', 'Accept': 'text/plain,*/*'})
     try:
         with urllib.request.build_opener(StayPublic, PublicHTTPS).open(asked, timeout=15) as answer:
             return answer.status, answer.read(500000).decode('utf-8-sig', 'replace')
@@ -205,7 +205,7 @@ def allowed(url, rules, fetch=None):
         else:
             rules[site] = 400 <= status < 500 and status not in (401, 403, 429)  # no robots file: nothing is refused
     rule = rules[site]
-    return rule if isinstance(rule, bool) else rule.can_fetch('fuck_data_brokers', url)
+    return rule if isinstance(rule, bool) else rule.can_fetch('anti_data_broker', url)
 
 
 def plan(persona, minutes, rng):

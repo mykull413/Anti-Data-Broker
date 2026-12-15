@@ -50,7 +50,7 @@ def main(argv=None):
 
 
 def run_cli(argv=None):
-    parser = argparse.ArgumentParser(prog='fuck_data_brokers', description='Anti Data Broker: make data brokers delete you. Run with no command for the menu.')
+    parser = argparse.ArgumentParser(prog='anti_data_broker', description='Anti Data Broker: make data brokers delete you. Run with no command for the menu.')
     parser.add_argument('--version', action='version', version=commands.version_line())
     sub = parser.add_subparsers(dest='command', metavar='{' + ','.join(name for name, _, _ in COMMANDS if name not in HIDDEN) + '}')
     for name, text, takes in COMMANDS:

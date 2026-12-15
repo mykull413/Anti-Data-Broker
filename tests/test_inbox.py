@@ -8,7 +8,7 @@ import os
 import re
 from unittest import mock
 
-from fuck_data_brokers import clock, commands, errors, inbound, person, tracker
+from anti_data_broker import clock, commands, errors, inbound, person, tracker
 
 from .support import FdbCase
 

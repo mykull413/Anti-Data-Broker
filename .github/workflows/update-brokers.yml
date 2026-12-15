@@ -16,7 +16,7 @@ on:
     - cron: '23 * * * *'
   push:
     branches: [main]
-    paths: [src/fuck_data_brokers/data/more_brokers.json, src/fuck_data_brokers/data/platforms.json]
+    paths: [src/anti_data_broker/data/more_brokers.json, src/anti_data_broker/data/platforms.json]
   workflow_dispatch:
 
 # main is protected, and the job's own token may not push to it. The list is pushed with a deploy key kept in the
@@ -44,19 +44,19 @@ jobs:
       - name: Tests pass before anything changes
         run: python -m unittest
       - name: Ask the registries
-        run: python fuck_data_brokers.py update-list src/fuck_data_brokers/data/brokers.json | tee update.txt
+        run: python anti_data_broker.py update-list src/anti_data_broker/data/brokers.json | tee update.txt
       - name: Tests pass with the new list
         run: python -m unittest
       - name: Keep the list if it changed
         id: keep
         run: |
-          if git diff --quiet -- src/fuck_data_brokers/data/brokers.json; then
+          if git diff --quiet -- src/anti_data_broker/data/brokers.json; then
             echo "No broker was added or removed."
             echo "changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           mkdir -p "$RUNNER_TEMP/list"
-          cp src/fuck_data_brokers/data/brokers.json "$RUNNER_TEMP/list/brokers.json"
+          cp src/anti_data_broker/data/brokers.json "$RUNNER_TEMP/list/brokers.json"
           {
             tail -n 1 update.txt
             echo
@@ -87,7 +87,7 @@ jobs:
           path: ${{ runner.temp }}/list/
       - name: Check the list and push it
         env:
-          LIST: src/fuck_data_brokers/data/brokers.json
+          LIST: src/anti_data_broker/data/brokers.json
           NEW: ${{ runner.temp }}/list/brokers.json
           MESSAGE: ${{ runner.temp }}/list/message.txt
         run: |

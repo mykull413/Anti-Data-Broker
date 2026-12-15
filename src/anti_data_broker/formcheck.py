@@ -123,7 +123,7 @@ def read_page(url, broker, vouched=''):
     followed only while every hop stays on the broker's domain or the form services."""
     if not form_host_allowed(url, broker, vouched):
         raise errors.Oops('That page is not on ' + broker['name'] + '\'s own website or a privacy form service, so it is not read.')
-    asked = urllib.request.Request(url, headers={'User-Agent': 'fuck_data_brokers/' + VERSION + ' (reads what a privacy form asks for)', 'Accept': 'text/html,*/*'})
+    asked = urllib.request.Request(url, headers={'User-Agent': 'anti_data_broker/' + VERSION + ' (reads what a privacy form asks for)', 'Accept': 'text/html,*/*'})
     # Only from public addresses, as a persona's robots file is read: a broker's name, or a broker added by hand, could
     # point at this computer or your own network.
     from . import persona  # here, not at the top: persona needs storage, which needs the pages, which need this module

@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import cli, errors, inbound, mcp_server, replies, storage, tracker
+from anti_data_broker import cli, errors, inbound, mcp_server, replies, storage, tracker
 
 from .support import FdbCase
 
@@ -25,7 +25,7 @@ SRC = str(Path(__file__).resolve().parent.parent / 'src')
 
 def another_run(code):
     """A second copy of the tool, started while this one is at work. FDB_HOME is inherited from the test."""
-    return subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); from fuck_data_brokers import main, storage, errors\n' + code, SRC],
+    return subprocess.run([sys.executable, '-c', 'import sys; sys.path.insert(0, sys.argv[1]); from anti_data_broker import main, storage, errors\n' + code, SRC],
                           capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
 
 
@@ -76,7 +76,7 @@ class SafekeepingTests(FdbCase):
         held = another_run('storage.LOCK_WAIT = 0\n'
                            'with storage.one_at_a_time():\n'
                            '    import subprocess\n'
-                           '    code = "import sys; sys.path.insert(0, sys.argv[1]); from fuck_data_brokers import storage, mcp_server; storage.LOCK_WAIT = 0; '
+                           '    code = "import sys; sys.path.insert(0, sys.argv[1]); from anti_data_broker import storage, mcp_server; storage.LOCK_WAIT = 0; '
                            'print(mcp_server.mcp_line(sys.argv[2])[\'result\'][\'content\'][0][\'text\'])"\n'
                            '    print(subprocess.run([sys.executable, "-c", code, sys.argv[1], \'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"fdb_status"}}\'], capture_output=True, text=True).stdout)')
         self.assertIn('Another run of this tool is still working', held.stdout, held.stderr)

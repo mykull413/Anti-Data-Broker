@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fuck_data_brokers import person, registry, roster, storage, tracker
+from anti_data_broker import person, registry, roster, storage, tracker
 
 
 REGISTRY = (
