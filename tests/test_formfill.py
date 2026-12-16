@@ -118,6 +118,13 @@ class NameTest(FdbCase):
         self.assertEqual([s['value'] for s in steps], ['Avery', 'Quinn', 'Example', 'Q'])
         self.assertEqual(left, [])
 
+    def test_boxes_labelled_only_first_middle_and_last_get_those_parts(self):
+        steps, left = formfill.plan([field(0, 'First *'), field(1, 'Middle'), field(2, 'Last:'), field(3, '', name='first')], PROFILE, 'x')
+        self.assertEqual([s['value'] for s in steps], ['Avery', 'Quinn', 'Example', 'Avery'])
+        self.assertEqual(left, [])
+        # A box that only starts with one of those words is not a name.
+        self.assertNotEqual(formfill.what_text_field(field(0, 'First time here?')), 'first')
+
     def test_no_middle_name_leaves_its_box_empty(self):
         steps, left = formfill.plan([field(0, 'Middle name')], dict(PROFILE, name='Avery Example'), 'x')
         self.assertEqual((steps, left), ([], []))
@@ -286,6 +293,7 @@ class BookmarkTest(FdbCase):
              field(6, 'I declare under penalty of perjury that I am the consumer', type='checkbox', required=True)],
             [field(0, 'Additional details', tag='textarea'), field(1, 'Company name', required=True), field(2, 'Full name'), field(3, 'Family name'),
              field(4, 'Email', type='email', filled=True), field(5, 'Middle name'), field(6, 'Please state what you want', required=True)],
+            [field(0, 'First'), field(1, 'Middle'), field(2, 'Last *'), field(3, 'x', name='middle')],
             [field(0, 'State', tag='select', options=['Select a state', 'OH', 'OK']), field(1, 'Country', tag='select', options=['Canada', 'USA']),
              field(2, 'Province', tag='select', options=['--', 'Oklahoma', 'Ohio'], values=['', 'ok', 'oh']), field(3, 'x', tag='select', options=['Choose'] + list(formfill.REGIONS)),
              field(4, 'State', tag='select', options=['Select', 'Ohio'], filled=True), field(5, 'State', tag='combo', type='combo', combo=True),

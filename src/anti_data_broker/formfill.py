@@ -158,6 +158,8 @@ MIDDLE_INITIAL = r'initial|\bm\.?i\.?(?!\w)'
 NAME_WORDS = r'first.?name|given.?name|last.?name|sur.?name|family.?name|full.?name'
 FIRST = r'first|given|fname'
 LAST = r'last|sur.?name|family|lname'
+# A name split into boxes labelled only "First", "Middle" and "Last" (under a heading the box does not carry).
+NAME_PART = r'^\W*(first|middle|last)\W*$'
 COMPANY = r'company|business|employer|organi[sz]ation|agent'
 # A whole page that checks for robots before it shows the site (Cloudflare's "Just a moment...", and the like).
 CHALLENGE = r'verify (?:that )?you are (?:a )?human|just a moment\.\.\.|checking if the site connection is secure|needs to review the security of your connection|press (?:&|and) hold|are you a robot'
@@ -246,6 +248,10 @@ def what_text_field(field):
         return 'email'
     if re.search(MIDDLE, label):
         return 'middle initial' if re.search(MIDDLE_INITIAL, label) else 'middle'
+    for part in (field['label'], field['name']):
+        bare = re.match(NAME_PART, part.lower())
+        if bare:
+            return bare.group(1)
     asks = formcheck.asks_for(field['label'] or field['name'])
     if asks == 'name' or re.search(NAME_WORDS, label):
         if re.search(FIRST, label):
@@ -421,6 +427,7 @@ const whatText = f => { const label = (f.label + ' ' + f.name).toLowerCase();
   if (has(R.otherEmail, label)) return 'other email';
   if (f.type === 'email') return 'email';
   if (has(R.middle, label)) return has(R.middleInitial, label) ? 'middle initial' : 'middle';
+  for (const part of [f.label, f.name]) { const bare = new RegExp(R.namePart).exec(String(part || '').toLowerCase()); if (bare) return bare[1]; }
   const a = asks(f.label || f.name);
   if (a === 'name' || has(R.nameWords, label)) {
     if (has(R.first, label)) return 'first';
@@ -539,7 +546,7 @@ def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
             'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'attest': ATTEST, 'notDelete': NOT_DELETE,
-            'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'company': COMPANY,
+            'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
 
 
