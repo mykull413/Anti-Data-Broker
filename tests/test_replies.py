@@ -287,6 +287,10 @@ class ReplyTests(FdbCase):
             'Please submit your privacy request through our online Privacy Web Form. For more information about our privacy practices, '
             'please review our privacy policy.': 'use_form',
             'To opt out, please visit our opt-out page. For further information about the data we process and your rights, please view our privacy policy.': 'use_form',
+            # Sent to a US resident: the line about other countries refuses nothing, and was read as a refusal twice.
+            'Unless you have verified that you reside in a state listed below, the company only accepts requests submitted via our '
+            'Privacy Request Form to opt out of the sale of personal information. The company does not collect personal information '
+            'outside of the United States, so we do not accept privacy requests under GDPR or the privacy laws of other countries.': 'use_form',
             'This message confirms that we received your email. We check that the address you wrote from matches the address your '
             'request is about. If the addresses do not match or we need more information, we will reply to you.': 'received',
         }.items():

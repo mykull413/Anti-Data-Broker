@@ -283,8 +283,14 @@ def email_confirmed(state, ref):
         raise errors.Oops('No request with reference ' + str(ref) + '.')
     if request['state'] != 'verify_email':
         raise errors.Oops('That request is not waiting for you to confirm your email (it is: ' + STATE_WORDS.get(request['state'], request['state']) + ').')
-    request['state'] = 'sent'
+    # Back to what it was doing: "they said received" or "you answered their excuse" stays so. A request waiting on
+    # its form has had the form sent in (their confirmation mail says so), so it now waits on them.
+    before = request.pop('before_verify', 'sent')
+    request['state'] = before if before in ('acknowledged', 'answered') else 'sent'
     request.pop('verify_link', None)
+    if before == 'form':
+        request['via'] = 'form'
+        records.log(request, 'Form submitted (they asked you to confirm your email).')
     records.log(request, 'You confirmed your email with them.')
     return state['brokers'][request['broker']]['name'] + ': recorded. It waits on them again; their reply is read as usual.'
 

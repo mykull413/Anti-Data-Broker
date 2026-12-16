@@ -8,7 +8,7 @@ import os
 import re
 from unittest import mock
 
-from anti_data_broker import clock, commands, errors, inbound, person, tracker
+from anti_data_broker import clock, commands, errors, formfill, inbound, person, replies, tracker
 
 from .support import FdbCase
 
@@ -543,6 +543,38 @@ class InboxTests(FdbCase):
         data = self.raw_mail(sender, '(Request ID: ZZ12345) Request logged successfully', page, '<svc-3@x.example>')
         found = inbound.place_message(self.state, data)
         self.assertEqual((found['ref'], two['state'], one['state']), (two['ref'], 'acknowledged', 'sent'))
+
+    def test_a_form_confirmation_goes_to_the_request_whose_form_you_opened(self):
+        # One company listed twice under two names, both sent to the same OneTrust form. The mail names only one of
+        # them ("Group Leads"); you opened the form for the other ("Group Holdings") and filled it in.
+        one, two = self.two_requests()
+        form = 'https://privacyportal.' + 'onetrust.com/webform/abc/def'
+        for request in (one, two):
+            request.update(state='form', via='form', form_url=form)
+        two['state'] = 'sent'  # its form went in days ago
+        page = ('<p>Group Leads</p><p>Please confirm your email address to submit your privacy request: '
+                '<a href="https://privacyportal.' + 'onetrust.com/confirm?t=1">Confirm</a></p>')
+        sender = 'Group Leads Privacy <no-reply@m.' + 'onetrust.com>'
+        formfill.form_opened(self.state, one['ref'])
+        found = inbound.place_message(self.state, self.raw_mail(sender, 'Verify your email', page, '<svc-5@x.example>', markup=True))
+        self.assertEqual((found['ref'], one['state'], two['state']), (one['ref'], 'verify_email', 'sent'))
+        # You confirm it: the form went in, so it waits on them, and it says so.
+        tracker.email_confirmed(self.state, one['ref'])
+        self.assertEqual((one['state'], one['via'], 'before_verify' in one), ('sent', 'form', False))
+        self.assertIn('Form submitted', ' '.join(one['log']))
+        # Opened long ago, and the other one waits on nothing: the mail goes to the one it names, as before.
+        self.state['form_opened']['at'] -= 10 * clock.DAY
+        found = inbound.place_message(self.state, self.raw_mail(sender, 'Verify your email', page, '<svc-6@x.example>', markup=True))
+        self.assertEqual(found['ref'], two['ref'])
+
+    def test_confirming_your_email_puts_the_request_back_where_it_was(self):
+        request = self.sent_request('california')
+        replies.read_reply(self.state, request['ref'], 'We have received your request.')
+        self.assertEqual(request['state'], 'acknowledged')
+        replies.read_reply(self.state, request['ref'], 'Please confirm your email address by clicking the link below. https://example.com/confirm')
+        self.assertEqual((request['state'], request['before_verify']), ('verify_email', 'acknowledged'))
+        tracker.email_confirmed(self.state, request['ref'])
+        self.assertEqual((request['state'], 'before_verify' in request), ('acknowledged', False))
 
     def test_mail_from_a_sender_it_did_not_know_is_looked_at_again_and_listed_once(self):
         request = self.sent_request('california')

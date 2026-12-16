@@ -88,15 +88,32 @@ def core_name(name):
 
 def named_request(state, sent, full):
     """The one open request whose broker this mail names, or ''. Mail from a shared form service names its client."""
-    found = set()
-    for ref, request in sent.items():
-        if request['state'] in CLOSED:
-            continue
-        name = core_name((state['brokers'].get(request['broker']) or {}).get('name', ''))
+    found, open_refs = set(), [ref for ref, request in sent.items() if request['state'] not in CLOSED]
+    for ref in open_refs:
+        name = core_name((state['brokers'].get(sent[ref]['broker']) or {}).get('name', ''))
         if len(name) >= 4 and re.search(r'(?<![a-z0-9])' + re.escape(name) + r'(?![a-z0-9])', full):
             found.add(ref)
-    brokers = {sent[ref]['broker'] for ref in found}
-    return found.pop() if len(found) == 1 and len(brokers) == 1 else ''
+    # One company listed twice under two names (two state registries), both sent to one form: the mail names
+    # only one of them, yet may be about either.
+    named = set(found)
+    forms = {formcheck.request_form(state, sent[ref]) for ref in found} - {''}
+    found |= {ref for ref in open_refs if formcheck.request_form(state, sent[ref]) in forms}
+    if len(found) == 1:
+        return found.pop()
+    return form_just_used(state, sent, found) or (named.pop() if len(named) == 1 else '')
+
+
+FORM_FRESH = 3 * clock.DAY
+
+
+def form_just_used(state, sent, found):
+    """Of several requests a form service's mail may be about: the one whose form you opened from the dashboard in the
+    last three days, else the one alone still waiting on its form. '' when that does not settle it."""
+    opened = state.get('form_opened') or {}
+    if opened.get('ref') in found and clock.now() - opened.get('at', 0) <= FORM_FRESH:
+        return opened['ref']
+    waiting = [ref for ref in found if sent[ref]['state'] == 'form']
+    return waiting[0] if len(waiting) == 1 else ''
 
 
 # Help-desk services where a company answers from a name of its own: a broker.zendesk.com address.
