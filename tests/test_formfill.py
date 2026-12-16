@@ -125,6 +125,10 @@ class NameTest(FdbCase):
         # A box that only starts with one of those words is not a name.
         self.assertNotEqual(formfill.what_text_field(field(0, 'First time here?')), 'first')
 
+    def test_a_country_or_region_list_gets_the_country_not_the_state(self):
+        steps, _ = formfill.plan([field(0, 'Country/Region of residence', tag='select', options=['Select', 'Canada', 'Ohio', 'United States'])], PROFILE, 'x')
+        self.assertEqual(steps, [{'i': 0, 'option': 3}])
+
     def test_no_middle_name_leaves_its_box_empty(self):
         steps, left = formfill.plan([field(0, 'Middle name')], dict(PROFILE, name='Avery Example'), 'x')
         self.assertEqual((steps, left), ([], []))
@@ -284,6 +288,7 @@ class BookmarkTest(FdbCase):
         cases = [
             [field(0, 'First Name'), field(1, 'Middle initial'), field(2, 'Last Name'), field(3, 'Email address', type='email'), field(4, 'City'),
              field(5, 'State', tag='select', options=['Select...', 'Ohio', 'Oregon']), field(6, 'Country', tag='select', options=['Canada', 'United States'])],
+            [field(0, 'Country/Region of residence', tag='select', options=['Select', 'Canada', 'Ohio Valley', 'United States']), field(1, 'State/Province/Region', tag='select', options=['--', 'Ohio'])],
             [field(0, 'Phone number', required=True), field(1, 'Street address', required=True), field(2, 'Upload your ID', type='file', required=True), field(3, 'Zip code')],
             [field(0, 'Delete my personal information', type='checkbox', group='What would you like to do?'),
              field(1, 'Access my personal information', type='checkbox', group='What would you like to do?'),

@@ -31,6 +31,7 @@ ASKS = [
     ('street address', r'\b(?:address|street)\b'),
     ('name', r'\bname\b|firstname|lastname'),
     ('city', r'\b(?:city|town|locality)\b'),
+    ('country', r'\bcountry\s*(?:/|or|and|&)\s*(?:region|territory)\b|\b(?:region|territory)\s*(?:/|or|and|&)\s*country\b'),  # "Country/Region of residence"
     ('region', r'\b(?:(?<!please )state(?! (?:the|what|which|why|your|any))|province|region|territor(?:y|ies)|county)\b'),  # "please state what..." is a verb
     ('country', r'\bcountry\b'),
 ]

@@ -98,7 +98,8 @@ class FormCheckTests(FdbCase):
         self.assertEqual(found['made_with'], 'Google Forms')
         self.assertEqual((found['needs'], found['may_need'], found['optional']), ([], ['street address'], ['phone number']))
         self.assertIn('It needs nothing your letter did not already give them.', found['meaning'])
-        for label, asks in [('State', 'region'), ('In which state do you reside?', 'region'), ('Please state what information you would like deleted', ''), ('Please state the Personal Information you would like corrected', '')]:
+        for label, asks in [('State', 'region'), ('In which state do you reside?', 'region'), ('Please state what information you would like deleted', ''), ('Please state the Personal Information you would like corrected', ''),
+                             ('Country/Region of residence', 'country'), ('Region or country', 'country'), ('State/Province/Region', 'region'), ('Country', 'country')]:
             self.assertEqual(formcheck.asks_for(label), asks, label)
 
     def test_a_plain_form_reads_labels_and_required_marks_and_an_agent_upload_is_not_asked_of_you(self):
