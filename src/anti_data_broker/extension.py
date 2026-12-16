@@ -79,7 +79,7 @@ def to_clipboard(text):
     if os.name != 'nt':
         return False
     try:
-        subprocess.run(['clip'], input=text, text=True, timeout=5, check=True)
+        subprocess.run(['clip'], input=text, text=True, timeout=5, check=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         return True
     except (OSError, subprocess.SubprocessError):
         return False

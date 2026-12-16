@@ -213,7 +213,8 @@ def next_run():
         return ''
     for name in TASK_NAMES:
         try:
-            found = subprocess.run(['schtasks', '/Query', '/TN', name, '/FO', 'LIST'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+            found = subprocess.run(['schtasks', '/Query', '/TN', name, '/FO', 'LIST'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
+                                   creationflags=NO_WINDOW)  # asked at every refresh: no console may flash up
         except (OSError, subprocess.SubprocessError):
             return ''
         if found.returncode == 0:

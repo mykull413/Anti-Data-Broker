@@ -20,6 +20,23 @@ class RepositoryTests(FdbCase):
             names = [str(p.relative_to(root)).replace(os.sep, '/') for p in root.rglob('*') if p.is_file() and '.git/' not in str(p).replace(os.sep, '/') + '/' and '__pycache__' not in p.parts]
         return root, names
 
+    def test_no_helper_program_flashes_a_console_window(self):
+        # The dashboard runs without a console; a program it starts without these flags opens one for a moment.
+        source = Path(__file__).resolve().parent.parent / 'src' / 'anti_data_broker'
+        bare = []
+        for path in sorted(source.glob('*.py')):
+            text = path.read_text(encoding='utf-8')
+            for found in re.finditer(r'subprocess\.(?:run|Popen)\(', text):
+                depth, end = 0, found.end() - 1
+                for end in range(found.end() - 1, len(text)):
+                    depth += {'(': 1, ')': -1}.get(text[end], 0)
+                    if depth == 0:
+                        break
+                call = text[found.start():end + 1]
+                if 'creationflags' not in call and 'preexec_fn' not in call:  # preexec_fn: the call made off Windows
+                    bare.append(path.name + ':' + str(text.count('\n', 0, found.start()) + 1))
+        self.assertEqual(bare, [])
+
     def test_nothing_personal_or_secret_is_in_the_repository(self):
         """Runs on every push. It knows nobody's name: it looks for the shapes that leaks take."""
         root, names = self.repository_files()
