@@ -248,7 +248,20 @@ def routine(state, limit=20, send=False, read=False):
     return done
 
 
-STATE_WORDS = {'id_wall': 'their only form demands ID', 'form': 'they want their form filled in', 'draft': 'letter written, not sent', 'sent': 'sent, waiting', 'acknowledged': 'they said "received"', 'answered': 'you answered their excuse',
+def email_confirmed(state, ref):
+    """You opened the broker's "confirm your email" link: the request waits on them again."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    if request['state'] != 'verify_email':
+        raise errors.Oops('That request is not waiting for you to confirm your email (it is: ' + STATE_WORDS.get(request['state'], request['state']) + ').')
+    request['state'] = 'sent'
+    request.pop('verify_link', None)
+    records.log(request, 'You confirmed your email with them.')
+    return state['brokers'][request['broker']]['name'] + ': recorded. It waits on them again; their reply is read as usual.'
+
+
+STATE_WORDS = {'verify_email': 'they want you to confirm your email', 'id_wall': 'their only form demands ID', 'form': 'they want their form filled in', 'draft': 'letter written, not sent', 'sent': 'sent, waiting', 'acknowledged': 'they said "received"', 'answered': 'you answered their excuse',
                'answer_waiting': 'answer written, not sent', 'refused': 'refused twice', 'bounced': 'their address is dead', 'done': 'they say deleted', 'no_record': 'they hold nothing'}
 
 

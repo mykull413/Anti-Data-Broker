@@ -148,7 +148,9 @@ REQUEST_TYPE = r'\b(?:request|right)s?\b.{0,40}\b(?:type|kind|like|want|exercise
 SELF = r'\b(?:myself|my ?self|for me|my own|i am the (?:consumer|individual|data subject|person)|the data subject|consumer \(?(?:myself|me)\)?|self)\b'
 AGENT = r'\bagent\b|on behalf|someone else|another person|authori[sz]ed|representative|parent|guardian'
 WHO = r'\bwho\b|\brelationship\b|\bbehalf\b|\bare you\b|\bi am\b|submitting'
-FREE_TEXT = r'\b(?:detail|request|message|comment|describe|description|additional|more information|explain|anything else)\b'
+FREE_TEXT = r'\b(?:detail|request|message|comment|describe|description|additional|more information|explain|anything else|notes?|reason|question|inquiry|enquiry|information|tell us|how can we help|help you)'
+# A second email box for another address of yours ("Other email", "Alternate email address"), not "Confirm email".
+OTHER_EMAIL = r'\b(?:other|additional|alternate|alternative|secondary|previous|old|another)\b.{0,25}e-?mail|e-?mail.{0,15}\b(?:2|two)\b'
 ATTEST = r'\b(?:certify|attest|declare|swear|affirm|penalty of perjury|i agree|i consent|i understand|i acknowledge|terms)\b'
 NOT_DELETE = r'\bnot\b|correct|access|know'
 MIDDLE = r'middle.?(?:name|initial)|\bm\.?i\.?(?!\w)|\bmname\b'
@@ -238,6 +240,8 @@ def what_text_field(field):
     """What a text box wants: 'first', 'last', 'name', 'email', 'city', 'region', 'country', 'body', or what else it
     asks for that the letter never gave (a phone number, an address, ...), or '' when it cannot tell."""
     label = (field['label'] + ' ' + field['name']).lower()
+    if re.search(OTHER_EMAIL, label):
+        return 'other email'
     if field['type'] == 'email':
         return 'email'
     if re.search(MIDDLE, label):
@@ -253,7 +257,7 @@ def what_text_field(field):
         return 'name'
     if asks:
         return asks
-    if field['tag'] == 'textarea' and (re.search(FREE_TEXT, label) or not field['label']):
+    if field['tag'] == 'textarea':  # a big box that asks for nothing else: the request goes in it
         return 'body'
     return ''
 
@@ -287,15 +291,49 @@ def select_wants(field):
     return want
 
 
+def form_emails(profile):
+    """(the address a form gets for replies, your other addresses). Replies go to the mailbox the tool reads, so a
+    "confirm your email" or "deleted" lands where the dashboard sees it; the addresses brokers know you by are named
+    in the request text, so they still search for them."""
+    contact = str(profile.get('email') or '').strip().lower()
+    lookup = [e.lower() for e in person.lookup_emails(profile)]
+    contact = contact or (lookup[0] if lookup else '')
+    return contact, [e for e in lookup if e != contact]
+
+
+def known_email(profile):
+    """The address brokers know you by, for a form with nowhere to name it but its email box."""
+    lookup = person.lookup_emails(profile)
+    return (lookup[0] if lookup else str(profile.get('email') or '')).strip().lower()
+
+
+def form_body(profile, body):
+    """The request text for a form: the letter, with the addresses they know you by, and where to answer."""
+    contact, others = form_emails(profile)
+    if not others:
+        return body
+    words = ('Please search for and delete any records under these email addresses of mine as well: ' + ', '.join(others) + '. '
+             + ('Please send your reply and any confirmation to ' + contact + '. ' if contact else '') + person.reply_only_note(profile))
+    return body.rstrip() + chr(10) + chr(10) + words.strip()
+
+
+def text_boxes(fields):
+    """What each typed box wants, by its index."""
+    return {f['i']: what_text_field(f) for f in fields if f['type'] not in ('checkbox', 'radio', 'file') and f['tag'] in ('input', 'textarea')}
+
+
 def plan(fields, profile, body):
     """Decide what goes where. Returns the steps for the page, and what is left for you: a list of short notes.
     Only what a letter gives a broker is ever filled in; anything else is pointed out and left empty."""
     first, middle, last = name_parts(profile['name'])
-    emails = person.lookup_emails(profile)
-    values = {'first': first, 'last': last, 'name': profile['name'], 'email': emails[0] if emails else '',
+    contact, others = form_emails(profile)
+    wants = text_boxes(fields)
+    # No box to name your other addresses in: the email box gets the one they know you by, so they can find you.
+    by_text = 'body' in wants.values() or 'other email' in wants.values()
+    values = {'first': first, 'last': last, 'name': profile['name'], 'email': contact if by_text else known_email(profile), 'other email': others[0] if others else '',
               'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), 'body': body}
     names = {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}
-    steps, left, radios_set = [], [], set()
+    steps, left, radios_set, body_box = [], [], set(), None
     for field in fields:
         label, group, kind = field['label'], field['group'], field['type']
         if kind in ('checkbox', 'radio'):
@@ -357,6 +395,10 @@ def plan(fields, profile, body):
             if not field['filled'] and middle:  # its own box: the middle name goes there, never into "last name"
                 steps.append({'i': field['i'], 'value': middle[0] if what == 'middle initial' else middle})
             continue
+        if what == 'body':  # the request goes in the first such box only
+            if body_box is not None:
+                continue
+            body_box = field['i']
         if what in values and values[what]:
             if not field['filled']:
                 steps.append({'i': field['i'], 'value': values[what]})
@@ -376,6 +418,7 @@ const asks = (label, kind) => { const text = t(label); let what = '';
   if (kind === 'Select') return ['identity document', 'photo of you', 'region', 'country'].indexOf(what) >= 0 ? what : '';
   return what; };
 const whatText = f => { const label = (f.label + ' ' + f.name).toLowerCase();
+  if (has(R.otherEmail, label)) return 'other email';
   if (f.type === 'email') return 'email';
   if (has(R.middle, label)) return has(R.middleInitial, label) ? 'middle initial' : 'middle';
   const a = asks(f.label || f.name);
@@ -385,7 +428,7 @@ const whatText = f => { const label = (f.label + ' ' + f.name).toLowerCase();
     if (has(R.company, label)) return 'company name';
     return 'name'; }
   if (a) return a;
-  if (f.tag === 'textarea' && (has(R.freeText, label) || !f.label)) return 'body';
+  if (f.tag === 'textarea') return 'body';
   return ''; };
 const nd = s => t(String(s).replace(/\./g, ''));
 const pick = (options, wanted, values) => { const names = (Array.isArray(wanted) ? wanted : [wanted]).map(nd).filter(Boolean);
@@ -401,7 +444,9 @@ const selectWants = f => { const l = f.label.toLowerCase();
   if (!want && f.options.length) want = listOfRegions(f.options) ? 'region' : listOfCountries(f.options) ? 'country' : '';
   return want; };
 const firstOption = (options, test) => { for (let n = 0; n < options.length; n++) if (test(options[n].toLowerCase())) return n; return null; };
-const plan = (fields, V, middle) => { const steps = [], left = [], radios = {};
+const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {}; let bodyBox = null;
+  const wants = fields.filter(f => ['checkbox', 'radio', 'file'].indexOf(f.type) < 0 && (f.tag === 'input' || f.tag === 'textarea')).map(whatText);
+  const V = Object.assign({}, V0, {email: wants.indexOf('body') >= 0 || wants.indexOf('other email') >= 0 ? V0.email : V0['known email']});
   for (const f of fields) { const label = f.label, group = f.group, kind = f.type;
     if (kind === 'checkbox' || kind === 'radio') { const text = (label + ' ' + group).toLowerCase(), option = label.toLowerCase();
       if (kind === 'checkbox' && has(R.attest, option)) { left.push('Read and tick it yourself if it is true: "' + label.slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); }
@@ -428,6 +473,7 @@ const plan = (fields, V, middle) => { const steps = [], left = [], radios = {};
     if (kind === 'file') { left.push('It wants a file uploaded ("' + label.slice(0, 60) + '"). If that is your ID, leave this form and press "Wants ID" in the dashboard.'); steps.push({i: f.i, mark: true}); continue; }
     const what = whatText(f);
     if (what === 'middle' || what === 'middle initial') { if (!f.filled && middle) steps.push({i: f.i, value: what === 'middle initial' ? middle[0] : middle}); continue; }
+    if (what === 'body') { if (bodyBox !== null) continue; bodyBox = f.i; }
     if (Object.prototype.hasOwnProperty.call(V, what) && V[what]) { if (!f.filled) steps.push({i: f.i, value: V[what]}); }
     else if (what === 'body') steps.push({i: f.i, mark: true});
     else if (f.required && !f.filled) { left.push('It insists on ' + (what || '"' + label.slice(0, 60) + '"') + ', which your letter never gave them. Fill it in only if you are willing to.'); steps.push({i: f.i, mark: true}); }
@@ -444,7 +490,8 @@ const bare = u => String(u || '').split(/[?#]/)[0].toLowerCase().replace(/\/+$/,
 const here = bare(location.href), dom = regDom(location.hostname);
 const score = e => (e.url && here.indexOf(bare(e.url)) === 0 ? 2 : 0) + (e.domains.indexOf(dom) >= 0 ? 1 : 0);
 const scores = D.forms.map(score), best = Math.max.apply(null, [0].concat(scores));
-const matched = best > 0 && scores.filter(s => s === best).length === 1 ? D.forms[scores.indexOf(best)] : null;
+const opened = D.opened && D.opened.ref && Date.now() / 1000 - D.opened.at < 10800 ? D.forms.filter(e => e.ref === D.opened.ref)[0] || null : null;
+const matched = best > 0 && scores.filter(s => s === best).length === 1 ? D.forms[scores.indexOf(best)] : opened;
 const old = document.getElementById('fdb-helper'); if (old) old.remove();
 const host = document.createElement('div'); host.id = 'fdb-helper';
 host.style.cssText = 'all:initial;position:fixed;top:12px;right:12px;z-index:2147483647';
@@ -491,26 +538,36 @@ run(matched);
 def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
-            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'attest': ATTEST, 'notDelete': NOT_DELETE,
+            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'attest': ATTEST, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'company': COMPANY,
             'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
 
 
 def bookmark_values(profile):
     first, middle, last = name_parts(profile['name'])
-    emails = person.lookup_emails(profile)
-    return {'first': first, 'last': last, 'name': profile['name'], 'email': emails[0] if emails else '',
+    contact, others = form_emails(profile)
+    return {'first': first, 'last': last, 'name': profile['name'], 'email': contact, 'other email': others[0] if others else '', 'known email': known_email(profile),
             'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''),
             'names': {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}}, middle
 
 
 def own_browser_queue(state):
     """The forms waiting for you, in the order to do them: the ones with a robot check first, as only you can do those."""
-    waiting = [r for r in state['requests'].values() if records.form_waiting(r)]
+    waiting = [r for r in state['requests'].values() if records.form_waiting(r) and r['broker'] not in set(state.get('skip', []))]
     waiting.sort(key=lambda r: (not r.get('own_browser'), state['brokers'][r['broker']]['name'].lower()))
     return [{'ref': r['ref'], 'company': state['brokers'][r['broker']]['name'], 'url': formcheck.request_form(state, r),
-             'domains': sorted(formcheck.their_domains(state['brokers'][r['broker']])), 'body': r['body'], 'own_browser': r.get('own_browser', '')}
+             'domains': sorted(formcheck.their_domains(state['brokers'][r['broker']])), 'body': form_body(state['profile'], r['body']), 'own_browser': r.get('own_browser', '')}
             for r in waiting]
+
+
+def form_opened(state, ref):
+    """You opened this request's form from the dashboard: the browser button takes the page in front of you as its form,
+    even where the form is on another company's site (a privacy-form service, a parent company)."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    state['form_opened'] = {'ref': request['ref'], 'at': int(clock.now())}
+    return 'Opened the form of ' + state['brokers'][request['broker']]['name'] + '.'
 
 
 def fill_data(state, note=''):
@@ -518,7 +575,8 @@ def fill_data(state, note=''):
     waiting, with the sites each belongs to."""
     values, middle = bookmark_values(state['profile'])
     forms = [{k: e[k] for k in ('ref', 'company', 'url', 'domains', 'body')} for e in own_browser_queue(state)]
-    return {'values': values, 'middle': middle, 'forms': forms, 'note': note}
+    opened = state.get('form_opened') or {}
+    return {'values': values, 'middle': middle, 'forms': forms, 'note': note, 'opened': opened if opened.get('ref') in {f['ref'] for f in forms} else {}}
 
 
 def fill_code(data_expression):
@@ -589,7 +647,7 @@ def fill_page(window, state, request, ask=prompts.read_prompt, page=None):
     if not formcheck.form_host_allowed(url, broker, request.get('form_url', '')):
         if not ask('This page is on ' + host + ', which is not ' + broker['name'] + '\'s own site or a known privacy form service. Fill in your details here anyway? [y/N] ').strip().lower().startswith('y'):
             return ['Nothing was filled in on ' + host + '.']
-    steps, left = plan(page['fields'], profile, request['body'])
+    steps, left = plan(page['fields'], profile, form_body(profile, request['body']))
     filled = window.run(APPLY + '(' + json.dumps(steps) + ')', wait=60) or 0
     missed = window.run('window.__fdbMissed || []')
     left += ['Pick one yourself: "' + str(label) + '" (its list would not open for the helper)' for label in (missed if isinstance(missed, list) else [])]

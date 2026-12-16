@@ -1,0 +1,181 @@
+"""Reading your other addresses, read only: finding the server, the matching of form replies there, and the
+"confirm your email" status."""
+
+import imaplib
+import os
+import subprocess
+from email.message import EmailMessage
+from unittest import mock
+
+from anti_data_broker import dashboard, errors, inbound, mailboxes, tracker
+
+from .support import FdbCase
+from .test_inbox import imap_heads
+
+PASS = 'app-password-for-test'
+OTHER = 'avery.other@lookup-mail.example'
+OTHER_HOST = 'imap.lookup-mail.example'
+
+
+def mail(sender, subject, body, ident, html=False):
+    message = EmailMessage()
+    message['From'], message['Subject'], message['Message-ID'] = sender, subject, ident
+    message.set_content(body, subtype='html' if html else 'plain')
+    return bytes(message)
+
+
+def servers(boxes, calls, refuse=()):
+    """Stand-ins for mail servers: `boxes` maps host -> folder -> {number: raw}. Any command that would change a
+    mailbox (STORE, COPY, EXPUNGE and the like) is missing here, so using one fails the test."""
+
+    class Mailbox:
+        def __init__(self, host, ssl_context=None):
+            self.host, self.open = host, None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *problem):
+            return False
+
+        def login(self, user, password):
+            calls.append(('login', self.host, user))
+            if password != PASS or self.host in refuse:
+                raise imaplib.IMAP4.error('AUTHENTICATIONFAILED')
+
+        def list(self):
+            return 'OK', [('(\\HasNoChildren' + (' \\Junk' if name == 'Bulk' else '') + ') "/" "' + name + '"').encode()
+                          for name in boxes.get(self.host, {})]
+
+        def select(self, folder, readonly=False):
+            calls.append(('select', self.host, folder, readonly))
+            self.open = boxes.get(self.host, {}).get(folder.strip('"'))
+            return ('OK', [b'1']) if self.open is not None else ('NO', [b'no such folder'])
+
+        def search(self, charset, *criteria):
+            return 'OK', [b' '.join(sorted(self.open))]
+
+        def fetch(self, number, what):
+            if what.startswith('(INTERNALDATE'):
+                return imap_heads(self.open, number)
+            return 'OK', [(b'x', self.open[number]), b')']
+
+    return Mailbox
+
+
+class ServerTests(FdbCase):
+    def test_the_big_providers_come_from_the_table_and_two_cannot_be_read(self):
+        self.assertEqual(mailboxes.find_server('someone@' + 'yahoo.com')[0], 'imap.mail.yahoo.com')
+        self.assertEqual(mailboxes.find_server('Someone@' + 'GMAIL.com')[0], 'imap.gmail.com')
+        self.assertIsInstance(mailboxes.find_server('someone@' + 'outlook.com'), str, 'Outlook: a reason, not a server')
+        self.assertIsInstance(mailboxes.find_server('someone@' + 'proton.me'), str)
+
+    def test_a_domain_run_by_google_is_found_by_its_mail_record(self):
+        said = 'own-domain.example\tMX preference = 1, mail exchanger = aspmx.l.google.com.\n'
+        run = mock.Mock(return_value=subprocess.CompletedProcess([], 0, stdout=said))
+        self.assertEqual(mailboxes.find_server('me@own-domain.example', run=run)[0], 'imap.gmail.com')
+        self.assertEqual(run.call_args[0][0], ['nslookup', '-type=mx', 'own-domain.example'], 'only the domain is looked up')
+
+    def test_the_public_directory_is_asked_only_when_you_agree_and_gets_only_the_domain(self):
+        quiet = mock.Mock(return_value=subprocess.CompletedProcess([], 0, stdout=''))
+        page = (b'<clientConfig><emailProvider><incomingServer type="imap"><hostname>mail.%EMAILDOMAIN%</hostname>'
+                b'<port>993</port><socketType>SSL</socketType></incomingServer></emailProvider></clientConfig>')
+        fetch = mock.Mock(return_value=page)
+        self.assertIsNone(mailboxes.find_server('me@small-isp.example', run=quiet, fetch=fetch))
+        fetch.assert_not_called()
+        self.assertEqual(mailboxes.find_server('me@small-isp.example', online=True, run=quiet, fetch=fetch)[0], 'mail.small-isp.example')
+        self.assertEqual(fetch.call_args[0][0], mailboxes.DIRECTORY + 'small-isp.example')
+        plain = page.replace(b'SSL', b'plain')
+        self.assertIsNone(mailboxes.from_directory('small-isp.example', lambda url: plain), 'never a server without encryption')
+
+    def test_the_password_file_does_not_name_the_address_and_the_request_mailbox_is_refused(self):
+        self.assertNotIn('avery', mailboxes.secret_file(OTHER).name)
+        self.person()
+        with self.assertRaises(errors.Oops):
+            mailboxes.add(self.state, self.state['profile']['email'], 'imap.example.com')
+        self.state['profile']['email2'] = OTHER + ', ' + self.state['profile']['email']
+        self.assertEqual(mailboxes.other_addresses(self.state['profile']), [OTHER])
+
+
+class LookupMailboxTests(FdbCase):
+    def setUp(self):
+        super().setUp()
+        os.environ['FDB_IMAP_HOST'] = 'imap.example.com'
+        self.person('california')
+        self.state['brokers']['form-only'] = {'name': 'Formonly Broker Inc', 'email': '', 'website': 'https://formonly-broker.example'}
+        self.request = tracker.prepare_forms(self.state, 1)[0]
+        tracker.mark_sent(self.state, [self.request['ref']])
+        self.request['via'] = 'form'
+        mailboxes.add(self.state, OTHER, OTHER_HOST)
+        self.calls = []
+        patcher = mock.patch.object(mailboxes, 'password', return_value=PASS)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def read(self, other_folders, refuse=()):
+        boxes = {'imap.example.com': {'INBOX': {}}, OTHER_HOST: other_folders}
+        return inbound.inbox(self.state, PASS, servers(boxes, self.calls, refuse))
+
+    def test_a_confirm_link_in_the_spam_folder_shows_as_confirm_your_email_and_a_later_deleted_closes_it(self):
+        body = ('<p>Thanks for your privacy request.</p><p><a href="https://privacy.formonly-broker.example/verify?t=abc">'
+                'Click here to verify your email address</a></p>')
+        found = self.read({'INBOX': {}, 'Bulk': {b'1': mail('Privacy <privacy@formonly-broker.example>', 'Verify your request', body, '<v1@x>', html=True)}})
+        self.assertEqual(self.request['state'], 'verify_email', found)
+        self.assertEqual(self.request['verify_link'], 'https://privacy.formonly-broker.example/verify?t=abc')
+        self.assertIn(('select', OTHER_HOST, '"Bulk"', True), self.calls, 'the spam folder is read, read-only')
+        self.assertTrue(all(call[-1] is True for call in self.calls if call[0] == 'select'), 'every folder opened read-only')
+        self.assertEqual(self.state['readers'][OTHER]['problem'], '')
+        self.assertTrue(self.state['readers'][OTHER]['last_read'])
+        self.read({'INBOX': {b'2': mail('privacy@formonly-broker.example', 'Your request is complete', 'We have deleted your personal information.', '<d1@x>')}})
+        self.assertEqual(self.request['state'], 'done')
+        self.assertNotIn('verify_link', self.request)
+
+    def test_a_confirm_link_to_someone_elses_site_is_not_kept(self):
+        body = '<a href="https://tracker.elsewhere.example/c?u=1">Verify your email</a>'
+        self.read({'INBOX': {b'1': mail('privacy@formonly-broker.example', 'Verify your request', body, '<v2@x>', html=True)}})
+        self.assertEqual(self.request['state'], 'verify_email')
+        self.assertFalse(self.request.get('verify_link'))
+        self.assertIn('tracker.elsewhere.example', '\n'.join(self.request['log']), 'you are told where it would go')
+
+    def test_a_form_service_reply_is_matched_by_the_broker_it_names(self):
+        text = 'Your privacy request to Formonly Broker has been completed. We have deleted your personal information.'
+        self.read({'INBOX': {b'1': mail('no-reply@' + 'privacyportal.onetrust.com', 'Your request is complete', text, '<o1@x>')}})
+        self.assertEqual(self.request['state'], 'done')
+
+    def test_a_form_service_reply_naming_no_broker_changes_nothing(self):
+        text = 'Your privacy request has been completed. We have deleted your personal information.'
+        self.read({'INBOX': {b'1': mail('no-reply@' + 'privacyportal.onetrust.com', 'Your request is complete', text, '<o2@x>')}})
+        self.assertEqual(self.request['state'], 'sent')
+
+    def test_an_unclear_reply_without_the_reference_changes_nothing(self):
+        self.read({'INBOX': {b'1': mail('privacy@formonly-broker.example', 'Hello', 'Please send us a copy of your passport.', '<u1@x>')}})
+        self.assertEqual(self.request['state'], 'sent')
+
+    def test_a_failing_other_mailbox_is_noted_and_never_stops_the_run(self):
+        self.read({'INBOX': {}}, refuse=(OTHER_HOST,))
+        self.assertIn('said no', self.state['readers'][OTHER]['problem'])
+
+    def test_the_other_mailboxes_are_read_even_when_the_request_mailbox_fails(self):
+        with self.assertRaises(errors.Oops):
+            self.read({'INBOX': {b'1': mail('privacy@formonly-broker.example', 'Done', 'We have deleted your personal information.', '<f1@x>')}},
+                      refuse=('imap.example.com',))
+        self.assertEqual(self.request['state'], 'done')
+
+    def test_you_confirm_it_and_it_waits_on_them_again(self):
+        body = '<a href="https://formonly-broker.example/verify?t=1">Confirm your email</a>'
+        self.read({'INBOX': {b'1': mail('privacy@formonly-broker.example', 'Verify', body, '<c1@x>', html=True)}})
+        self.assertEqual(self.request['state'], 'verify_email')
+        tracker.email_confirmed(self.state, self.request['ref'])
+        self.assertEqual(self.request['state'], 'sent')
+        with self.assertRaises(errors.Oops):
+            tracker.email_confirmed(self.state, self.request['ref'])
+        self.assertEqual(dashboard.arguments('confirmed', {'ref': self.request['ref']}), ['confirmed', self.request['ref']])
+
+    def test_form_replies_to_the_request_mailbox_are_read_too_spam_folder_and_form_services_included(self):
+        """Forms now give brokers the mailbox the tool reads, so their replies come there."""
+        self.state['readers'].clear()
+        text = 'Your privacy request to Formonly Broker has been completed. We have deleted your personal information.'
+        boxes = {'imap.example.com': {'INBOX': {}, 'Bulk': {b'1': mail('no-reply@' + 'privacyportal.onetrust.com', 'Your request is complete', text, '<g1@x>')}}}
+        inbound.inbox(self.state, PASS, servers(boxes, self.calls))
+        self.assertEqual(self.request['state'], 'done')
+        self.assertIn(('select', 'imap.example.com', '"Bulk"', True), self.calls)

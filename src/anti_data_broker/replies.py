@@ -10,8 +10,10 @@ from . import addresses, clock, errors, formcheck, inbound, laws, outbound, pers
 REPLY_RULES = [
     ('bounced', r'\b(?:undeliverable|delivery (?:status notification|has failed|failed|incomplete)|could ?n[o\']t be delivered|undelivered mail returned|failed permanently|host or domain name not found|address (?:not found|couldn\'?t be found)|mailbox (?:unavailable|not found|is full)|user unknown|no such (?:user|recipient|address)|recipient address rejected|mailer-daemon)\b'),
     ('done', r'\b(?:has|have) (?:now |since |already )?been (?:deleted|removed|erased|suppressed|opted out|processed|completed)\b|\b(?:we have|we\'ve) (?:now |since |already )?(?:deleted|removed|erased|suppressed|completed|processed|opted you out)\b|\bwe (?:deleted|removed|erased|suppressed)\b|\b(?:was|were) (?:deleted|removed|erased|suppressed)\b|\bsuccessfully (?:deleted|removed|opted|processed)\b|\brequest (?:is|has been) complete'),
-    ('click_link', r'\b(?:click|follow|open|use) (?:on )?(?:the|this) (?:following )?(?:link|button)\b|\bverification (?:link|code)\b|\b(?:verify|confirm) your e-?mail\b|\b(?:verify|confirm)\b[^.!?]{0,60}\b(?:link|button)\b'),
-    ('wants_id', r'\b(?:government[- ]issued|photo id|driver\'?s licen[cs]e|passport|identity document|proof of identity|copy of (?:your )?id|notari[sz]ed|power of attorney)\b'),
+    # Clicking a link counts only when it is to verify or confirm something: "click the link on an ad to opt out" or
+    # "use the link below to tell us more" is not a confirmation.
+    ('click_link', r'\b(?:click|follow|open|use) (?:on )?(?:the|this|our) (?:following )?(?:link|button)\b[^.!?]{0,80}\b(?:verif|confirm|validat|activat|continue|proceed)|\b(?:verif|confirm|validat|activat)[a-z]*\b[^.!?]{0,80}\b(?:click|follow|open|use) (?:on )?(?:the|this|our) (?:following )?(?:link|button)\b|\bverification (?:link|code)\b|\b(?:verify|confirm) your e-?mail\b|\b(?:verify|confirm)\b[^.!?]{0,60}\b(?:link|button)\b'),
+    ('wants_id', r'\b(?:government[- ]issued|photo id|driver\'?s licen[cs]e|passport|identity document|proof of identity|copy of (?:your )?id|notari[sz]ed)\b'),
     ('wants_details', r'\b(?:additional|more|further) (?:information|details|identifiers)\b|\b(?:insufficient|not (?:have )?(?:sufficient|enough)|(?:do|does) not have (?:sufficient|enough)) information\b|\bplease (?:provide|reply with|send)\b[^.!?]{0,80}\b(?:date of birth|address|phone|full name)\b'
                       r'|\bwe(?: will|[\'’]ll)? (?:need|require) (?:your|the|you to provide)\b[^.!?]{0,40}?\b(?:date of birth|address|phone|full name)\b'),
     # Nothing held is about you, not about your request: "no record of the consumer request you sent", "no information
@@ -29,7 +31,7 @@ REPLY_RULES = [
     ('moved', r'\b(?:instead|no longer (?:monitored|used|in use|active)|not monitored|new (?:e-?mail )?address|(?:send|direct|forward|submit|resubmit) (?:your|this|the|all|any|such)\b[^.!?]{0,60}\bto)\b[^!?]{0,260}?[\w.+-]+@[\w-]+\.\w'),
     # "Complete the Data Subject Rights Request Form here" opens a sentence or a step and tells you to; "we will complete the
     # removal from our portal" is a receipt, so words between "complete the" and "form" count only at the start.
-    ('use_form', r'\b(?:web ?form|online form|our form|privacy (?:portal|center|request page)|opt[- ]?out (?:form|page|portal)|submit (?:your|the|a) request (?:through|via|using|at|on)|complete (?:the|our) (?:form|portal)|(?:^|(?<=[.!?:;)] ))complete (?:the|our) (?:[\w-]+ ){1,5}?(?:form|portal)|(?:do|does) not (?:accept|process)[^.!?]{0,60}(?:by|via|through|over) e-?mail|(?:sent|submitted|received) (?:by|via|through) e-?mail (?:are|is) not (?:processed|accepted)|not intended for privacy[- ]related requests|not monitored)\b|\b(?:this|the|our) (?:e-?mail address|address|inbox|mailbox)\b[^.!?]{0,40}\b(?:does not|cannot|will not) (?:accept|process|take)\b|\b(?:please|you (?:must|need to|will need to|have to))\b[^.!?]{0,80}\b(?:use|complete|submit|fill (?:in|out))\b[^.!?]{0,60}\b(?<!contact )(?:form|portal|privacy (?:choices|cent(?:er|re)))\b|\b(?:to|can|may) (?:opt[- ]?out|submit (?:a|your) request|exercise your (?:privacy )?rights)\b[^.!?]{0,80}\b(?:visit|go to|use|using)\b|\bplease visit\b[^.!?]{0,80}\b(?:opt[- ]?out|privacy|request)'),
+    ('use_form', r'\b(?:web ?form|online form|online opt[- ]?out(?: process| tool| request)?|(?:use|click|follow|visit) (?:the|this|our) link (?:below |above )?to (?:opt|remove|request|submit)|our form|privacy (?:portal|center|request page)|opt[- ]?out (?:form|page|portal)|submit (?:your|the|a) request (?:through|via|using|at|on)|complete (?:the|our) (?:form|portal)|(?:^|(?<=[.!?:;)] ))complete (?:the|our) (?:[\w-]+ ){1,5}?(?:form|portal)|(?:do|does) not (?:accept|process)[^.!?]{0,60}(?:by|via|through|over) e-?mail|(?:sent|submitted|received) (?:by|via|through) e-?mail (?:are|is) not (?:processed|accepted)|not intended for privacy[- ]related requests|not monitored)\b|\b(?:this|the|our) (?:e-?mail address|address|inbox|mailbox)\b[^.!?]{0,40}\b(?:does not|cannot|will not) (?:accept|process|take)\b|\b(?:please|you (?:must|need to|will need to|have to))\b[^.!?]{0,80}\b(?:use|complete|submit|fill (?:in|out))\b[^.!?]{0,60}\b(?<!contact )(?:form|portal|privacy (?:choices|cent(?:er|re)))\b|\b(?:to|can|may) (?:opt[- ]?out|submit (?:a|your) request|exercise your (?:privacy )?rights)\b[^.!?]{0,80}\b(?:visit|go to|use|using)\b|\bplease visit\b[^.!?]{0,80}\b(?:opt[- ]?out|privacy|request)'),
     ('refused', r'\b(?:unable to (?:process|verify|honou?r|complete|fulfil)|cannot (?:process|verify|honou?r|complete|fulfil)|can\'?t (?:process|verify)|(?:is|has been|are) (?:denied|declined|rejected)|we (?:deny|decline)|not (?:subject to|covered by|applicable)|does not apply|exempt|(?:only|solely) (?:to|for) residents|will not be (?:taking action|acting) on)\b|\b(?:have|has) not (?:been )?(?:deleted|removed|erased|processed)\b|\bcannot be (?:deleted|removed|erased|processed|completed|honou?red)\b'),
     ('received', r'\b(?:received|receipt of|acknowledge|thank you for (?:contacting|your)|ticket|case (?:number|id)|(?:will|\'ll) (?:respond|review|process|get back|delete|remove|erase)|will be (?:deleted|removed|erased|suppressed|processed|completed)|(?:aim|try|strive) to (?:respond|reply|get back)|request has been (?:successfully )?(?:submitted|logged|created))\b'
                  r'|\b(?:not (?:been )?(?:completed|processed|finished) yet|(?:stays?|remains?) open|on file|in progress|pending|under review|being (?:processed|reviewed)|will (?:email|contact|notify|update|reach out to) you|will be in touch)\b'),
@@ -37,6 +39,7 @@ REPLY_RULES = [
     # Issue 136: a list of the request types they processed that names the deletion. A list naming only "do not sell" is
     # set aside for "done" (SALE_ONLY), so it does not reach this.
     ('done', r'\brequest types? (?:that )?(?:we|you) (?:have )?(?:processed|completed|fulfilled)\b[^!?;]{0,200}?\b(?:delete|deletion|erase|erasure)\b'),
+    ('done', r'\b(?:delet\w*|eras\w*|remov\w*|opt[- ]?out) request\b[^!?;]{0,200}?\b(?:we have|we\'ve) (?:now |already )?(?:taken action|acted) (?:per|on|upon) (?:your|this|the) request\b'),
     # Issue 137: "we have not found any records" and "we were not able to locate any information" say nothing is held, as
     # "we did not find" does; so does "we did not identify any personal data" (issue 138), read here and not as a taught
     # phrase, which is checked first and would close a reply that refuses or asks for details beside it. What was looked for must follow the verb ("we have not found your request" is about the
@@ -133,8 +136,11 @@ NEXT_TIME = r'\b(?:for|in|with) (?:any |all )?(?:future|further|other|new|subseq
 WILL_TELL = r'\b(?:will|[\'’]ll|shall) (?:send|e-?mail|notify|write|confirm|let you know|receive)\b[^.!?;]*'
 # An out-of-office note says "unable to respond" or "cannot process email" about the sender's week, not about the request.
 AUTOMATIC = r'(?:(?:re|fwd?|aw|tr) ?: ?)*(?:auto(?:matic)?[- ]?(?:reply|response)|out of (?:the )?office) ?:'
-SET_ASIDE = {'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + WILL_TELL, 'wants_details': IF_WE_NEED, 'refused': NOT_YET + '|' + STILL_OPEN,
-             'no_record': NO_RECORD_OF_US, 'use_form': NEXT_TIME}
+# What a reply tells someone acting for another person ("if you are an authorized agent, send a power of attorney"):
+# you write for yourself, so it asks nothing of you. The whole sentence is set aside.
+FOR_AGENTS = r"(?:^|(?<=[.!?;]))[^.!?;]*\b(?:authori[sz]ed (?:agent|representative|by the consumer)|agent (?:acting|submitting)|on (?:the |a |another )?(?:consumer|person|individual|someone)['’]?s? behalf|act(?:ing)? on behalf of (?:the |a |another )?(?:consumer|person|individual|someone)|power of attorney|signed authori[sz]ation)\b[^.!?;]*"
+SET_ASIDE = {'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + WILL_TELL, 'refused': NOT_YET + '|' + STILL_OPEN,
+             'no_record': NO_RECORD_OF_US, 'use_form': NEXT_TIME, 'wants_id': FOR_AGENTS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS}
 # What rules a reading out wherever it is said in the reply. Both close a request, and a wrong close costs far more than a
 # reply left for you to read, so either one gives way to a denial or a hedge anywhere in it.
 NOT_IF = {'done': DENIED + '|' + HEDGED, 'no_record': HEDGED}
@@ -339,7 +345,30 @@ def without_our_words(text, letters):
 SETTLED = {'done': 'it is deleted', 'no_record': 'they hold nothing on you'}  # what closes a request for good
 
 
-def read_reply(state, ref, text):
+VERIFY_WORDS = r'verif|confirm|validat|activat'
+NOT_VERIFY = r'unsubscribe|opt-?out of (?:e-?mail|marketing)|privacy[- ]?(?:policy|notice|statement)|terms|preferences|cookie|satisfaction|survey|feedback|rate (?:us|our)'
+# A help desk's "how did we do?" mail: it has a link to click, but asks nothing of your request.
+SURVEY = r'\b(?:how would you rate|rate (?:our|your|the) (?:customer )?(?:service|support|experience)|satisfaction survey|customer satisfaction|tell us how we did|how did we do)\b'
+
+
+def verify_link(broker, links):
+    """The link to confirm your email, if it is on the broker's own website or a privacy-form service it uses: (link,
+    host of a confirm link that goes anywhere else). The tool never opens it; you do, after a look at where it goes."""
+    import urllib.parse
+    theirs = {d for d in formcheck.their_domains(broker) if d not in inbound.SHARED_MAIL} | set(formcheck.FORM_HOSTS)
+    elsewhere = ''
+    for url, words in links:
+        host = (urllib.parse.urlsplit(url).hostname or '').lower()
+        said = (url + ' ' + words).lower()
+        if not host or not re.search(VERIFY_WORDS, said) or re.search(NOT_VERIFY, said):
+            continue
+        if any(inbound.under(host, d) for d in theirs):
+            return url, ''
+        elsewhere = elsewhere or host
+    return '', elsewhere
+
+
+def read_reply(state, ref, text, links=None):
     """Record a broker's reply and say what to do. Returns the answer to send, if there is one."""
     profile = person.need_profile(state)
     if not str(text).strip():
@@ -371,6 +400,8 @@ def read_reply(state, ref, text):
         noted = ' (It was still down as not sent. Their reply says it reached them, so it is recorded as sent now.)'
     theirs = without_our_words(text, our_letters(state, request))
     broker, kind = state['brokers'][request['broker']], classify(theirs, state.get('learned', ()))
+    if kind == 'click_link' and re.search(SURVEY, theirs, re.I):
+        kind = 'unclear'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}
     records.log(request, 'Reply: ' + kind + '.')
     number = their_ref(text, theirs)
@@ -426,10 +457,28 @@ def read_reply(state, ref, text):
         if set_aside:
             result['meaning'] += (' Their reply also links a Google Form (' + ', '.join(set_aside) + '). Anyone can make one and it is not the form their record names, '
                                   'so I left it off your forms page. If you know it is theirs, run "checkform ' + ref + ' ' + set_aside[0] + '" to see what it asks first.')
+    elif kind == 'click_link' and request['state'] not in SETTLED:
+        # They want you to confirm your email first: the request waits on you. The link is kept only when it goes to
+        # their own website (or the form service they use); you open it yourself from the dashboard.
+        if links is None:
+            links = [(url.rstrip('.,;:)]>\''), '') for url in re.findall(r'https://[^\s<>"]+', str(text))]
+        link, elsewhere = verify_link(broker, links)
+        if not link and request.get('verify_link'):  # a later mail with no usable link keeps the one you have
+            link, elsewhere = request['verify_link'], ''
+        request.update(state='verify_email', verify_link=link)
+        records.log(request, 'They want you to confirm your email' + (': ' + link if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
+        result['meaning'] = ('They want you to confirm your email before they act. This tool never clicks links for you. ' + (
+            'The link goes to their own website: open it from the dashboard ("Confirm Your Email"), then press "I confirmed it".' if link else
+            'Its link goes to ' + elsewhere + ', which is not their website, so it was not kept. Open the email yourself and check where it really goes before you click.' if elsewhere else
+            'No link to their website was found in it. Open the email yourself, and click only a link that goes to their website.'))
+        result['verify_link'] = link
     elif kind in ('done', 'no_record', 'bounced'):
         request['state'] = kind
+        request.pop('verify_link', None)
     elif kind == 'received':
-        request['state'] = 'acknowledged' if request['state'] == 'sent' else request['state']
+        if request['state'] in ('sent', 'verify_email'):  # after "confirm your email", "received" says it went through
+            request['state'] = 'acknowledged'
+            request.pop('verify_link', None)
     elif kind in templates.ANSWERS:
         if kind in request['answers'] or 'final_notice' in request['answers']:
             # They said it twice. One final notice, then the regulator.

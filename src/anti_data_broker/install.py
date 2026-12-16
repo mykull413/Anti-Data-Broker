@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import errors, moving, storage, winsys
+from . import errors, mailboxes, moving, storage, winsys
 
 
 def ask(question, default=True):
@@ -89,7 +89,10 @@ def install(limit=40, at='09:00'):
     finally:
         os.environ.pop('FDB_SMTP_PASS', None)
 
-    heading('4. Daily run')
+    heading('4. Replies at your other addresses (read only)')
+    other_addresses()
+
+    heading('5. Daily run')
     print('Every day at ' + at + ' it writes up to ' + str(limit) + ' new letters, sends them, reads replies and chases late brokers.\n'
           'The PC needs to be on, or it runs when it next is. Logs go to ' + str(storage.home() / 'logs'))
     if ask('Set up the daily run?'):
@@ -99,7 +102,7 @@ def install(limit=40, at='09:00'):
         except errors.Oops as problem:
             print(problem)
 
-    heading('5. Desktop shortcut')
+    heading('6. Desktop shortcut')
     try:
         link = winsys.make_shortcut()
         print('Added "' + link.stem + '" to your desktop. It opens the dashboard: where everything stands, and a button\n'
@@ -117,6 +120,62 @@ def install(limit=40, at='09:00'):
     return 0
 
 
+def other_addresses(read_line=input, read_secret=None):
+    """Offer to read each of your other addresses: brokers write there, above all to confirm your email after a form.
+    Read only: nothing is ever sent from them."""
+    read_secret = read_secret or getpass.getpass
+    state = storage.load()
+    others = mailboxes.other_addresses(state.get('profile') or {})
+    if not others:
+        print('You gave no other addresses, so there is nothing more to read.')
+        return
+    print('Brokers know you by your other addresses, and forms give them one, so they often write there: "please confirm\n'
+          'your email", "your data is deleted". The tool can read those mailboxes too, to keep the dashboard up to date.\n'
+          'It only looks: nothing is sent from them, and nothing in them is moved, deleted or marked as read.\n'
+          'Each needs an app password of its own, made in that account\'s security settings.')
+    for address in others:
+        print('')
+        if address in mailboxes.readers(state) and mailboxes.password(address):
+            if not ask(address + ' is read already. Give it a new app password?', False):
+                continue
+        elif not ask('Read replies sent to ' + address + '?'):
+            continue
+        found = mailboxes.find_server(address)
+        if found is None and ask('Its provider is not one I know. Ask Thunderbird\'s public list of providers? Only "'
+                                 + mailboxes.domain_of(address) + '" is sent, not your address.', False):
+            found = mailboxes.find_server(address, online=True)
+        if isinstance(found, str):
+            print(found + ' Skipped.')
+            continue
+        if found:
+            host, how = found
+        else:
+            guess = 'imap.' + mailboxes.domain_of(address)
+            host = read_line('Its reading (IMAP) server, from your provider\'s help pages [' + guess + ']: ').strip() or guess
+            how = 'Look in that account\'s security settings for an "app password"; some providers take your normal password.'
+        print('Reading server: ' + host + '\n' + how + '\nPaste the app password below (right-click pastes). Nothing shows as you type.')
+        for attempt in range(3):
+            typed = ''.join(read_secret('App password for ' + address + ': ').split())
+            if not typed:
+                print('Nothing was pasted. Skipped.')
+                break
+            try:
+                mailboxes.test_login(host, address, typed)
+            except errors.Oops as problem:
+                print(problem)
+                if attempt < 2 and ask('Try again?'):
+                    continue
+                break
+            with storage.one_at_a_time():
+                current = storage.load()
+                mailboxes.add(current, address, host)
+                storage.save(current)
+            mailboxes.save_password(address, typed)
+            print('Signed in, read only. Saved encrypted, for your Windows account only.')
+            break
+        typed = None
+
+
 def remove():
     """Stop the daily run, take away the shortcut and forget the app password. The records stay."""
     removed = winsys.remove_tasks()
@@ -127,6 +186,9 @@ def remove():
         print('Deleted the saved app password. Also revoke it in your email account\'s security settings.')
     else:
         print('No saved app password.')
+    readers = mailboxes.forget_all()
+    if readers:
+        print('Deleted the ' + str(readers) + ' saved password(s) for reading your other addresses. Revoke those in their account settings too.')
     print('Your requests and letters are still in ' + str(storage.home()) + '. Delete the folder to remove them too.')
     return 0
 

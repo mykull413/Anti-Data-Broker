@@ -9,7 +9,9 @@ def unsent(state):
     """Every email waiting to go (first letters, then follow-ups), each to the address the broker list has now: a dead one is never used again."""
     items = [{'ref': r['ref'], 'label': 'request', 'subject': r['subject'], 'body': r['body']} for r in state['requests'].values() if r['state'] == 'draft' and r.get('via') != 'form']
     broker = lambda item: state['brokers'][state['requests'][item['ref']]['broker']]
-    return [dict(item, to=broker(item)['email'], broker=broker(item)['name']) for item in items + [m for m in state.get('mail', []) if m['ref'] in state['requests']] if broker(item).get('email')]
+    ignored = set(state.get('skip', []))  # a broker you ignore gets nothing more, whatever a later reply queued
+    return [dict(item, to=broker(item)['email'], broker=broker(item)['name']) for item in items + [m for m in state.get('mail', []) if m['ref'] in state['requests']]
+            if broker(item).get('email') and state['requests'][item['ref']]['broker'] not in ignored]
 
 
 def mail_label(label):

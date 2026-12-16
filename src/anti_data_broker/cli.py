@@ -20,6 +20,13 @@ COMMANDS = [
     ('skip', 'never write to brokers whose name contains this text; with a req-... reference, leave out the broker of an unsent first letter, or set aside what waits to go for that request (REF:LABEL for one of several)', [('text', {}), ('--undo', dict(action='store_true', help='stop skipping them'))]),
     ('business', 'companies that sell work contacts: off unless you turn it on', [('switch', dict(nargs='?', default='', choices=['', 'on', 'off']))]),
     ('noid', 'a form demanded your ID: carry the request on without it', [('ref', {})]),
+    ('opened', 'the dashboard opened the form of this request: the browser button fills it in as that one', [('ref', {})]),
+    ('ignore', 'stop pursuing one broker (a req-... reference or its key): no more letters, reminders, answers or forms', [('which', {}), ('--undo', dict(action='store_true', help='unignore it'))]),
+    ('stranger', 'a reply from a sender it did not know: theirs, or not', [('key', {}), ('answer', dict(choices=['theirs', 'not']))]),
+    ('saved', 'read broker emails you saved as files (from a mailbox the tool cannot read) in the Saved emails folder', []),
+    ('confirmed', 'you clicked their "confirm your email" link: the request goes back to waiting on them', [('ref', {})]),
+    ('readers', 'your other addresses, which brokers know you by: read their replies too (read only)', [('action', dict(nargs='?', default='list', choices=['list', 'add', 'remove'])),
+                                                                                                         ('address', dict(nargs='?', default='')), ('--server', dict(default='', help='the reading (IMAP) server, if it is not found by itself'))]),
     ('checkform', 'read a broker\'s form and say what it would take from you, before you fill it', [('ref', {}), ('url', dict(nargs='?', default='', help='another page of their form, if the one on record is wrong'))]),
     ('send', 'send the drafts from your own mailbox', [('--limit', dict(type=int, default=20))]),
     ('forms', 'brokers with no email: their form and your details, ready to paste', [('--limit', dict(type=int, default=10)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
@@ -43,7 +50,7 @@ COMMANDS = [
 ]
 
 # Still there and still working, but left out of --help: tools for maintainers and power users, not for family setups.
-HIDDEN = {'persona', 'mcp', 'update-list', 'share', 'teach', 'password', 'bring-over', 'install', 'daily'}
+HIDDEN = {'persona', 'mcp', 'update-list', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger'}
 
 
 def main(argv=None):
@@ -111,6 +118,12 @@ def run_command(args):
         'letters': lambda: commands.do_letters(state, args.limit, args.match, args.everything), 'apps': lambda: prompts.show(roster.apps(state, args.text)), 'find': lambda: commands.do_find(state, args.text), 'list': lambda: commands.do_list(state, args.text, args.page, args.hide, args.theirs), 'skip': lambda: commands.do_skip(state, args.text, args.undo),
         'business': lambda: commands.do_business(state, args.switch), 'noid': lambda: commands.do_noid(state, args.ref), 'checkform': lambda: commands.do_checkform(state, args.ref, args.url), 'send': lambda: commands.do_send(state, args.limit), 'forms': lambda: commands.do_forms(state, args.limit, args.match),
         'extension': lambda: print(extension.install(state)),
+        'confirmed': lambda: print(tracker.email_confirmed(state, args.ref)),
+        'ignore': lambda: print(roster.ignore_broker(state, args.which, args.undo)),
+        'stranger': lambda: commands.do_stranger(state, args.key, args.answer),
+        'saved': lambda: commands.do_saved(state),
+        'opened': lambda: print(formfill.form_opened(state, args.ref)),
+        'readers': lambda: commands.do_readers(state, args.action, args.address, args.server),
         'fill': lambda: print('\nSubmitted: ' +(', '.join(formfill.fill_forms(state, args.limit, args.match)) or 'nothing')),
         'sent': lambda: print('Marked as sent: ' + (', '.join(tracker.record_sent(state, args.refs)) or 'nothing')), 'reply': lambda: commands.do_reply(state, args.ref, args.file), 'auto': lambda: commands.do_auto(state, args.limit, args.send, args.inbox), 'inbox': lambda: commands.do_inbox(state),
         'teach': lambda: print('Learned. Rules you taught it: ' + str(replies.teach(state, args.kind, args.phrase)['rules_you_taught']) + '. Run "share" to give them to everyone.'),

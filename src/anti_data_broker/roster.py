@@ -167,6 +167,35 @@ def unwanted_business(state):
     return len(gone)
 
 
+def ignore_broker(state, which, undo=False):
+    """Stop pursuing one broker, named by a request reference or its key on the list: it gets no more letters,
+    reminders, answers or forms from the tool, and its requests show as Ignored. Mail waiting to go to it is set aside
+    unsent, and a first letter never sent is thrown away. Undo puts it back where it was; nothing set aside comes back."""
+    which = str(which).strip()
+    request = state['requests'].get(which.lower())
+    key = request['broker'] if request else which if which in state['brokers'] else None
+    if key is None:
+        raise errors.Oops('No request or broker called ' + which[:40] + '.')
+    skipped = set(state.get('skip', []))
+    name = state['brokers'][key]['name']
+    if undo:
+        if key not in skipped:
+            return name + ' was not ignored.'
+        skipped.discard(key)
+    else:
+        if key in skipped:
+            return name + ' is already ignored.'
+        skipped.add(key)
+        for ref in [ref for ref, r in state['requests'].items() if r['broker'] == key and r['state'] == 'draft' and not r['sent_at']]:
+            del state['requests'][ref]
+        records.clear_mail(state, lambda item: item['ref'] in state['requests'] and state['requests'][item['ref']]['broker'] == key, sent=False)
+    state['skip'] = sorted(skipped)
+    for r in state['requests'].values():
+        if r['broker'] == key:
+            records.log(r, 'No longer ignored.' if undo else 'Ignored by you: no more letters, reminders, answers or forms.')
+    return (name + ' is no longer ignored: the tool carries on with it.') if undo else (name + ' is ignored: the tool sends it nothing more. Unignore it from the Ignored box.')
+
+
 def skip_brokers(state, text, undo=False):
     """Leave brokers out. You decide who gets a letter: a broker you skip is never written to, and a letter
     already written for it but not yet sent is thrown away. Given a request's reference instead: a first letter not yet

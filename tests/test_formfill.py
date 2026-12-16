@@ -6,6 +6,8 @@ from .support import FdbCase
 
 
 PROFILE = {'name': 'Avery Quinn Example', 'email': 'avery@example.com', 'email2': 'aq@example.org', 'city': 'Springfield', 'region': 'Ohio', 'country': 'United States', 'place': 'ohio'}
+# Letters go from a mailbox made only for these requests; brokers know the person by the other two.
+REPLY_ONLY = dict(PROFILE, email='requests@example.net', email2='aq@example.org, avery@example.com', reply_only=True)
 
 
 def field(i, label, tag='input', type='text', required=False, group='', options=(), name='', filled=False, values=(), combo=False):
@@ -215,6 +217,49 @@ class RobotCheckTest(FdbCase):
         self.assertEqual(formfill.anti_bot({'captcha': '', 'text': 'Request to delete your data'}), '')
 
 
+class AddressTest(FdbCase):
+    """Replies to a form go to the mailbox the tool reads; the addresses brokers know you by go in the request text."""
+
+    def plan(self, fields, profile=REPLY_ONLY):
+        steps, left = formfill.plan(fields, profile, formfill.form_body(profile, 'the letter'))
+        return {s['i']: s.get('value') for s in steps}
+
+    def test_a_form_with_a_text_box_gets_the_mailbox_the_tool_reads_and_names_the_others(self):
+        got = self.plan([field(0, 'Email', type='email'), field(1, 'Notes', tag='textarea'), field(2, 'Anything else?', tag='textarea')])
+        self.assertEqual(got[0], 'requests@example.net')
+        self.assertIn('aq@example.org, avery@example.com', got[1])
+        self.assertIn('the letter', got[1])
+        self.assertNotIn(2, got, 'the request goes in one box only')
+
+    def test_a_form_with_nowhere_to_name_them_gets_the_address_they_know(self):
+        self.assertEqual(self.plan([field(0, 'Email', type='email'), field(1, 'Name')])[0], 'aq@example.org')
+
+    def test_an_other_email_box_gets_another_address_and_confirm_email_the_same_one(self):
+        got = self.plan([field(0, 'Email', type='email'), field(1, 'Confirm email', type='email'), field(2, 'Alternate email address')])
+        self.assertEqual((got[0], got[1], got[2]), ('requests@example.net', 'requests@example.net', 'aq@example.org'))
+
+    def test_with_your_own_address_as_sender_nothing_changes_but_the_text(self):
+        self.assertEqual(self.plan([field(0, 'Email', type='email'), field(1, 'Name')], PROFILE)[0], 'avery@example.com')
+        self.assertIn('aq@example.org', formfill.form_body(PROFILE, 'the letter'))
+        self.assertEqual(formfill.form_body(dict(PROFILE, email2=''), 'the letter'), 'the letter')
+
+    def test_a_big_box_with_an_unusual_label_takes_the_request(self):
+        for label in ('How can we help?', 'Reason for request', 'Your question', 'Please provide any information', ''):
+            self.assertEqual(formfill.what_text_field(field(0, label, tag='textarea')), 'body', label)
+        self.assertEqual(formfill.what_text_field(field(0, 'Street address', tag='textarea')), 'street address')
+
+    def test_the_form_opened_from_the_dashboard_is_the_one_the_button_fills(self):
+        self.person()
+        self.state['brokers']['formonly'] = {'name': 'Form Only Data', 'email': '', 'website': 'https://formonly.example'}
+        sheet = formfill.tracker.prepare_forms(self.state, 5, 'Form Only')[0]
+        formfill.form_opened(self.state, sheet['ref'])
+        data = formfill.fill_data(self.state)
+        self.assertEqual(data['opened']['ref'], sheet['ref'])
+        self.assertIn('D.opened', formfill.PANEL_JS, 'the button falls back on it when the page is on another site')
+        with self.assertRaises(formfill.errors.Oops):
+            formfill.form_opened(self.state, 'req-00000000')
+
+
 class BookmarkTest(FdbCase):
     """The bookmark's copy of plan() must read a form the way plan() does. Needs Node.js to run the JavaScript."""
 
@@ -252,6 +297,15 @@ class BookmarkTest(FdbCase):
                   + 'const out=' + json.dumps(cases) + '.map(f=>plan(f,' + json.dumps(values) + ',' + json.dumps(middle) + ')[0]);console.log(JSON.stringify(out));')
         got = json.loads(self.node(script))
         self.assertEqual(got, [formfill.plan(case, PROFILE, 'the letter')[0] for case in cases])
+        # And with a mailbox made only for these requests: which address goes where.
+        cases = [[field(0, 'Email', type='email'), field(1, 'Notes', tag='textarea'), field(2, 'More', tag='textarea')],
+                 [field(0, 'Email', type='email'), field(1, 'Name')],
+                 [field(0, 'Email', type='email'), field(1, 'Confirm email', type='email'), field(2, 'Alternate email address')]]
+        values, middle = formfill.bookmark_values(REPLY_ONLY)
+        values['body'] = 'the letter'
+        script = ('const R=' + json.dumps(formfill.bookmark_patterns()) + ';' + formfill.PLAN_JS
+                  + 'const out=' + json.dumps(cases) + '.map(f=>plan(f,' + json.dumps(values) + ',' + json.dumps(middle) + ')[0]);console.log(JSON.stringify(out));')
+        self.assertEqual(json.loads(self.node(script)), [formfill.plan(case, REPLY_ONLY, 'the letter')[0] for case in cases])
 
     def test_the_bookmark_is_a_working_script(self):
         import urllib.parse

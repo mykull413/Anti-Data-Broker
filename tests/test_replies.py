@@ -12,6 +12,12 @@ from .support import FdbCase
 
 
 class ReplyTests(FdbCase):
+    def test_taken_action_on_a_deletion_request_is_done(self):
+        text = ('You are being sent this email because someone using email a@b.example submitted a privacy Deletion '
+                'request to Example (example.com). We have taken action per your request.')
+        self.assertEqual(replies.classify(text), 'done')
+        self.assertNotEqual(replies.classify('We have taken action per your request to update your mailing address.'), 'done')
+
     def test_replies_are_read_for_what_they_mean(self):
         cases = {
             'Your information has been deleted from our systems.': 'done',
@@ -473,6 +479,10 @@ class ReplyTests(FdbCase):
             'This is not a confirmation that your request has been completed.': 'unclear',
             'Your data has been deleted. This email does not constitute legal advice.': 'done',
             'Please click on the following link to continue.': 'click_link',
+            'We provide an easy online opt-out process. Please use the link below to opt your name out of our search results. If you have been authorized by the consumer to act on the consumer behalf, a valid power of attorney may be submitted.': 'use_form',  # what is said to agents asks nothing of you
+            'If you are an authorized agent, please send a signed power of attorney. Please also send a copy of your drivers license.': 'wants_id',
+            'Once you click on the link in an ad, you will see a button to opt out of interest-based ads.': 'unclear',  # how ads work, not a confirmation
+            'No records matching your request exist in our database. To share a work email, use the link below and we will acknowledge your request.': 'no_record',
             'Your data has been deleted. To give feedback, please click on the following link.': 'done',
             'This mailbox is not a designated channel for data subject requests.': 'use_form',
             'We do not accept email as a submission method for privacy requests.': 'use_form',
@@ -705,7 +715,16 @@ class ReplyTests(FdbCase):
         self.assertEqual(result['kind'], 'click_link')
         self.assertIsNone(result['answer'])
         self.assertIn('never clicks links', result['meaning'])
-        self.assertEqual(self.state['requests'][request['ref']]['state'], 'sent', 'the request stays open')
+        self.assertEqual(self.state['requests'][request['ref']]['state'], 'verify_email', 'the request waits on you, and stays open')
+
+    def test_a_rate_our_service_mail_is_not_a_confirm_link_and_keeps_the_one_you_have(self):
+        request = self.sent_request()
+        site = self.state['brokers'][request['broker']]['website'].rstrip('/')
+        replies.read_reply(self.state, request['ref'], 'Please click the link below to verify your email address.', links=[(site + '/verify?t=1', 'Verify your email')])
+        survey = 'How would you rate our customer service? Click the link below to confirm your rating.'
+        result = replies.read_reply(self.state, request['ref'], survey, links=[(site + '/requests/1/satisfaction/new', 'Good, I am satisfied')])
+        self.assertNotEqual(result['kind'], 'click_link')
+        self.assertEqual(request['verify_link'], site + '/verify?t=1')
 
     def test_a_second_use_our_form_reply_after_the_form_went_in_changes_nothing(self):
         request = self.sent_request('california')

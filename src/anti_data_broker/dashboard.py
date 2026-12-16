@@ -8,6 +8,7 @@ menu) open in a console window of their own."""
 import http.server
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -30,12 +31,13 @@ RUN_TIMEOUT = 900  # seconds; a long send can take a while, at two seconds an em
 # What the buttons may run, and what each one takes. Nothing else is ever run.
 INT, TEXT, REF, FLAG = 'int', 'text', 'ref', 'flag'
 COMMANDS = {
-    'status': {}, 'extension': {}, 'inbox': {}, 'chase': {}, 'brokers': {}, 'more': {}, 'update': {},
+    'status': {}, 'extension': {}, 'inbox': {}, 'saved': {}, 'chase': {}, 'brokers': {}, 'more': {}, 'update': {},
     'letters': {'limit': INT, 'match': TEXT},
     'send': {'limit': INT},
     'auto': {'limit': INT, 'send': FLAG, 'inbox': FLAG},
     'forms': {'limit': INT},
-    'sent': {'ref': REF}, 'noid': {'ref': REF}, 'checkform': {'ref': REF},
+    'sent': {'ref': REF}, 'noid': {'ref': REF}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'opened': {'ref': REF},
+    'ignore': {'ref': REF}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT},
     'skip': {'text': TEXT, 'undo': FLAG},
     'business': {'switch': TEXT},
     'add': {'name': TEXT, 'email': TEXT, 'website': TEXT},
@@ -83,7 +85,17 @@ def arguments(command, given):
         if not value.get('name') or not value.get('email'):
             raise errors.Oops('A broker needs a name and an email address.')
         return ['add', value['name'], value['email']] + ([value['website']] if value.get('website') else [])
-    if command in ('sent', 'noid', 'checkform') and 'ref' not in value:
+    if command in ('sent', 'noid', 'checkform', 'confirmed', 'opened') and 'ref' not in value:
+        raise errors.Oops('Pick a request first.')
+    if command == 'unignore':
+        if not value.get('text'):
+            raise errors.Oops('Say which broker.')
+        return ['ignore', value['text'], '--undo']
+    if command == 'stranger':
+        if not re.fullmatch(r'[0-9a-f]{12}', value.get('key', '')) or value.get('answer') not in ('theirs', 'not'):
+            raise errors.Oops('Pick an email and say whether it is theirs.')
+        return ['stranger', value['key'], value['answer']]
+    if command == 'ignore' and 'ref' not in value:
         raise errors.Oops('Pick a request first.')
     if command == 'skip' and not value.get('text'):
         raise errors.Oops('Type part of the broker names to skip.')
@@ -230,6 +242,7 @@ STATE_NOTES = {
     'draft': 'The letter is written and goes out with the next send (the daily run, or Send waiting letters).',
     'form': 'They take requests only through their own form. It is on your Forms to do list.',
     'form_waiting': 'They take requests only through their own form. It is on your Forms to do list.',
+    'verify_email': 'They sent a "confirm your email" link to one of your addresses. Open it yourself, then press I confirmed it. The tool never clicks links.',
     'sent': 'Your request went out. They have until the due date to answer; the tool chases them if they go quiet.',
     'acknowledged': 'They confirmed they got it, but have not said it is done. The deadline still runs.',
     'answered': 'They made an excuse, such as asking for ID, and the tool answered it. Waiting for them again.',
@@ -240,13 +253,14 @@ STATE_NOTES = {
     'no_record': 'They say they hold nothing on you. The tool asks again in a while, in case that changes.',
     'id_wall': 'Their only way to opt out wants a photo ID and there is no email to write to. Complain to the regulator.',
     'late': 'Their deadline has passed without an answer. Chase late brokers sends a reminder.',
+    'ignored': 'You chose to ignore this broker: the tool sends it nothing more. Unignore it from the Ignored box.',
 }
 
 
 # The Status column says it the way the boxes at the top do, one at a time.
-STATUS_WORDS = {'sent': 'Sent; Waiting', 'late': 'Overdue', 'draft': 'Letter to Send', 'answer_waiting': 'Reply to Send', 'form': 'Form to Fill',
+STATUS_WORDS = {'verify_email': 'Confirm Your Email', 'sent': 'Sent; Waiting', 'late': 'Overdue', 'draft': 'Letter to Send', 'answer_waiting': 'Reply to Send', 'form': 'Form to Fill',
                 'form_waiting': 'Form to Fill', 'id_wall': 'Form wants ID', 'acknowledged': 'Answered; "Received"', 'answered': 'Answered; Gave Excuse',
-                'done': 'Answered; "Data Deleted"', 'no_record': 'Answered; "No Data"', 'refused': 'Refused Twice', 'bounced': 'Dead Address'}
+                'done': 'Answered; "Data Deleted"', 'no_record': 'Answered; "No Data"', 'refused': 'Refused Twice', 'bounced': 'Dead Address', 'ignored': 'Ignored'}
 
 
 def status_words(row):
@@ -268,10 +282,10 @@ def broker_statuses(state, latest):
         row = latest.get(key)
         note = state_note(row) if row else ''
         # A short status for the table (the same words the requests table uses), and the why for the row's dropdown.
-        if row:
+        if key in skipped:
+            status, kind, note = 'Ignored', 'ignored', STATE_NOTES['ignored']
+        elif row:
             status, kind = row['status'], 'late' if row['overdue'] else 'form' if row['form_waiting'] else row['state']
-        elif key in skipped:
-            status, kind, note = 'Skipped by You', 'skip', 'You chose to skip it (Brokers: Un-skip to undo).'
         elif broker.get('same_as'):
             status, kind, note = 'Covered by Another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
         elif key.startswith('app-'):
@@ -304,7 +318,7 @@ def snapshot():
     queued = {}
     for item in state.get('mail', []):
         queued.setdefault(item['ref'], []).append(item['label'])
-    rows, latest = [], {}
+    rows, latest, ignored = [], {}, set(state.get('skip', []))
     for request in sorted(state['requests'].values(), key=lambda r: r.get('sent_at') or 0):
         broker = state['brokers'].get(request['broker']) or {}
         waiting_form = records.form_waiting(request)
@@ -314,9 +328,12 @@ def snapshot():
                      'overdue': bool(request['state'] in ('sent', 'acknowledged', 'answered') and request.get('due_at') and request['due_at'] < now),
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
+                     'verify_link': request.get('verify_link', '') if str(request.get('verify_link', '')).lower().startswith('https://') else '',
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', [])})
         if request['state'] == 'answered' and any(label.startswith('answer-') for label in rows[-1]['queued']):
             rows[-1].update(state='answer_waiting', words=tracker.STATE_WORDS['answer_waiting'])
+        if request['broker'] in ignored:
+            rows[-1].update(state='ignored', overdue=False, form_waiting=False, form='')
         rows[-1]['note'], rows[-1]['status'] = state_note(rows[-1]), status_words(rows[-1])
         latest[request['broker']] = rows[-1]
     rows.sort(key=lambda r: (r['company'].lower(), r['ref']))
@@ -334,6 +351,14 @@ def snapshot():
         'bookmark': formfill.bookmarklet(state) if profile else '',
         'extension': {'ready': extension.folder().is_dir(), 'folder': str(extension.folder())},
         'copy': copy_values(profile),
+        'saved_folder': str(storage.home() / 'Saved emails'),
+        'ignored': sorted(({'key': key, 'name': state['brokers'][key]['name'], 'ref': (latest.get(key) or {}).get('ref', '')} for key in ignored if key in state['brokers']),
+                          key=lambda b: b['name'].lower()),
+        'strangers': [{'key': s['key'], 'ref': s['ref'], 'company': (state['brokers'].get((state['requests'].get(s['ref']) or {}).get('broker')) or {}).get('name', s['ref']),
+                       'sender': s.get('sender', ''), 'subject': s.get('subject', ''), 'day': clock.day(s['at']) if s.get('at') else ''}
+                      for s in state.get('strangers', []) if s['ref'] in state['requests']],
+        'readers': [{'address': a, 'host': r.get('host', ''), 'problem': r.get('problem', ''), 'read': clock.day(r['last_read']) if r.get('last_read') else ''}
+                    for a, r in sorted((state.get('readers') or {}).items())],
         'password': bool(os.environ.get('FDB_SMTP_PASS')), 'next_run': next_run(), 'log': latest_log(), 'today': clock.day(now),
     }
 
@@ -475,7 +500,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
 tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
-.pill.done,.pill.no_record{color:var(--good)}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.bounced,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
+.pill.done,.pill.no_record{color:var(--good)}.pill.verify_email{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.bounced,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
 .detail td{background:var(--chip)}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
@@ -521,17 +546,31 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
     <div class="group"><h2>A broker answered</h2>
       <textarea id="reply" placeholder="Paste the broker's email here: subject and text"></textarea>
       <div class="row"><input id="replyref" placeholder="req-... (if not in the text)" style="width:190px"><button onclick="go('reply',{ref:v('replyref'),text:v('reply')}).then(r=>{if(r&&!r.code)document.getElementById('reply').value=''})">Read the reply</button></div>
+      <div class="row"><button onclick="go('saved')">Read saved emails</button></div>
+      <div class="muted small">Emails saved as files from a mailbox it cannot read go in: <span id="savedf"></span></div>
+    </div>
+    <div class="group"><h2>Replies from senders it doesn't know</h2>
+      <div class="muted small">About your requests, but not from the broker's own address. Read the email in your mailbox, then say.</div>
+      <div id="strangers" class="small"></div>
     </div>
     <div class="group"><h2>Selected request</h2>
       <div class="muted small" id="sel">Click a request in the table.</div>
-      <div class="row"><button onclick="sel1('sent','Record this one as sent or submitted?')">Mark sent / submitted</button><button onclick="sel1('noid','Their form demands ID: carry on in writing instead?')">Form demands ID</button><button onclick="sel1('checkform')">Check their form</button></div>
+      <div class="row"><button onclick="sel1('sent','Record this one as sent or submitted?')">Mark sent / submitted</button><button onclick="sel1('noid','Their form demands ID: carry on in writing instead?')">Form demands ID</button><button onclick="sel1('checkform')">Check their form</button><button onclick="sel1('ignore','Ignore this broker? The tool sends it nothing more: no letters, reminders, answers or forms. You can unignore it later.')">Ignore this broker</button></div>
       <div class="row"><input id="theirs" placeholder="Their own case number" style="width:190px"><button onclick="selTheirs()">Note their number</button></div>
     </div>
     <div class="group"><h2>Brokers</h2>
-      <div class="row"><input id="skipt" placeholder="Part of a name" style="width:170px"><button onclick="go('skip',{text:v('skipt')},'Never write to brokers whose name contains this?')">Skip</button><button onclick="go('skip',{text:v('skipt'),undo:true})">Un-skip</button></div>
+      <div class="row"><input id="skipt" placeholder="Part of a name" style="width:170px"><button onclick="go('skip',{text:v('skipt')},'Ignore every broker whose name contains this?')">Ignore</button><button onclick="go('skip',{text:v('skipt'),undo:true})">Unignore</button></div>
       <div class="row"><input id="an" placeholder="Name" style="width:120px"><input id="ae" placeholder="privacy@..." style="width:150px"></div>
       <div class="row"><input id="aw" placeholder="Website (optional)" style="width:200px"><button onclick="go('add',{name:v('an'),email:v('ae'),website:v('aw')})">Add broker</button></div>
       <div class="row">Work-contact sellers: <button onclick="go('business',{switch:'on'})">Write to them</button><button onclick="go('business',{switch:'off'})">Leave them out</button></div>
+    </div>
+    <div class="group"><h2>Ignored</h2>
+      <div class="muted small">Brokers the tool sends nothing more.</div>
+      <div id="ignored" class="small"></div>
+    </div>
+    <div class="group"><h2>Your other addresses</h2>
+      <div class="muted small">Read only, for broker replies. Nothing is ever sent from them. Add one with Setup.</div>
+      <div id="readers" class="small"></div>
     </div>
     <div class="group"><h2>You and the tool</h2>
       <div class="row"><button onclick="win('setup')">Edit my details</button></div>
@@ -543,8 +582,8 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
 <script>
 const KEY=new URLSearchParams(location.search).get('t');history.replaceState(null,'','/');
 let data=null,filter='',selected=null,open=null;
-const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms to Fill','warn'],['id_wall','Form wants ID','bad'],
-  ['acknowledged','Answered; "Received"',''],['answered','Answered; Gave Excuse',''],['done','Answered; "Data Deleted"','good'],['no_record','Answered; "No Data"','good'],['refused','Refused Twice','bad'],['bounced','Dead Address','bad']];
+const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms to Fill','warn'],['verify_email','Confirm Your Email','warn'],['id_wall','Form wants ID','bad'],
+  ['acknowledged','Answered; "Received"',''],['answered','Answered; Gave Excuse',''],['done','Answered; "Data Deleted"','good'],['no_record','Answered; "No Data"','good'],['refused','Refused Twice','bad'],['bounced','Dead Address','bad'],['ignored','Ignored','']];
 const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
 const el=(tag,props,...kids)=>{const e=document.createElement(tag);Object.assign(e,props||{});for(const k of kids)e.append(k);return e};
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:Object.assign({'X-Key':KEY},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});return r.json()}
@@ -558,16 +597,16 @@ async function load(){
   $('sched').textContent=(data.next_run?'Next daily run: '+data.next_run+'. ':'')+data.to_send+' email(s) waiting to go. '+data.brokers.known+' brokers known, '+data.brokers.with_email+' by email.';
   const t=$('tiles');t.innerHTML='';
   const tile=(key,label,cls,n)=>{const d=el('div',{className:'tile '+cls+(filter===key?' on':'')},el('div',{className:'n',textContent:n}),el('div',{className:'l',textContent:label}));d.onclick=()=>{filter=filter===key?'':key;$('f').value=filter;load()};t.append(d)};
-  const total={brokers:data.all_brokers.length,'':data.requests.length,late:data.overdue};
+  const total={brokers:data.all_brokers.length,'':data.requests.length,late:data.overdue,ignored:data.ignored.length};
   for(const [k,l,c] of TILES)tile(k,l,k==='late'&&!data.overdue?'':c,k in total?total[k]:data.counts[k]||0);
   const f=$('f');if(f.options.length<2){for(const [k,l] of TILES)if(k)f.append(el('option',{value:k,textContent:l}))}
-  f.value=filter;rows();queue();
+  f.value=filter;$('savedf').textContent=data.saved_folder;rows();queue();readersPanel();ignoredPanel();strangersPanel();
   $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
 }
 function rows(){
   const q=v('q').toLowerCase(),body=$('rows');body.innerHTML='';let n=0;
-  if(filter==='brokers'){
-    for(const b of data.all_brokers){if(q&&!(b.company.toLowerCase().includes(q)||b.ref.includes(q)))continue;n++;
+  if(filter==='brokers'||filter==='ignored'){
+    for(const b of data.all_brokers){if(filter==='ignored'&&b.kind!=='ignored')continue;if(q&&!(b.company.toLowerCase().includes(q)||b.ref.includes(q)))continue;n++;
       const id='b:'+b.company+':'+b.ref,req=b.request?data.requests.find(r=>r.ref===b.ref):null;
       const tr=el('tr',{className:'req'},el('td',{textContent:b.company}),el('td',{},el('span',{className:'pill '+b.kind,textContent:b.status})),
         el('td',{textContent:b.sent||'—'}),el('td',{textContent:b.due||'—'}),el('td',{textContent:b.theirs||''}),el('td',{className:'ref',textContent:b.ref}));
@@ -578,6 +617,7 @@ function rows(){
         td.append(el('div',{className:'small',textContent:(b.to?'Email: '+b.to:'No email on record')+(b.queued.length?' · waiting to go: '+b.queued.join(', '):'')}));
         if(/^https?:\/\//i.test(b.site))td.append(el('div',{className:'small'},'Website: ',el('a',{href:b.site,target:'_blank',rel:'noopener noreferrer',textContent:b.site})));
         if(/^https:\/\//i.test(b.form))td.append(el('div',{className:'small'},'Form: ',el('a',{href:b.form,target:'_blank',rel:'noopener noreferrer',textContent:b.form})));
+        if(b.kind==='ignored'){const k=data.ignored.find(i=>i.name===b.company);if(k){const u=el('button',{textContent:'Unignore'});u.onclick=e=>{e.stopPropagation();go('unignore',{text:k.key})};td.append(el('div',{className:'row'},u))}}
         if(b.log.length)td.append(el('div',{className:'loghead',textContent:'Log'}),el('pre',{textContent:b.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
     }
     $('shown').textContent=n+' of '+data.all_brokers.length+' brokers shown';return}
@@ -594,11 +634,33 @@ function rows(){
       if(r.note)td.append(el('div',{className:'small',textContent:r.note}));
       td.append(el('div',{className:'small',textContent:(r.to?'Email: '+r.to:'No email on record')+(r.queued.length?' · waiting to go: '+r.queued.join(', '):'')}));
       if(r.form){td.append(el('div',{className:'small'},'Form: ',el('a',{href:r.form,target:'_blank',rel:'noopener noreferrer',textContent:r.form})))}
+      if(r.state==='verify_email'){const ok=el('button',{textContent:'I confirmed it'});ok.onclick=e=>{e.stopPropagation();go('confirmed',{ref:r.ref},r.company+': you opened their link and confirmed your email?')};
+        td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:'No safe link on record: open their email yourself.'}),ok));
+        if(r.verify_link)td.append(el('div',{className:'small muted',textContent:'Goes to: '+r.verify_link}))}
       td.append(el('div',{className:'loghead',textContent:'Log'}),el('pre',{textContent:r.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
   }
   $('shown').textContent=n+' of '+data.requests.length+' shown';
 }
 const skipped=new Set();let showSetup=false;
+function ignoredPanel(){
+  const box=$('ignored');box.innerHTML='';
+  if(!data.ignored.length){box.append(el('div',{className:'muted',textContent:'None.'}));return}
+  for(const b of data.ignored){const u=el('button',{textContent:'Unignore'});u.onclick=()=>go('unignore',{text:b.key},'Unignore '+b.name+'? The tool carries on with it.');
+    box.append(el('div',{className:'row'},el('span',{textContent:b.name}),u))}
+}
+function strangersPanel(){
+  const box=$('strangers');box.innerHTML='';
+  if(!data.strangers.length){box.append(el('div',{className:'muted',textContent:'None waiting.'}));return}
+  for(const s of data.strangers){const from=s.sender.split('@').pop();
+    const yes=el('button',{className:'primary',textContent:"It's theirs"});yes.onclick=()=>go('stranger',{key:s.key,answer:'theirs'},'Count mail from '+from+' as '+s.company+"'s from now on, and read this reply?");
+    const no=el('button',{textContent:'Not theirs'});no.onclick=()=>go('stranger',{key:s.key,answer:'not'},'Set this email aside for good?');
+    box.append(el('div',{},el('b',{textContent:s.company}),' · from '+s.sender+(s.day?' · '+s.day:''),el('div',{className:'muted',textContent:s.subject}),el('div',{className:'row'},yes,no)))}
+}
+function readersPanel(){
+  const box=$('readers');box.innerHTML='';
+  if(!data.readers.length){box.append(el('div',{className:'muted',textContent:'None set up yet.'}));return}
+  for(const r of data.readers)box.append(el('div',{},el('b',{textContent:r.address}),' ',el('span',{className:r.problem?'err':'muted',textContent:r.problem||(r.read?'read '+r.read+', OK':'not read yet')})));
+}
 function queue(){
   $('bm').href=data.bookmark||'#';
   $('extbtn').hidden=data.extension.ready;$('bmline').hidden=data.extension.ready&&!showSetup;$('exthelp').innerHTML='';
@@ -612,6 +674,7 @@ function queue(){
     e.own_browser?el('span',{className:'badge',textContent:e.own_browser+' check: only your own browser gets through'}):''));
   const row=el('div',{className:'row'});
   const opener=el('a',{className:'btn primary',href:/^https:\/\//i.test(e.url)?e.url:'#',target:'_blank',rel:'noopener noreferrer',textContent:/^https:\/\//i.test(e.url)?'1. Open their form':'No form link on record'});
+  opener.onclick=()=>{api('/api/run',{do:'opened',args:{ref:e.ref}}).catch(()=>{})};
   opener.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';
   const done=el('button',{textContent:'3. Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
   const id=el('button',{textContent:'Wants ID'});id.onclick=()=>go('noid',{ref:e.ref},e.company+': their form demands ID. Carry on in writing instead?');

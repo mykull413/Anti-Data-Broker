@@ -66,6 +66,40 @@ class RunTest(FdbCase):
         with self.assertRaises(errors.Oops):
             dashboard.run('reply', {'text': '  '}, runner=runner)
 
+    def test_ignore_unignore_and_stranger_buttons_become_command_lines(self):
+        self.assertEqual(dashboard.arguments('ignore', {'ref': 'req-1a2b3c4d'}), ['ignore', 'req-1a2b3c4d'])
+        self.assertEqual(dashboard.arguments('unignore', {'text': 'some-broker'}), ['ignore', 'some-broker', '--undo'])
+        self.assertEqual(dashboard.arguments('stranger', {'key': '0123456789ab', 'answer': 'theirs'}), ['stranger', '0123456789ab', 'theirs'])
+        for bad in ({'key': '0123456789ab', 'answer': 'maybe'}, {'key': 'x; del', 'answer': 'not'}):
+            with self.assertRaises(errors.Oops):
+                dashboard.arguments('stranger', bad)
+        with self.assertRaises(errors.Oops):
+            dashboard.arguments('ignore', {})
+
+    def test_an_ignored_broker_shows_as_ignored_and_gets_nothing_more(self):
+        from anti_data_broker import formfill, records, roster, storage
+        self.person()
+        made = tracker.prepare(self.state, 3)
+        tracker.mark_sent(self.state, [r['ref'] for r in made])
+        one = made[0]
+        self.state.setdefault('mail', []).append({'ref': one['ref'], 'label': 'reminder', 'subject': 'Re', 'body': 'x'})
+        one['state'] = 'form'
+        roster.ignore_broker(self.state, one['ref'])
+        self.assertEqual(self.state['mail'], [], 'what waited to go to it is set aside')
+        self.state['mail'].append({'ref': one['ref'], 'label': 'answer-1', 'subject': 'Re', 'body': 'x'})  # a later reply queues an answer
+        self.assertEqual(records.unsent(self.state), [], 'and nothing queued later goes either')
+        self.assertNotIn(one['ref'], [e['ref'] for e in formfill.own_browser_queue(self.state)])
+        storage.save(self.state)
+        got = dashboard.snapshot()
+        row = next(r for r in got['requests'] if r['ref'] == one['ref'])
+        self.assertEqual((row['state'], row['status']), ('ignored', 'Ignored'))
+        self.assertEqual([b['ref'] for b in got['ignored']], [one['ref']])
+        self.assertEqual(next(b for b in got['all_brokers'] if b['ref'] == one['ref'])['kind'], 'ignored')
+        roster.ignore_broker(self.state, got['ignored'][0]['key'], undo=True)
+        self.assertEqual(self.state['skip'], [])
+        self.assertEqual(one['state'], 'form', 'unignored, it is where it was')
+        self.assertIn('No longer ignored.', one['log'][-1])
+
     def test_snapshot_shows_every_request(self):
         self.person()
         tracker.prepare(self.state, 3)

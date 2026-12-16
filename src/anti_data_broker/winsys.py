@@ -54,9 +54,8 @@ def secret_file():
     return storage.home() / storage.SECRET_NAME
 
 
-def read_password():
-    """The saved app password, or None when there is none (or it cannot be read on this account)."""
-    file = secret_file()
+def read_secret(file):
+    """A saved password, or None when there is none (or it cannot be read on this account)."""
     if os.name != 'nt' or not file.is_file():
         return None
     try:
@@ -65,10 +64,18 @@ def read_password():
         return None
 
 
-def save_password(text):
-    file = secret_file()
-    file.write_text(protect(''.join(text.split())), encoding='ascii')  # Gmail shows it in groups of four: no spaces
+def save_secret(file, text):
+    file.write_text(protect(''.join(text.split())), encoding='ascii')  # app passwords are shown in groups of four: no spaces
     storage.only_you(file, 0o600)
+
+
+def read_password():
+    """The saved app password for the requests mailbox, or None."""
+    return read_secret(secret_file())
+
+
+def save_password(text):
+    save_secret(secret_file(), text)
 
 
 def with_saved_password():

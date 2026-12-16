@@ -66,6 +66,9 @@ class InboxTests(FdbCase):
 
             def search(self, charset, *criteria):
                 calls.append(('search',) + criteria)
+                if 'TEXT' in criteria:  # a text search finds the messages that carry the words
+                    term = criteria[criteria.index('TEXT') + 1].encode().lower()
+                    return 'OK', [b' '.join(sorted(n for n, raw in flat.items() if raw and term in raw.lower()))]
                 return 'OK', [b' '.join(sorted(flat))]
 
             def fetch(self, number, what):
@@ -205,9 +208,9 @@ class InboxTests(FdbCase):
         self.assertIn('somewhere-else.example', found[1]['meaning'])
         # It only looks: the folder is opened read-only, messages are peeked at, and only its own references are searched for.
         self.assertIn(('select', 'INBOX', True), calls)
-        self.assertEqual({call[1] for call in calls if call[0] == 'fetch'}, {'(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID)])', '(BODY.PEEK[])'})
+        self.assertEqual({call[1] for call in calls if call[0] == 'fetch'}, {'(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID IN-REPLY-TO REFERENCES)])', '(BODY.PEEK[])'})
         since = inbound.imap_day(request['sent_at'])
-        self.assertEqual([call[1:] for call in calls if call[0] == 'search'], [('SINCE', since)], 'one search a look, for mail since the first letter; the matching is done here')
+        self.assertEqual([call[1:] for call in calls if call[0] == 'search'], [('SINCE', since), ('SINCE', since, 'TEXT', 'req-')], 'two searches a look: mail since the first letter, and of it what carries a reference; the matching is done here')
         self.assertNotIn(b'my own letter', b''.join(str(call).encode() for call in calls))
         self.assertEqual(sum(1 for call in calls if call == ('fetch', '(BODY.PEEK[])')), 3, 'only the matches are downloaded, and not your own letter')
         self.assertTrue(all(call[2] for call in calls if call[0] == 'connect'))
@@ -302,7 +305,7 @@ class InboxTests(FdbCase):
         self.assertEqual((found[2]['reads_as'], found[2]['answer']), ('done', None))
         self.assertNotIn(quiet['state'], ('done', 'bounced'), 'neither the delay nor the receipt closed the request')
         self.assertFalse({b'11', b'12', b'13'} & set(fetched[1:]), 'a shared domain, a free mail domain and mail from before the letter are not downloaded')
-        self.assertEqual(len(searched), 1)
+        self.assertEqual(len(searched), 2)
         before = len(fetched)
         self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [], 'nothing is read twice')
         self.assertEqual(len(fetched) - before, 1, 'nor downloaded twice, not even a bounce of an old address: only the header list is asked for again')
@@ -370,7 +373,7 @@ class InboxTests(FdbCase):
 
     def test_inbox_never_matches_empty_domains(self):
         self.person('california')
-        self.state['brokers']['form-only'] = {'name': 'Form Only Broker Inc', 'email': '', 'website': 'https://formonly.example.com'}
+        self.state['brokers']['form-only'] = {'name': 'Form Only Broker Inc', 'email': '', 'website': 'https://formonly-broker.example'}
         sheet = tracker.prepare_forms(self.state, 1)[0]
         tracker.mark_sent(self.state, [sheet['ref']])
         emailed = tracker.prepare(self.state, 1)[0]
@@ -389,6 +392,155 @@ class InboxTests(FdbCase):
         self.assertEqual([item['kind'] for item in found], ['stranger', 'stranger', 'stranger'])
         self.assertEqual((sheet['state'], emailed['state']), ('sent', 'sent'))
         self.assertIn('an unknown address', found[0]['meaning'])
+
+    def test_their_help_desk_and_their_name_under_another_ending_are_theirs(self):
+        request = self.sent_request('california')
+        broker = self.state['brokers'][request['broker']]
+        broker['email'] = 'privacy@' + 'databroker.tv'
+        Mailbox, _ = self.imap_server({request['ref']: {
+            b'1': self.raw_mail('Support <support@' + 'databroker.zendesk.com>', 'Ticket received', 'Re: ' + request['ref'] + chr(10) + 'We have received your request.', '<desk@x.example>'),
+            b'2': self.raw_mail('privacy@' + 'databroker.com', 'RE: ' + request['subject'], 'We have deleted your personal information.', '<sister@x.example>')}})
+        os.environ['FDB_IMAP_HOST'] = 'imap.example.com'
+        found = inbound.inbox(self.state, 'app-password-for-test', Mailbox)
+        self.assertEqual([item['kind'] for item in found], ['received', 'done'])
+
+    def test_another_ending_without_the_reference_in_the_subject_is_not_theirs(self):
+        request = self.sent_request('california')
+        self.state['brokers'][request['broker']]['email'] = 'privacy@' + 'databroker.tv'
+        self.assertFalse(inbound.sister_domain('databroker.tv.collector.example', 'databroker.tv'))
+        self.assertFalse(inbound.sister_domain('privacy.databroker.com', 'databroker.tv'), 'nothing in front of either')
+        self.assertTrue(inbound.sister_domain('databroker.com', 'databroker.tv'))
+
+    def two_requests(self):
+        """Two sent letters to brokers of one group, sharing a mail domain, each with the ID it went out with."""
+        person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', 'Sampleville', 'CA', 'USA', 'california')
+        self.state['brokers']['g-1'] = {'name': 'Group Holdings', 'email': 'privacy@group.example.com', 'website': 'https://www.group-site.example'}
+        self.state['brokers']['g-2'] = {'name': 'Group Leads', 'email': 'privacy@groupleads.example.com', 'website': 'https://www.groupleads-site.example'}
+        made = {r['broker']: r for r in tracker.prepare(self.state, 10)}
+        tracker.mark_sent(self.state, [r['ref'] for r in made.values()])
+        made['g-1']['sent_ids'], made['g-2']['sent_ids'] = ['<letter-one@example.com>'], ['<letter-two@example.com>']
+        os.environ['FDB_IMAP_HOST'] = 'imap.example.com'
+        self.addCleanup(os.environ.pop, 'FDB_IMAP_HOST', None)
+        return made['g-1'], made['g-2']
+
+    def test_a_reply_to_your_letter_counts_from_whoever_answers_for_the_broker(self):
+        one, two = self.two_requests()
+        Mailbox, _ = self.imap_server({'x': {
+            # Their parent company answers, subject cut short, but it replies to the letter itself.
+            b'1': self.raw_mail('privacy@parent-company.example.net', 'Your request', 'We have deleted your personal information.', '<parent@x.example>',
+                                headers={'In-Reply-To': '<letter-two@example.com>'}),
+            # From the group's shared domain, but quoting the other letter's ID: it answers that one.
+            b'2': self.raw_mail('legal@group.example.com', 'Re: Privacy Request', 'We could not find any records matching your information.' + chr(10) + 'References: <letter-one@example.com>', '<group@x.example>')}})
+        found = inbound.inbox(self.state, 'app-password-for-test', Mailbox)
+        self.assertEqual(sorted((i['ref'], i['kind']) for i in found), sorted([(two['ref'], 'done'), (one['ref'], 'no_record')]))
+
+    def test_their_outside_help_desk_answering_your_letter_with_the_reference_counts(self):
+        one, two = self.two_requests()
+        Mailbox, _ = self.imap_server({'x': {
+            b'1': self.raw_mail('ccpa@' + 'owner.zendesk.com', '[Request received] ' + one['subject'], 'We have received your request.', '<desk@x.example>',
+                                headers={'In-Reply-To': '<letter-one@example.com>'}),
+            b'2': self.raw_mail('privacy@groupleads.example.com', 'Thank you for your Privacy Request', 'We process personal information on behalf of our clients and cannot assist you directly; please use the web form of the company.', '<proc@x.example>')}})
+        found = inbound.inbox(self.state, 'app-password-for-test', Mailbox)
+        self.assertEqual([(i['ref'], i['kind'], i.get('reads_as')) for i in found], [(one['ref'], 'received', None), (two['ref'], 'unconfirmed', 'use_form')], 'a plain use-our-form without the reference is listed, not acted on')
+
+    def test_a_reference_only_in_the_text_from_a_privacy_service_is_read(self):
+        one, _ = self.two_requests()
+        service = 'noreply@' + 'trustsuperset.com'
+        Mailbox, calls = self.imap_server({'x': {
+            b'1': self.raw_mail(service, 'Confirmation: Your Right to Erasure request has been completed', 'Request details: ' + one['ref'] + chr(10) + 'Your request has been completed.', '<svc@x.example>'),
+            b'2': self.raw_mail('news@unrelated.example.org', 'Weekly news', 'Nothing about you.', '<news@x.example>')}})
+        found = inbound.inbox(self.state, 'app-password-for-test', Mailbox)
+        self.assertEqual([(i['ref'], i['kind']) for i in found], [(one['ref'], 'done')])
+        self.assertEqual(sum(1 for call in calls if call == ('fetch', '(BODY.PEEK[])')), 1, 'the newsletter is not downloaded')
+
+    def test_their_website_domain_with_the_reference_and_a_plain_privacy_answer_from_their_domain_count(self):
+        one, two = self.two_requests()
+        Mailbox, _ = self.imap_server({'x': {
+            b'1': self.raw_mail('privacy@' + 'groupleads-site.example', 'Re: ' + two['subject'], 'We have received your request and are processing it.', '<site@x.example>'),
+            b'2': self.raw_mail('privacy@group.example.com', 'Your Data Removal Request Has Been Completed', 'Your data removal request has been completed.', '<plain@x.example>')}})
+        found = inbound.inbox(self.state, 'app-password-for-test', Mailbox)
+        self.assertEqual(sorted((i['ref'], i['kind']) for i in found), sorted([(two['ref'], 'received'), (one['ref'], 'done')]))
+
+    def test_you_say_whether_a_stranger_is_theirs_and_the_tool_remembers(self):
+        one, two = self.two_requests()
+        Mailbox, _ = self.imap_server({'x': {
+            b'1': self.raw_mail('privacy@parent-group.example.net', 'RE: ' + one['subject'], 'We have deleted your personal information.', '<parent-1@x.example>'),
+            b'2': self.raw_mail('someone@other-firm.example.net', 'RE: ' + two['subject'], 'We have deleted your personal information.', '<other-1@x.example>')}})
+        self.assertEqual([i['kind'] for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], ['stranger', 'stranger'])
+        listed = {s['ref']: s for s in self.state['strangers']}
+        self.assertEqual(listed[one['ref']]['sender'], 'privacy@parent-group.example.net')
+        inbound.answer_stranger(self.state, listed[one['ref']]['key'], True)
+        inbound.answer_stranger(self.state, listed[two['ref']]['key'], False)
+        self.assertEqual(self.state['strangers'], [])
+        self.assertEqual([(i['ref'], i['kind']) for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], [(one['ref'], 'done')])
+        self.assertEqual(self.state['also_from'], {one['broker']: ['parent-group.example.net']})
+        self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [], 'the one set aside is never looked at again')
+        with self.assertRaises(errors.Oops):
+            inbound.answer_stranger(self.state, listed[one['ref']]['key'], True)
+
+    def test_emails_saved_as_files_are_read_for_the_request_they_answer(self):
+        import html as markup
+        one, two = self.two_requests()
+        two['via'] = 'form'
+        folder = os.path.join(os.environ['FDB_HOME'], 'Saved emails')
+        os.makedirs(folder)
+        files = {
+            # The raw source, from the broker's website domain, no reference: the form request it answers.
+            'a.txt': self.raw_mail('privacy@' + 'groupleads-site.example', 'Your request is complete', 'We have deleted your personal information.', '<saved-a@x.example>'),
+            # The raw-source page saved as a web page, with the reference in it.
+            'b.html': ('<html><body><pre>' + markup.escape(self.raw_mail('help@unknown-desk.example.org', 'Re: ' + one['subject'], 'We received your request.', '<saved-b@x.example>').decode()) + '</pre></body></html>').encode(),
+            # Only the text, copied by hand: nothing says which request, so it stays until its name does.
+            'c.txt': 'Hello, we could not find any records about you.'.encode(),
+        }
+        for name, data in files.items():
+            with open(os.path.join(folder, name), 'wb') as out:
+                out.write(data)
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            commands.do_saved(self.state)
+        self.assertEqual((two['state'], one['state']), ('done', 'acknowledged'), printed.getvalue())
+        self.assertEqual(sorted(os.listdir(folder)), ['c.txt', 'read'])
+        self.assertIn('reference at the start of the file', printed.getvalue())
+        os.rename(os.path.join(folder, 'c.txt'), os.path.join(folder, one['ref'] + ' c.txt'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            commands.do_saved(self.state)
+        self.assertEqual(one['state'], 'no_record')
+        self.assertEqual(sorted(os.listdir(os.path.join(folder, 'read'))), sorted(['a.txt', 'b.html', one['ref'] + ' c.txt']))
+        # The same email saved again is not read twice.
+        with open(os.path.join(folder, 'again.txt'), 'wb') as out:
+            out.write(files['a.txt'])
+        self.assertEqual(inbound.read_saved_mail(self.state, files['a.txt'])['kind'], 'already')
+
+    def test_a_saved_privacy_service_email_is_placed_by_its_links_and_its_style_sheet_is_not_read(self):
+        one, two = self.two_requests()
+        page = ('<html><head><style>body { width: 100% !important; } .x { color: red; }</style></head><body>'
+                '<p>Dear Avery,</p><p>One more step is required. Please confirm your email by clicking on the button below.</p>'
+                '<a href="https://groupleads-privacy.my.onetrust.com/confirm?t=1">Confirm email</a>'
+                '<p><a href="https://www.groupleads-site.example/privacy">Privacy</a></p>'
+                '<p>This email was sent from Group Leads Powered by OneTrust</p></body></html>')
+        # The service sends web-page markup in a part that says it is plain text.
+        data = self.raw_mail('no-reply@m.' + 'onetrust.com', '(Request ID: ABC123) Your Privacy Request', page, '<svc-1@x.example>')
+        sender, subject, text, ident, links = inbound.saved_text(data)
+        self.assertNotIn('important', text)
+        self.assertIn('One more step', text)
+        found = inbound.read_saved_mail(self.state, data)
+        self.assertEqual((found['ref'], two['state'], one['state']), (two['ref'], 'verify_email', 'sent'))
+        # One naming no broker you wrote to stays unplaced.
+        other = self.raw_mail('no-reply@m.' + 'onetrust.com', 'Request logged', page.replace('groupleads-site', 'someone-else').replace('Group Leads', 'Someone Else'), '<svc-2@x.example>')
+        self.assertEqual(inbound.read_saved_mail(self.state, other)['kind'], 'unmatched')
+
+    def test_mail_from_a_sender_it_did_not_know_is_looked_at_again_and_listed_once(self):
+        request = self.sent_request('california')
+        broker = self.state['brokers'][request['broker']]
+        Mailbox, _ = self.imap_server({request['ref']: {
+            b'1': self.raw_mail('privacy@newname.example.org', 'RE: ' + request['subject'], 'We have deleted your personal information.', '<later@x.example>')}})
+        os.environ['FDB_IMAP_HOST'] = 'imap.example.com'
+        self.assertEqual([i['kind'] for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], ['stranger'])
+        self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [], 'listed only the first time')
+        broker['email'] = 'privacy@newname.example.org'  # the broker's new address, learned later
+        self.assertEqual([i['kind'] for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], ['done'])
+        self.assertEqual(request['state'], 'done')
+        self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [], 'and read once')
 
     def test_a_sender_that_only_looks_like_the_broker_changes_nothing(self):
         """The broker's address written into the name in front of <...>, or a domain that only starts like theirs, is

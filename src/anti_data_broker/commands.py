@@ -10,7 +10,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, errors, formcheck, inbound, laws, outbound, pages, person, persona, prompts, records, registry, replies, roster, storage, tracker
+from . import VERSION, addresses, clock, errors, formcheck, inbound, laws, mailboxes, outbound, pages, person, persona, prompts, records, registry, replies, roster, storage, tracker
 
 
 def pick_place(default, guess=''):
@@ -420,6 +420,78 @@ def do_business(state, switch=None):
     done = roster.business(state, {'on': True, 'off': False}.get(switch))
     print(str(done['companies']) + ' companies on your list sell work contacts. They are ' + ('written to: the next "letters" or "auto" includes them.' if done['written_to'] else 'not written to.')
           + ('' if switch else ' Run "business on" or "business off" to change it.'))
+
+
+SAVED_EMAILS = 'Saved emails'
+
+
+def do_saved(state):
+    """Read the emails you saved as files in the Saved emails folder of your data folder. One that was read moves to its
+    "read" folder; one the tool could not place stays, so you can name its request."""
+    folder = storage.home() / SAVED_EMAILS
+    folder.mkdir(exist_ok=True)
+    files = sorted(p for p in folder.iterdir() if p.is_file() and not p.name.startswith('.'))
+    if not files:
+        print('No saved emails waiting. Save each broker email as a file (its raw source, or its text) in:\n  ' + str(folder))
+        return
+    done, read = folder / 'read', 0
+    for path in files:
+        if path.stat().st_size > inbound.READ_FILE_LIMIT:
+            print(path.name + ': too big to be one email; left where it is.')
+            continue
+        try:
+            item = inbound.read_saved_mail(state, path.read_bytes(), path.name)
+        except errors.Oops as problem:
+            print(path.name + ': ' + str(problem))
+            continue
+        print(path.name + ' - ' + item['broker'] + ': ' + item['meaning'] + '\n')
+        if item['kind'] != 'unmatched':
+            done.mkdir(exist_ok=True)
+            target = done / path.name
+            while target.exists():
+                target = done / ('1-' + target.name)
+            path.replace(target)
+            read += 1
+    print(str(read) + ' of ' + str(len(files)) + ' read. Read ones moved to: ' + str(done))
+
+
+def do_stranger(state, key, answer):
+    """Your answer about a reply from a sender the tool did not know; after "theirs", the inbox is read at once."""
+    print(inbound.answer_stranger(state, key, answer == 'theirs'))
+    if answer == 'theirs' and os.environ.get('FDB_SMTP_PASS') and inbound.imap_host(person.need_profile(state)):
+        print()
+        do_inbox(state)
+
+
+def do_readers(state, action='list', address='', server=''):
+    """Your other addresses: which are read, and adding or removing one. Reading only: nothing is ever sent from them."""
+    if action == 'list':
+        found = mailboxes.readers(state)
+        print('\n'.join(a + ' at ' + r['host'] + ': ' + (r['problem'] or ('read ' + clock.day(r['last_read']) if r.get('last_read') else 'not read yet')) for a, r in sorted(found.items()))
+              or 'None of your other addresses are read. Add one: readers add ADDRESS')
+        return
+    if not address:
+        raise errors.Oops('Give the address too: readers ' + action + ' you@example.com')
+    if action == 'remove':
+        print(('No longer read: ' if mailboxes.remove(state, address) else 'It was not being read: ') + address + '. Its saved password is deleted.')
+        return
+    host, how = server, ''
+    if not host:
+        found = mailboxes.find_server(address, online=prompts.read_prompt('Ask Thunderbird\'s public list of providers which server reads ' + mailboxes.domain_of(address) + '? Only the domain is sent. [y/N] ').strip().lower().startswith('y'))
+        if isinstance(found, str):
+            raise errors.Oops(found)
+        if found:
+            host, how = found
+        else:
+            host = prompts.read_prompt('Its reading (IMAP) server, such as imap.' + mailboxes.domain_of(address) + ': ').strip()
+    print('Reading server: ' + host + ('\n' + how if how else ''))
+    secret = prompts.read_prompt('App password for ' + address + ' (typed, not shown): ', secret=True)
+    if not ''.join(secret.split()):
+        raise errors.Oops('No password typed; nothing was added.')
+    mailboxes.test_login(host, address, ''.join(secret.split()))
+    mailboxes.add(state, address, host)
+    mailboxes.save_password(address, secret)
+    print('Signed in, read only. Replies at ' + address + ' are read with every inbox check from now on. Nothing is ever sent from it.')
 
 
 def do_noid(state, ref):

@@ -52,8 +52,9 @@ def git(*words):
 
 
 def committed_files():
-    """(path in the zip, bytes) for every picked file git tracks."""
-    listed = git('ls-files', '-z').decode('utf-8').split('\0')
+    """(path in the zip, bytes) for every picked file git tracks, and new ones not committed yet that git does not
+    ignore: a new module left out would stop the program from starting."""
+    listed = (git('ls-files', '-z') + git('ls-files', '--others', '--exclude-standard', '-z')).decode('utf-8').split('\0')
     out = []
     for source, target in PICK:
         names = [name for name in listed if name == source or (source.endswith('/') and name.startswith(source))]
