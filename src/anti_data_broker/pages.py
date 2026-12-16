@@ -123,5 +123,6 @@ def write_forms_page(state):
                      '<pre>' + e(request['body']) + '</pre></section>')
     return write_page('forms.html', 'Forms to fill in', 'brokers that hide behind a form', 'These ones will not act on an email, so you fill in their form. Open it, pick "delete" and "do not sell or share", '
                       'paste your details, do their CAPTCHA, submit. Give them only what is on this page. If a form demands a photo of your ID, close the tab '
-                      'and run <code>noid</code> with that reference: the request carries on without the form. '
+                      'and run <code>noid</code> with that reference: the request carries on without the form. If it is only for residents of a state you do not live in, '
+                      'do not tick that box: run <code>notmine</code> with that reference instead. '
                       'When you are done, run <code>sent</code> with the references you submitted (in the menu: &quot;' + MENU_SEND + '&quot;, then yes).', cards)

@@ -36,7 +36,7 @@ COMMANDS = {
     'send': {'limit': INT},
     'auto': {'limit': INT, 'send': FLAG, 'inbox': FLAG},
     'forms': {'limit': INT},
-    'sent': {'ref': REF}, 'noid': {'ref': REF}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'opened': {'ref': REF},
+    'sent': {'ref': REF}, 'noid': {'ref': REF}, 'notmine': {'ref': REF}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'opened': {'ref': REF},
     'ignore': {'ref': REF}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT},
     'skip': {'text': TEXT, 'undo': FLAG},
     'business': {'switch': TEXT},
@@ -85,7 +85,7 @@ def arguments(command, given):
         if not value.get('name') or not value.get('email'):
             raise errors.Oops('A broker needs a name and an email address.')
         return ['add', value['name'], value['email']] + ([value['website']] if value.get('website') else [])
-    if command in ('sent', 'noid', 'checkform', 'confirmed', 'opened') and 'ref' not in value:
+    if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'opened') and 'ref' not in value:
         raise errors.Oops('Pick a request first.')
     if command == 'unignore':
         if not value.get('text'):
@@ -582,7 +582,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
     </div>
     <div class="group"><h2>Selected request</h2>
       <div class="muted small" id="sel">Click a request in the table.</div>
-      <div class="row"><button onclick="sel1('sent','Record this one as sent or submitted?')">Mark sent / submitted</button><button onclick="sel1('noid','Their form demands ID: carry on in writing instead?')">Form demands ID</button><button onclick="sel1('checkform')">Check their form</button><button onclick="sel1('ignore','Ignore this broker? The tool sends it nothing more: no letters, reminders, answers or forms. You can unignore it later.')">Ignore this broker</button></div>
+      <div class="row"><button onclick="sel1('sent','Record this one as sent or submitted?')">Mark sent / submitted</button><button onclick="sel1('noid','Their form demands ID: carry on in writing instead?')">Form demands ID</button><button onclick="sel1('notmine','Their form is only for residents of somewhere you do not live: carry on in writing instead?')">Form not for my state</button><button onclick="sel1('checkform')">Check their form</button><button onclick="sel1('ignore','Ignore this broker? The tool sends it nothing more: no letters, reminders, answers or forms. You can unignore it later.')">Ignore this broker</button></div>
       <div class="row"><input id="theirs" placeholder="Their own case number" style="width:190px"><button onclick="selTheirs()">Note their number</button></div>
     </div>
     <div class="group"><h2>Brokers</h2>
@@ -711,8 +711,9 @@ function queue(){
   opener.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';
   const done=el('button',{textContent:'3. Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
   const id=el('button',{textContent:'Wants ID'});id.onclick=()=>go('noid',{ref:e.ref},e.company+': their form demands ID. Carry on in writing instead?');
+  const notmine=el('button',{textContent:'Form not for my state'});notmine.onclick=()=>go('notmine',{ref:e.ref},e.company+': their form is only for residents of somewhere you do not live. Carry on in writing instead?');
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{skipped.add(e.ref);queue()};
-  row.append(opener,el('span',{className:'muted small',textContent:'2. click the browser button, do the check, submit'}),done,id,skip);box.append(row);
+  row.append(opener,el('span',{className:'muted small',textContent:'2. click the browser button, do the check, submit'}),done,id,notmine,skip);box.append(row);
   const chips=el('div',{className:'chips'});
   for(const [label,value] of data.copy.concat([['Request text',e.body]])){const b=el('button',{textContent:'Copy '+label.toLowerCase(),title:value});
     b.onclick=async()=>{try{await navigator.clipboard.writeText(value);b.textContent='Copied';setTimeout(()=>b.textContent='Copy '+label.toLowerCase(),1200)}catch(x){$('out').textContent=value}};chips.append(b)}

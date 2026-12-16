@@ -65,8 +65,9 @@ def redraft(state):
             continue
         mine = person.for_broker(profile, broker)
         subject, body = write_letter(mine, broker, request['broker'], law, ref, forms, templates.APP_ALL in request['body'])
-        if not forms and templates.ID_WALL in request['body']:  # it goes by email because their form demanded ID, and still says so
-            body = templates.with_id_wall(body, ref)
+        for why in (templates.ID_WALL, templates.NOT_RESIDENT):
+            if not forms and why in request['body']:  # it goes by email because of their form, and still says why
+                body = templates.with_id_wall(body, ref, why)
         if (subject, body, law) == (request['subject'], request['body'], request['law']):
             continue
         request.update(law=law, subject=subject, body=body, **({} if forms else {'draft': outbound.write_draft(mine, broker['email'], subject, body, ref, 'request')}))
@@ -202,6 +203,42 @@ def form_demands_id(state, ref):
     regulator, how = laws.REGULATOR[request['law']]
     result['meaning'] = ('This broker publishes no email address and its only form demands your ID. ' +
                          ('That is a refusal. Complain to ' + regulator + '. ' + how if regulator else how))
+    return result
+
+
+def form_not_for_me(state, ref):
+    """Their form is only for residents of somewhere you do not live: it is not yours to fill in, and ticking "I am a
+    California resident" would be untrue. The request goes on in writing instead, as one whose form demanded ID."""
+    profile = person.need_profile(state)
+    request = state['requests'].get(str(ref or '').strip())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    if not (records.form_waiting(request) or request.get('via') == 'form'):
+        raise errors.Oops('That request is not waiting on a form.')
+    broker = state['brokers'][request['broker']]
+    if not broker.get('email'):
+        raise errors.Oops(broker['name'] + ' publishes no email address, and its only form is for residents of somewhere else. '
+                          'There is no other way to ask them, so nothing changed. Press "Ignore this broker" to stop it coming up.')
+    if 'not_resident' in request['answers']:
+        raise errors.Oops('You already told ' + broker['name'] + ' their form is not for you. Their reply to that is read as usual.')
+    profile = person.for_broker(profile, broker)
+    result = {'ref': request['ref'], 'broker': broker['name'], 'kind': 'not_resident', 'answer': None}
+    records.log(request, 'Their form is only for residents of somewhere else.')
+    request.pop('via', None)  # the form never went in: replies are read as replies to the letter
+    if request['sent_at']:
+        # They have the request by email and sent you to the form: answer that it is not yours to use.
+        subject, body = templates.answer_letter(profile, broker, request['law'], request, 'not_resident')
+        request['answers'].append('not_resident')
+        request['state'] = 'answered'
+        draft = records.queue(state, profile, broker, request['ref'], 'answer-not_resident', subject, body)
+        result['answer'] = {'to': broker['email'], 'subject': subject, 'body': body, 'draft': draft, 'kind': 'not_resident'}
+        records.log(request, 'Answer written (not_resident).')
+        result['meaning'] = 'Your answer is written: their form is not for you, so they should act on your letter. It is on your send page.'
+        return result
+    subject, body = templates.first_letter(profile, broker, request['law'], request['ref'])
+    body = templates.with_id_wall(body, request['ref'], templates.NOT_RESIDENT)
+    request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
+    result['meaning'] = 'Your request now goes to them by email instead, and says their form is not for you. It is on your send page.'
     return result
 
 

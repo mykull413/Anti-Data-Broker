@@ -47,6 +47,7 @@ def reminder_letter(profile, broker, law, request):
 ANSWERS = {
     'use_form': 'You have directed this request to your web form or portal. I made it in writing to this address, which you publish for privacy matters. Please act on it using the details in my original request and the information you hold. If you will not accept a request by email, reply stating the legal requirement you rely on.',
     'wants_id': 'You have asked for an identity document. I do not agree to send one. Please verify this request from the details already provided and the information you hold. At the least, act on it as a request to stop publishing, selling and sharing the personal information that matches those details; that part discloses nothing to the requester. If you will not act without a document, reply stating the specific legal requirement you rely on.',
+    'not_resident': 'You have directed this request to your web form, but that form accepts requests only from residents of certain states, and I am not one of them. I made this request in writing to the address you publish for privacy matters. Please act on it using the details in my original request and the information you hold. At the least, please stop selling and sharing my personal information. If you will not act on it, reply saying so.',
     'wants_details': 'You have asked for more details. The details in my original request are the ones I am providing. Please act on them, or reply stating which single further detail is strictly necessary and why.',
     'refused': 'You have declined this request. Please act on it at least as a request to stop publishing, selling and sharing the personal information that matches the details I provided. If you will not, reply stating the specific legal requirement you rely on.',
 }
@@ -82,6 +83,10 @@ def form_text(profile, law, ref):
 ID_WALL = 'Your web form will not accept this request without a government identity document, which I do not agree to provide. This letter is my request, made in writing to the address you publish for privacy matters.'
 
 
-def with_id_wall(body, ref):
-    """A first letter that goes by email because the broker's form demanded ID says why, just before its reference."""
-    return body.replace('\n\nReference ' + ref + '.', '\n\n' + ID_WALL + '\n\nReference ' + ref + '.')
+NOT_RESIDENT = 'Your web form accepts requests only from residents of certain states, and I am not one of them. This letter is my request, made in writing to the address you publish for privacy matters.'
+
+
+def with_id_wall(body, ref, why=ID_WALL):
+    """A first letter that goes by email because the broker's form demanded ID (or was not for you) says why, just
+    before its reference."""
+    return body.replace('\n\nReference ' + ref + '.', '\n\n' + why + '\n\nReference ' + ref + '.')

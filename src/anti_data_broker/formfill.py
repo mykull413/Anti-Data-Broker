@@ -152,6 +152,9 @@ FREE_TEXT = r'\b(?:detail|request|message|comment|describe|description|additiona
 # A second email box for another address of yours ("Other email", "Alternate email address"), not "Confirm email".
 OTHER_EMAIL = r'\b(?:other|additional|alternate|alternative|secondary|previous|old|another)\b.{0,25}e-?mail|e-?mail.{0,15}\b(?:2|two)\b'
 ATTEST = r'\b(?:certify|attest|declare|swear|affirm|penalty of perjury|i agree|i consent|i understand|i acknowledge|terms)\b'
+# "I confirm I am a California resident": a form for one state's residents. Never ticked or answered for you.
+RESIDENT = r'\breside(?:nt|nts|ncy|nce)\b'
+NOT_FOR_YOU = 'This form may be only for residents of one place: "{}". Tick or answer it only if it is true; if it is not, '
 NOT_DELETE = r'\bnot\b|correct|access|know'
 MIDDLE = r'middle.?(?:name|initial)|\bm\.?i\.?(?!\w)|\bmname\b'
 MIDDLE_INITIAL = r'initial|\bm\.?i\.?(?!\w)'
@@ -345,7 +348,12 @@ def plan(fields, profile, body):
         if kind in ('checkbox', 'radio'):
             text = (label + ' ' + group).lower()
             option = label.lower()
-            if kind == 'checkbox' and re.search(ATTEST, option):
+            if re.search(RESIDENT, text):
+                said = NOT_FOR_YOU.format((group or label)[:90]) + 'leave this form and choose "r".'
+                if said not in left:  # one note for a Yes / No pair
+                    left.append(said)
+                steps.append({'i': field['i'], 'mark': True})
+            elif kind == 'checkbox' and re.search(ATTEST, option):
                 left.append('Read and tick it yourself if it is true: "' + label[:90] + '"')
                 steps.append({'i': field['i'], 'mark': True})
             elif re.search(DELETE, option) and not re.search(NOT_DELETE, option):
@@ -456,7 +464,9 @@ const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {};
   const V = Object.assign({}, V0, {email: wants.indexOf('body') >= 0 || wants.indexOf('other email') >= 0 ? V0.email : V0['known email']});
   for (const f of fields) { const label = f.label, group = f.group, kind = f.type;
     if (kind === 'checkbox' || kind === 'radio') { const text = (label + ' ' + group).toLowerCase(), option = label.toLowerCase();
-      if (kind === 'checkbox' && has(R.attest, option)) { left.push('Read and tick it yourself if it is true: "' + label.slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); }
+      if (has(R.resident, text)) { const said = R.notForYou.replace('{}', (group || label).slice(0, 90)) + 'leave this form and press "Form not for my state" in the dashboard.';
+        if (left.indexOf(said) < 0) left.push(said); steps.push({i: f.i, mark: true}); }
+      else if (kind === 'checkbox' && has(R.attest, option)) { left.push('Read and tick it yourself if it is true: "' + label.slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); }
       else if (has(R.del, option) && !has(R.notDelete, option)) { steps.push({i: f.i, check: true}); if (kind === 'radio') radios[group] = 1; }
       else if (kind === 'checkbox' && has(R.optOut, option)) steps.push({i: f.i, check: true});
       else if (kind === 'radio' && has(R.self, option) && !has(R.agent, option) && has(R.who, text)) { steps.push({i: f.i, check: true}); radios[group] = 1; }
@@ -545,7 +555,7 @@ run(matched);
 def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
-            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'attest': ATTEST, 'notDelete': NOT_DELETE,
+            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
 
@@ -668,7 +678,8 @@ def fill_page(window, state, request, ask=prompts.read_prompt, page=None):
 
 
 CHOICES = ('\n  [d] I submitted it      [Enter] fill this page again (after "Next", or once you reach the form)'
-           '\n  [s] skip for now       [n] it demands ID: carry on without the form       [q] stop\n> ')
+           '\n  [s] skip for now       [n] it demands ID: carry on without the form       [q] stop'
+           '\n  [r] it is only for residents of somewhere you do not live: carry on without the form\n> ')
 
 
 def fill_forms(state, limit=10, match='', ask=prompts.read_prompt, window_class=FormBrowser):
@@ -722,6 +733,15 @@ def fill_forms(state, limit=10, match='', ask=prompts.read_prompt, window_class=
                     break
                 if choice == 'n':
                     result = tracker.form_demands_id(state, request['ref'])
+                    storage.save(state)
+                    print(result['meaning'])
+                    break
+                if choice == 'r':
+                    try:
+                        result = tracker.form_not_for_me(state, request['ref'])
+                    except errors.Oops as said:
+                        print(str(said))
+                        break
                     storage.save(state)
                     print(result['meaning'])
                     break

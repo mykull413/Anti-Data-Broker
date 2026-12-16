@@ -299,6 +299,7 @@ class BookmarkTest(FdbCase):
             [field(0, 'Additional details', tag='textarea'), field(1, 'Company name', required=True), field(2, 'Full name'), field(3, 'Family name'),
              field(4, 'Email', type='email', filled=True), field(5, 'Middle name'), field(6, 'Please state what you want', required=True)],
             [field(0, 'First'), field(1, 'Middle'), field(2, 'Last *'), field(3, 'x', name='middle')],
+            [field(0, 'By checking this box I confirm I am a California resident', type='checkbox', required=True), field(1, 'Yes', type='radio', group='Are you a California resident?'), field(2, 'No', type='radio', group='Are you a California resident?'), field(3, 'Do not sell my personal information', type='checkbox')],
             [field(0, 'State', tag='select', options=['Select a state', 'OH', 'OK']), field(1, 'Country', tag='select', options=['Canada', 'USA']),
              field(2, 'Province', tag='select', options=['--', 'Oklahoma', 'Ohio'], values=['', 'ok', 'oh']), field(3, 'x', tag='select', options=['Choose'] + list(formfill.REGIONS)),
              field(4, 'State', tag='select', options=['Select', 'Ohio'], filled=True), field(5, 'State', tag='combo', type='combo', combo=True),

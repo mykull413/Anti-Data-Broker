@@ -509,6 +509,13 @@ def do_noid(state, ref):
         print('\nYour answer is written and on your send page:\n  ' + pages.write_send_page(state) + '\n\n' + result['answer']['body'])
 
 
+def do_notmine(state, ref):
+    result = tracker.form_not_for_me(state, ref)
+    print('\n' + result['broker'] + ': ' + result['meaning'])
+    if result.get('answer'):
+        print('\nYour answer is written and on your send page:\n  ' + pages.write_send_page(state) + '\n\n' + result['answer']['body'])
+
+
 def do_checkform(state, ref, url=''):
     found = formcheck.form_check(state, ref, url)
     print('\n' + found['broker'] + ': ' + found['url'] + '\n' + found['meaning'])
