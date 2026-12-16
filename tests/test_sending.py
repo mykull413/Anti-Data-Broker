@@ -108,7 +108,19 @@ class SendingTests(FdbCase):
     def test_an_outlook_mailbox_is_never_asked_for_a_password_it_will_refuse(self):
         """Issue 52: Outlook.com, Hotmail and Live take only Microsoft's own sign-in, so every app password was refused
         and the tool blamed the password. It says so before asking for one, and points to the send page."""
-        for address, typed in (('avery@hotmail.com', None), ('avery@example.org', 'smtp-mail.outlook.com')):  # or any address whose server is typed in as Microsoft's
+        person.set_profile(self.state, 'Avery Exampleton', 'avery@' + 'hotmail.com', '', '', '', 'other')
+        roster.import_registry(self.state, REGISTRY)
+        tracker.prepare(self.state, 1)
+        seen, server, no_wait = self.mail_server()
+        asked = []
+        with server, no_wait, mock.patch.dict(os.environ), contextlib.redirect_stdout(io.StringIO()) as shown,                 mock.patch('builtins.input', lambda prompt='': asked.append(prompt) or ''),                 mock.patch.object(getpass, 'getpass', lambda prompt: asked.append(prompt) or 'app-password-for-test'):
+            commands.attempt(lambda: commands.do_send(self.state))
+            commands.attempt(lambda: commands.do_inbox(self.state))
+        self.assertEqual((asked, seen['host']), ([], None), 'an Outlook address goes through Thunderbird: no password, no connection')
+        self.assertIn('Thunderbird', shown.getvalue())
+        self.assertTrue(self.state.get('tb_send'), 'the add-on is asked to send it')
+        self.state.pop('tb_send')
+        for address, typed in (('avery@example.org', 'smtp-mail.outlook.com'),):  # an address whose server is typed in as Microsoft's
             person.set_profile(self.state, 'Avery Exampleton', address, '', '', '', 'other')
             roster.import_registry(self.state, REGISTRY)
             tracker.prepare(self.state, 1)

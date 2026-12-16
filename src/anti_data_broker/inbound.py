@@ -3,6 +3,7 @@
 import base64
 import email
 import email.policy
+import email.utils
 import hashlib
 import html
 import imaplib
@@ -414,7 +415,9 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     # A form never carried a reference brokers quote back, so a reply about one counts without it when it plainly
     # answers a request: confirm your email, deleted, nothing held, received.
     plainly = '' if bounce else replies.classify(text, state.get('learned', ()))
-    form_reply = plainly in FORM_KINDS if by_form(sent[ref]) else how == 'domain' and plainly in LETTER_KINDS and bool(re.search(ABOUT_PRIVACY, text, re.I))
+    # A letter answered through a privacy-form service that names the broker (OneTrust writing as "Adstra Digital")
+    # counts as mail from the broker's own domain does.
+    form_reply = plainly in FORM_KINDS if by_form(sent[ref]) else how in ('domain', 'service') and plainly in LETTER_KINDS and bool(re.search(ABOUT_PRIVACY, text, re.I))
     if how in ('domain', 'service') and ref not in full and not (bounce and carries_sent_id(sent[ref], full)) and not form_reply:
         whose = ', the broker\'s own domain,' if how == 'domain' else ', a privacy-form service ' + broker['name'] + ' uses,'
         return {'ref': ref, 'broker': broker['name'], 'kind': 'unconfirmed', 'reads_as': replies.classify(text), 'subject': addresses.printable(message['Subject'])[:200], 'answer': None,
@@ -498,21 +501,13 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     own mail domain and names the request, or is a bounce that names the address the letter goes to now and says the
     letter failed. Mail from the broker's domain that does not name the request, such as a receipt from a company you
     are also a customer of, is listed for you to read and changes nothing."""
-    profile, out, seen = person.need_profile(state), [], set(state.get('read', []))
-    host, mine = imap_host(profile), {address.lower() for address in person.own_emails(profile)}
-    sent = {ref: r for ref, r in state['requests'].items() if r['sent_at'] and r['state'] != 'draft'}
-    domains = {}
-    for ref, request in sent.items():
-        broker = state['brokers'][request['broker']]
-        found = {addresses.email_domain(broker.get('email'))}
-        found |= set(helpdesk_names(addresses.email_domain(broker.get('email'))))
-        if by_form(request):  # a form-only broker may have no letter address: its own website domains count
-            found |= {d for d in formcheck.their_domains(broker) if not any(under(d, host) for host in formcheck.FORM_HOSTS)}
-        for domain in sorted(d for d in found if d):
-            if request['state'] not in CLOSED and domain not in SHARED_MAIL | {a.split('@')[-1] for a in mine} and ref not in domains.get(domain, []):
-                domains.setdefault(domain, []).append(ref)
+    ctx = reading_context(state)
+    profile, out, seen, mine, sent, domains = ctx['profile'], [], ctx['seen'], ctx['mine'], ctx['sent'], ctx['domains']
+    host = imap_host(profile)
     problem = None
     try:
+        if mailboxes.main_via_thunderbird(state):  # Thunderbird's add-on hands that mailbox's mail over itself
+            raise Skip()
         with reach(connect, host) as box:
             box.login(os.environ.get('FDB_SMTP_USER') or profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '')
             for folder in mail_folders():
@@ -526,6 +521,8 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
                 for folder in other_folders(box)[1:]:
                     if box.select(folder, readonly=True)[0] == 'OK':
                         scan(state, profile, box, sent, mine, seen, domains, out)
+    except Skip:
+        pass
     except imaplib.IMAP4.error as said:
         problem = errors.Oops('Your mailbox said no (' + str(said)[:120] + '). It wants an app password, and mail-app access (IMAP) switched on in your email settings.')
     except Exception as failed:  # the other addresses are still read; then this is raised as it was
@@ -542,6 +539,80 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     return out
 
 
+class Skip(Exception):
+    """Nothing to read here."""
+
+
+def reading_context(state):
+    """What reading any mailbox needs: your addresses, the requests that went out, the broker domains that each name one
+    open request, the letters' own Message-IDs, and the mail already read."""
+    profile = person.need_profile(state)
+    mine = {address.lower() for address in person.own_emails(profile)}
+    sent = {ref: r for ref, r in state['requests'].items() if r['sent_at'] and r['state'] != 'draft'}
+    domains = {}
+    for ref, request in sent.items():
+        broker = state['brokers'][request['broker']]
+        found = {addresses.email_domain(broker.get('email'))}
+        found |= set(helpdesk_names(addresses.email_domain(broker.get('email'))))
+        if by_form(request):  # a form-only broker may have no letter address: its own website domains count
+            found |= {d for d in formcheck.their_domains(broker) if not any(under(d, host) for host in formcheck.FORM_HOSTS)}
+        for domain in sorted(d for d in found if d):
+            if request['state'] not in CLOSED and domain not in SHARED_MAIL | {a.split('@')[-1] for a in mine} and ref not in domains.get(domain, []):
+                domains.setdefault(domain, []).append(ref)
+    by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
+    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'by_id': by_id, 'seen': set(state.get('read', []))}
+
+
+def choose(ctx, head, arrived, quotes_ref, lookup):
+    """Whether a message is about your requests, from its headers: (ref, how, fallback), or None. `arrived` is when it
+    came, in seconds, or None. Most precise first: a reference in the subject, a reply to one of your letters, a bounce,
+    the domain of a broker with an open request that no other open request shares (from the day before its letter went
+    out), a privacy-form service, and last a reference quoted in the text."""
+    sent, sender = ctx['sent'], addresses.sender(head['From'])
+    if (head['Message-ID'] or '').strip() in ctx['seen'] or yours(ctx['profile'], ctx['mine'], sender):
+        return None
+    ref = next((r for r in re.findall(r'req-[0-9a-f]{8}', str(head['Subject']).lower()) if r in sent), None)
+    answers = {ctx['by_id'][i] for i in re.findall(r'<([^<>]+)>', (str(head['In-Reply-To'] or '') + ' ' + str(head['References'] or '')).lower()) if i in ctx['by_id']}
+    refs = [r for r in ctx['domains'].get(addresses.plain_domain(sender), []) if not arrived or arrived >= sent[r]['sent_at'] - clock.DAY]
+    if ref:
+        return ref, 'subject', None
+    if len(answers) == 1:  # a reply to your letter, whatever its subject and wherever it comes from
+        return None, 'replied', None
+    if sender.split('@')[0] in DAEMONS:  # a bounce comes back to the mailbox that sent the letter, never to your other addresses
+        return None if lookup else (None, 'bounce', refs[0] if len(refs) == 1 else None)
+    if len(refs) == 1:
+        return refs[0], 'domain', None
+    if form_service(sender):  # OneTrust and the like write for many brokers: the mail names which
+        return None, 'service', None
+    if quotes_ref:
+        return None, 'text', None
+    return None
+
+
+def place_message(state, raw, lookup=False, ctx=None):
+    """One whole message, from any mailbox (Thunderbird hands them over one at a time): read for your requests exactly
+    as a message found by IMAP is. Returns what it found, or None when it is not about your requests."""
+    ctx = ctx or reading_context(state)
+    try:
+        head = email.message_from_bytes(raw, policy=email.policy.default)
+        try:
+            arrived = email.utils.parsedate_to_datetime(str(head['Date'])).timestamp() if head['Date'] else None
+        except (TypeError, ValueError, IndexError):
+            arrived = None
+        chosen = choose(ctx, head, arrived, b'req-' in raw.lower(), lookup)
+    except Exception:
+        return None
+    if not chosen:
+        return None
+    ref, how, fallback = chosen
+    try:
+        return read_message(state, ctx['profile'], ctx['sent'], ctx['mine'], ctx['seen'], ref, how, raw, fallback, lookup)
+    except Exception as problem:  # one odd message never stops the rest
+        return unreadable(state, ctx['sent'], ctx['seen'], ref, raw, problem)
+    finally:
+        state['read'] = sorted(ctx['seen'])
+
+
 def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     """Read the folder selected now: what is about your requests is acted on, and listed in `out`."""
     # One search for everything since the first letter went out, and three header lines of each; the matching is
@@ -550,7 +621,9 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     first = min((r['sent_at'] for r in sent.values()), default=0)
     status, found_ids = box.search(None, 'SINCE', imap_day(first)) if sent else ('OK', [b''])
     numbers = (found_ids[0] or b'').split() if status == 'OK' and found_ids else []
-    wanted, by_id = [], {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
+    wanted = []
+    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'seen': seen,
+           'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}
     # Mail that carries a reference only in its text: a privacy service's "your request is complete" quotes it there.
     try:
         status, texts = box.search(None, 'SINCE', imap_day(first), 'TEXT', 'req-') if numbers else ('NO', None)
@@ -563,30 +636,12 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
                 continue
             try:  # header lines no parser takes are passed over, and the rest still looked at
                 head, arrived = email.message_from_bytes(item[1], policy=email.policy.default), imaplib.Internaldate2tuple(item[0])
-                sender, number = addresses.sender(head['From']), item[0].split()[0]
-                if (head['Message-ID'] or '').strip() in seen or yours(profile, mine, sender):
-                    continue
-                # Most precise first: a reference in the subject, then a bounce, whose copy of the letter carries one,
-                # then the domain of a broker with an open request that no other open request shares, since many
-                # brokers write back without the reference, from the day before its letter went out.
-                ref = next((r for r in re.findall(r'req-[0-9a-f]{8}', str(head['Subject']).lower()) if r in sent), None)
-                answers = {by_id[i] for i in re.findall(r'<([^<>]+)>', (str(head['In-Reply-To'] or '') + ' ' + str(head['References'] or '')).lower()) if i in by_id}
-                refs = [r for r in domains.get(addresses.plain_domain(sender), []) if not arrived or time.mktime(arrived) >= sent[r]['sent_at'] - clock.DAY]
+                number = item[0].split()[0]
+                chosen = choose(ctx, head, time.mktime(arrived) if arrived else None, number in quoting, lookup)
             except Exception:
                 continue
-            if ref:
-                wanted.append((ref, number, 'subject', None))
-            elif len(answers) == 1:  # a reply to your letter, whatever its subject and wherever it comes from
-                wanted.append((None, number, 'replied', None))
-            elif sender.split('@')[0] in DAEMONS:
-                if not lookup:  # a bounce comes back to the mailbox that sent the letter, never to your other addresses
-                    wanted.append((None, number, 'bounce', refs[0] if len(refs) == 1 else None))
-            elif len(refs) == 1:
-                wanted.append((refs[0], number, 'domain', None))
-            elif form_service(sender):  # OneTrust and the like write for many brokers: the mail names which
-                wanted.append((None, number, 'service', None))
-            elif number in quoting:
-                wanted.append((None, number, 'text', None))
+            if chosen:
+                wanted.append((chosen[0], number, chosen[1], chosen[2]))
     for ref, number, how, fallback in wanted:
         raw = next((item[1] for item in box.fetch(number, '(BODY.PEEK[])')[1] if isinstance(item, tuple)), None)
         if raw is None:  # a server may send no body: try again next time
@@ -630,6 +685,8 @@ def read_other_addresses(state, profile, sent, mine, seen, domains, out, connect
     """Read each of your other addresses that is set up for it, read-only. One that fails is noted for it and never
     stops the others, or the run."""
     for address, reader in sorted(mailboxes.readers(state).items()):
+        if mailboxes.route(state, address) != 'direct':  # Thunderbird reads it, or nothing can
+            continue
         secret = mailboxes.password(address)
         if not secret:
             reader['problem'] = 'No saved app password on this computer: run Setup.cmd again to add it.'

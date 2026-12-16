@@ -20,7 +20,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, errors, extension, formcheck, formfill, laws, person, records, roster, storage, tracker
+from . import addresses, clock, errors, extension, formcheck, formfill, laws, mailboxes, person, records, roster, storage, tbridge, tracker
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -134,16 +134,25 @@ def child_env():
 running = threading.Lock()
 
 
+def through_thunderbird(main=False):
+    """Your address for requests (main) or any of yours goes through Thunderbird, which needs no password here."""
+    try:
+        state = storage.load()
+    except Exception:
+        return False
+    return mailboxes.main_via_thunderbird(state) if main else bool(mailboxes.via_thunderbird(state))
+
+
 def run(command, given, runner=subprocess.run):
     """Run one button's command and return what it printed. One at a time: the tool keeps a lock of its own as well."""
     line = arguments(command, given)
     given = dict(given or {})
     if command == 'send' or command == 'auto' and given.get('send'):
-        if not os.environ.get('FDB_SMTP_PASS'):
+        if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird(main=True):
             raise errors.Oops('No app password in this dashboard, so it cannot send. Start the dashboard with its shortcut '
                               'on your desktop, which reads your saved password, or let the daily run send.')
     if command == 'inbox' or command == 'auto' and given.get('inbox'):
-        if not os.environ.get('FDB_SMTP_PASS'):
+        if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird():
             raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. Start it with its shortcut.')
     reply_file = None
     if command == 'reply':
@@ -358,9 +367,26 @@ def snapshot():
                        'sender': s.get('sender', ''), 'subject': s.get('subject', ''), 'day': clock.day(s['at']) if s.get('at') else ''}
                       for s in state.get('strangers', []) if s['ref'] in state['requests']],
         'readers': [{'address': a, 'host': r.get('host', ''), 'problem': r.get('problem', ''), 'read': clock.day(r['last_read']) if r.get('last_read') else ''}
-                    for a, r in sorted((state.get('readers') or {}).items())],
+                    for a, r in sorted((state.get('readers') or {}).items()) if mailboxes.route(state, a) == 'direct'],
+        'thunderbird': thunderbird_panel(state),
         'password': bool(os.environ.get('FDB_SMTP_PASS')), 'next_run': next_run(), 'log': latest_log(), 'today': clock.day(now),
     }
+
+
+def ago(when):
+    gone = max(0, clock.now() - when)
+    return ('just now' if gone < 120 else str(int(gone // 60)) + ' min ago' if gone < 7200 else
+            str(int(gone // 3600)) + ' hours ago' if gone < 2 * clock.DAY else str(int(gone // clock.DAY)) + ' days ago')
+
+
+def thunderbird_panel(state):
+    """Your addresses through Thunderbird: when its add-on last spoke, when each was read, and what is wrong."""
+    found = tbridge.status(state)
+    if not found:
+        return None
+    main = str((state.get('profile') or {}).get('email', '')).lower()
+    return {'seen': ago(found['seen_at']) if found['seen_at'] else '', 'problem': found['problem'], 'waiting': found['waiting'],
+            'addresses': [{'address': a['email'], 'main': a['email'] == main, 'read': ago(a['last_read']) if a['last_read'] else ''} for a in found['addresses']]}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -501,7 +527,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
 .pill.done,.pill.no_record{color:var(--good)}.pill.verify_email{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.bounced,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
-.detail td{background:var(--chip)}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
+.detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .err{color:var(--bad)}a{color:var(--accent)}
@@ -569,7 +595,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
       <div id="ignored" class="small"></div>
     </div>
     <div class="group"><h2>Your other addresses</h2>
-      <div class="muted small">Read only, for broker replies. Nothing is ever sent from them. Add one with Setup.</div>
+      <div class="muted small">Read only, for broker replies. Add one with Setup.</div>
       <div id="readers" class="small"></div>
     </div>
     <div class="group"><h2>You and the tool</h2>
@@ -658,8 +684,14 @@ function strangersPanel(){
 }
 function readersPanel(){
   const box=$('readers');box.innerHTML='';
-  if(!data.readers.length){box.append(el('div',{className:'muted',textContent:'None set up yet.'}));return}
+  const t=data.thunderbird;
+  if(!data.readers.length&&!t){box.append(el('div',{className:'muted',textContent:'None set up yet.'}));return}
   for(const r of data.readers)box.append(el('div',{},el('b',{textContent:r.address}),' ',el('span',{className:r.problem?'err':'muted',textContent:r.problem||(r.read?'read '+r.read+', OK':'not read yet')})));
+  if(!t)return;
+  for(const a of t.addresses)box.append(el('div',{},el('b',{textContent:a.address}),' ',el('span',{className:'muted',textContent:'via Thunderbird'+(a.main?', sends your letters':'')+', '+(a.read?'read '+a.read:'not read yet')})));
+  box.append(el('div',{className:'muted',textContent:'Thunderbird add-on: '+(t.seen?'connected '+t.seen:'not connected yet')}));
+  if(t.waiting)box.append(el('div',{textContent:'Waiting for Thunderbird to send: '+t.waiting+(t.waiting==1?' letter':' letters')}));
+  if(t.problem)box.append(el('div',{className:'err',textContent:t.problem}));
 }
 function queue(){
   $('bm').href=data.bookmark||'#';

@@ -225,6 +225,12 @@ def do_forms(state, limit=10, match=''):
 
 
 def do_send(state, limit=20):
+    person.need_profile(state)
+    if mailboxes.main_via_thunderbird(state):
+        tracker.send_all(state, limit)
+        waiting = len(tracker.to_send(state, limit))
+        print((str(waiting) + ' waiting. ' + tracker.THUNDERBIRD_SENDS) if waiting else 'Nothing is waiting to be sent.')
+        return
     if not outbound.smtp_host(person.need_profile(state)):  # a provider it does not know (issue #44): ask, the way it asks for the password
         host = prompts.ask('Sending (SMTP) server for ' + addresses.email_domain(state['profile']['email']) + ', from your provider\'s help pages (Enter if you do not know it)')
         if host:  # never guessed; kept for this run only, so "inbox" in the same session finds it too
@@ -289,12 +295,14 @@ def do_chase(state):
 
 def do_inbox(state):
     missing = []
-    found = inbound.inbox(state, None if not inbound.imap_host(person.need_profile(state)) or os.environ.get('FDB_SMTP_PASS') else prompts.read_prompt('App password for ' + state['profile']['email'] + ' (not saved): ', secret=True), missing=missing)
+    found = inbound.inbox(state, None if not inbound.imap_host(person.need_profile(state)) or os.environ.get('FDB_SMTP_PASS') or mailboxes.main_via_thunderbird(state) else prompts.read_prompt('App password for ' + state['profile']['email'] + ' (not saved): ', secret=True), missing=missing)
     print('\n\n'.join(item['broker'] + ': ' + item['meaning'] for item in found) or 'No new replies.')
     if missing:
         print('\n' + inbound.MISSING_FOLDERS + ', '.join(missing))
     if any(item['answer'] and item['answer'].get('to', True) for item in found):
         print('\nYour answers are written. Send them from your send page, or run "send":\n  ' + pages.write_send_page(state))
+    for item in formcheck.find_forms_in_policies(state):
+        print('\n' + item['broker'] + ': their form link was only their privacy policy. The request form it links to is now on your forms page:\n  ' + item['form'])
 
 
 def do_more(state):

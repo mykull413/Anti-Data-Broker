@@ -1,0 +1,225 @@
+// Anti Data Broker add-on for Thunderbird.
+//
+// Thunderbird signs in to the addresses the tool cannot reach itself (Outlook.com, Hotmail, Yahoo and AOL without an
+// app password). This add-on hands the tool the mail in their Inbox and Junk folders, and sends the letters the tool
+// hands it from the address of your requests. It talks only to the tool's own program on this computer ("native
+// messaging"): nothing goes anywhere else. It never moves, deletes, flags or marks a message.
+'use strict';
+
+const HOST = 'anti_data_broker';
+const DAY = 86400000;
+const BATCH = 10;
+const PAUSE = 2000; // between letters, as when the tool sends through Gmail
+const ADDRESS = /^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$/;
+
+function makeBridge(api, timers) {
+  // Called as plain functions: Thunderbird refuses a timer called as a method of another object.
+  timers = timers || {setTimeout: (f, ms) => setTimeout(f, ms), setInterval: (f, ms) => setInterval(f, ms),
+                      clearInterval: (id) => clearInterval(id), clearTimeout: (id) => clearTimeout(id)};
+  const said = (problem) => String((problem && problem.message) || problem) + (problem && problem.stack ? ' | ' + problem.stack : '');
+  let port = null, nextId = 1, setup = null, retry = 5000, busy = false, again = false, every = null, soon = null;
+  const waiting = new Map();
+
+  // A call into Thunderbird that never answers is reported by name, instead of stopping every round after it.
+  function within(name, promise, seconds) {
+    let timer;
+    const late = new Promise((_, fail) => { timer = timers.setTimeout(() => fail(new Error(name + ' did not answer in ' + (seconds || 120) + ' seconds')), (seconds || 120) * 1000); });
+    return Promise.race([promise, late]).finally(() => { if (timers.clearTimeout) timers.clearTimeout(timer); });
+  }
+
+  const step = (text) => ask('report', {stage: text});
+
+  function ask(type, body) {
+    return new Promise((resolve) => {
+      if (!port) return resolve({error: 'not connected'});
+      const id = nextId++;
+      waiting.set(id, resolve);
+      port.postMessage(Object.assign({}, body || {}, {type, id}));
+    });
+  }
+
+  function connect() {
+    port = api.runtime.connectNative(HOST);
+    port.onMessage.addListener((message) => {
+      const answer = waiting.get(message && message.id);
+      if (answer) { waiting.delete(message.id); answer(message); }
+    });
+    port.onDisconnect.addListener(() => {
+      port = null; setup = null;
+      for (const answer of waiting.values()) answer({error: 'disconnected'});
+      waiting.clear();
+      if (every) { timers.clearInterval(every); every = null; }
+      timers.setTimeout(start, retry);
+      retry = Math.min(retry * 2, 30 * 60000);
+    });
+  }
+
+  async function identities() {
+    const out = [];
+    for (const account of await api.accounts.list(false)) {
+      for (const identity of account.identities || []) {
+        if (identity.email) out.push({id: identity.id, email: identity.email.toLowerCase(), accountId: account.id});
+      }
+    }
+    return out;
+  }
+
+  async function start() {
+    try {
+      connect();
+      const info = api.runtime.getBrowserInfo ? await api.runtime.getBrowserInfo() : {};
+      const answer = await ask('hello', {identities: await identities(), thunderbird: info.version || '', version: api.runtime.getManifest().version});
+      if (answer.error) { console.warn('Anti Data Broker:', answer.error); return; }
+      setup = answer; retry = 5000;
+      every = timers.setInterval(cycle, (setup.minutes || 10) * 60000);
+      await cycle();
+    } catch (problem) {
+      console.warn('Anti Data Broker could not start:', problem);
+      await ask('report', {error: 'start: ' + said(problem).slice(0, 1500)});
+    }
+  }
+
+  // One round: read new mail, then send what the tool asks for. Never two rounds at once.
+  async function cycle() {
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      do {
+        again = false;
+        if (!setup) return;
+        await readAll();
+        await sendAll();
+      } while (again);
+    } catch (problem) {
+      console.warn('Anti Data Broker:', problem);
+      await ask('report', {error: said(problem).slice(0, 1500)});
+    } finally {
+      busy = false;
+    }
+  }
+
+  // --- Reading -------------------------------------------------------------------------------------------------------
+
+  async function handedOver() {
+    const saved = await api.storage.local.get('handed');
+    return saved.handed || {};
+  }
+
+  async function remember(handed) {
+    const keep = Date.now() - ((setup && setup.days) || 30) * DAY - 7 * DAY;
+    for (const id of Object.keys(handed)) if (handed[id] < keep) delete handed[id];
+    await api.storage.local.set({handed});
+  }
+
+  async function foldersOf(accountId) {
+    const out = [];
+    for (const use of ['inbox', 'junk']) {
+      for (const folder of await within('folders.query ' + use, api.folders.query({accountId, specialUse: [use]}))) out.push(folder);
+    }
+    return out;
+  }
+
+  async function headersIn(folder, since) {
+    const out = [];
+    let page = await within('messages.query', api.messages.query({folderId: folder.id, fromDate: since}), 300);
+    for (;;) {
+      out.push(...page.messages);
+      if (!page.id) break;
+      page = await within('messages.continueList', api.messages.continueList(page.id), 300);
+    }
+    return out;
+  }
+
+  function base64(binary) {
+    return typeof btoa === 'function' ? btoa(binary) : Buffer.from(binary, 'binary').toString('base64');
+  }
+
+  async function readAll() {
+    const handed = await handedOver();
+    const since = new Date(Date.now() - setup.days * DAY);
+    for (const address of setup.addresses) {
+      await step(address.email + ': looking for its Inbox and Junk folders');
+      const fresh = [], folders = await foldersOf(address.accountId);
+      let seen = 0;
+      for (const folder of folders) {
+        await step(address.email + ': listing ' + (folder.path || folder.name || folder.id));
+        for (const header of await headersIn(folder, since)) {
+          seen++;
+          if (header.headerMessageId && !handed[header.headerMessageId]) fresh.push(header);
+        }
+      }
+      await ask('report', {account: address.email, folders: folders.map((f) => f.path || f.name || String(f.id)), messages: seen, fresh: fresh.length});
+      if (!fresh.length) { await ask('mail', {account: address.email, items: []}); continue; }
+      const known = await ask('known', {ids: fresh.map((h) => h.headerMessageId)});
+      if (known.error) return;
+      const wanted = new Set(known['new'] || []);
+      for (const header of fresh) if (!wanted.has(header.headerMessageId)) handed[header.headerMessageId] = Date.now();
+      const todo = fresh.filter((h) => wanted.has(h.headerMessageId));
+      for (let at = 0; at < todo.length; at += BATCH) {
+        const items = [], ids = [];
+        for (const header of todo.slice(at, at + BATCH)) {
+          ids.push(header.headerMessageId);
+          if (header.size && header.size > setup.max_bytes) continue;
+          try {
+            items.push({raw: base64(await within('messages.getRaw', api.messages.getRaw(header.id, {data_format: 'BinaryString'}), 180))});
+          } catch (problem) { // not downloaded and the server is out of reach: tried again next round
+            ids.pop();
+          }
+        }
+        const answer = await ask('mail', {account: address.email, items});
+        if (answer.error) return;
+        for (const id of ids) handed[id] = Date.now();
+        await remember(handed);
+      }
+    }
+    await remember(handed);
+  }
+
+  // --- Sending -------------------------------------------------------------------------------------------------------
+
+  const pause = (ms) => new Promise((done) => timers.setTimeout(done, ms));
+
+  async function sendAll() {
+    if (!setup.addresses.some((a) => a.main)) return;
+    for (;;) {
+      const answer = await ask('outgoing');
+      if (answer.error || !answer.letter) return;
+      if (!(await send(answer.letter))) return;
+      await pause(PAUSE);
+    }
+  }
+
+  async function send(letter) {
+    const failed = async (error) => { await ask('send_failed', {ref: letter.ref, label: letter.label, error}); return false; };
+    const identity = setup.addresses.find((a) => a.email === String(letter.identity || '').toLowerCase());
+    if (!identity) return failed('Thunderbird has no account for ' + letter.identity + '.');
+    if (!ADDRESS.test(String(letter.to || ''))) return failed('The address to write to is not one email address.');
+    const details = {identityId: identity.identityId, to: [letter.to], subject: String(letter.subject || ''),
+                     isPlainText: true, plainTextBody: String(letter.body || '')};
+    if (letter.from && String(letter.from).toLowerCase() !== identity.email) details.from = letter.from;
+    let tab;
+    try {
+      tab = await api.compose.beginNew(details);
+      try { await api.windows.update(tab.windowId, {state: 'minimized'}); } catch (ignored) { /* it is sent either way */ }
+      const done = await api.compose.sendMessage(tab.id, {mode: 'sendNow'});
+      return (await ask('sent', {ref: letter.ref, label: letter.label, headerMessageId: (done && done.headerMessageId) || ''})).ok !== false;
+    } catch (problem) {
+      return failed(String((problem && problem.message) || problem));
+    }
+  }
+
+  function newMail() {
+    if (soon) return;
+    soon = timers.setTimeout(() => { soon = null; cycle(); }, 30000);
+  }
+
+  return {start, cycle, newMail, ask, state: () => ({setup, busy, port})};
+}
+
+if (typeof module !== 'undefined') {
+  module.exports = {makeBridge};
+} else {
+  const bridge = makeBridge(messenger);
+  messenger.messages.onNewMailReceived.addListener(bridge.newMail);
+  bridge.start();
+}

@@ -1,7 +1,8 @@
 """Setup on Windows (Setup.cmd runs this with the Python inside the program folder) and the daily run the task starts.
 
 Setup: check where the folder sits, clear the download mark, bring over an earlier version's records if asked, your
-details, the app password (saved encrypted), a mailbox test, the daily task and a desktop shortcut."""
+details, the app password (saved encrypted), a mailbox test, Thunderbird and its add-on for the addresses that need
+it, the daily task and a desktop shortcut."""
 
 import getpass
 import os
@@ -10,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import errors, mailboxes, moving, storage, winsys
+from . import errors, mailboxes, moving, storage, tbridge, winsys
 
 
 def ask(question, default=True):
@@ -58,39 +59,47 @@ def install(limit=40, at='09:00'):
         print('Setup stopped before your details were saved. Run Setup.cmd again.')
         return 1
 
-    heading('2. App password for the sending mailbox')
-    print('The tool sends from that mailbox with an "app password": a code just for this tool, not your normal password.\n'
-          'For Gmail:\n'
-          '  1. Sign in to the sending Gmail account in your browser.\n'
-          '  2. Turn on 2-Step Verification:  https://myaccount.google.com/signinoptions/twosv\n'
-          '  3. Create an app password:       https://myaccount.google.com/apppasswords\n'
-          '     Name it ' + winsys.APP_NAME + ' and copy the 16-letter code it shows.\n'
-          '  4. Paste it below (right-click pastes). Nothing shows as you type; that is normal.\n'
-          'Other providers: Outlook, Yahoo and iCloud have app passwords in their security settings too.\n'
-          'The code is saved encrypted, so only your Windows account on this PC can read it.')
-    if winsys.secret_file().is_file() and not ask('An app password is already saved. Replace it?', False):
-        print('Keeping the saved one.')
+    if mailboxes.main_via_thunderbird(storage.load()):
+        heading('2. Your address sends and reads through Thunderbird')
+        print(storage.load()['profile']['email'] + ' takes no app password from this tool. Thunderbird signs in to it and our add-on'
+              ' sends and reads for the tool; that is step 4.')
     else:
-        while True:
-            typed = ''.join(getpass.getpass('App password: ').split())
-            if typed:
-                break
-            print('Nothing was pasted. Paste the code, then press Enter.')
-        winsys.save_password(typed)
-        typed = None
-        print('Saved.')
+        heading('2. App password for the sending mailbox')
+        print('The tool sends from that mailbox with an "app password": a code just for this tool, not your normal password.\n'
+              'For Gmail:\n'
+              '  1. Sign in to the sending Gmail account in your browser.\n'
+              '  2. Turn on 2-Step Verification:  https://myaccount.google.com/signinoptions/twosv\n'
+              '  3. Create an app password:       https://myaccount.google.com/apppasswords\n'
+              '     Name it ' + winsys.APP_NAME + ' and copy the 16-letter code it shows.\n'
+              '  4. Paste it below (right-click pastes). Nothing shows as you type; that is normal.\n'
+              'Other providers: Yahoo, AOL and iCloud have app passwords in their security settings too.\n'
+              'The code is saved encrypted, so only your Windows account on this PC can read it.')
+        if winsys.secret_file().is_file() and not ask('An app password is already saved. Replace it?', False):
+            print('Keeping the saved one.')
+        else:
+            while True:
+                typed = ''.join(getpass.getpass('App password: ').split())
+                if typed:
+                    break
+                print('Nothing was pasted. Paste the code, then press Enter.')
+            winsys.save_password(typed)
+            typed = None
+            print('Saved.')
 
-    heading('3. Test the mailbox (reads only, sends nothing)')
-    os.environ.pop('FDB_SMTP_PASS', None)
-    winsys.with_saved_password()
-    try:
-        if cli.main(['inbox']) != 0:
-            print('The mailbox test did not pass. Check the app password and run Setup.cmd again.')
-    finally:
+        print('\n-- Test the mailbox (reads only, sends nothing) --')
         os.environ.pop('FDB_SMTP_PASS', None)
+        winsys.with_saved_password()
+        try:
+            if cli.main(['inbox']) != 0:
+                print('The mailbox test did not pass. Check the app password and run Setup.cmd again.')
+        finally:
+            os.environ.pop('FDB_SMTP_PASS', None)
 
-    heading('4. Replies at your other addresses (read only)')
+    heading('3. Replies at your other addresses (read only)')
     other_addresses()
+
+    heading('4. Addresses through Thunderbird')
+    thunderbird_step()
 
     heading('5. Daily run')
     print('Every day at ' + at + ' it writes up to ' + str(limit) + ' new letters, sends them, reads replies and chases late brokers.\n'
@@ -120,6 +129,53 @@ def install(limit=40, at='09:00'):
     return 0
 
 
+THUNDERBIRD_WAIT = 300
+
+
+def thunderbird_step(read_line=input, wait=THUNDERBIRD_WAIT):
+    """For the addresses the tool cannot sign in to itself: Thunderbird, our add-on, and a check that they talk."""
+    state = storage.load()
+    wanted = mailboxes.via_thunderbird(state)
+    if not wanted:
+        print('Every address of yours is read directly: Thunderbird is not needed.')
+        return True
+    print('These go through Thunderbird: ' + ', '.join(wanted) + '.\n' + mailboxes.THUNDERBIRD_HELP + '\n'
+          'The add-on reads their Inbox and Junk folders' + (' and sends your letters from ' + state['profile']['email'] if mailboxes.main_via_thunderbird(state) else '') +
+          '.\nIt never moves, deletes or marks your mail, and talks only to this tool, on this computer.')
+    while not tbridge.thunderbird_exe():
+        answer = read_line('\nThunderbird is not installed. Install it free from https://www.thunderbird.net, then press Enter (or type skip): ').strip().lower()
+        if answer == 'skip':
+            print('Skipped. Run Setup.cmd again when Thunderbird is installed.')
+            return False
+    try:
+        tbridge.register()
+    except OSError as problem:
+        print('Could not tell Thunderbird where this program is (' + str(problem)[:120] + ').')
+        return False
+    xpi = tbridge.build_xpi()
+    from . import extension
+    copied = extension.to_clipboard(str(xpi))
+    print('\n  1. Open Thunderbird. Add each address above if it is not there yet: menu (three lines), Account Settings,\n'
+          '     Account Actions, Add Mail Account. Sign in in the window your provider shows.\n'
+          '  2. Install the add-on: menu, Add-ons and Themes, the gear button, Install Add-on From File, and choose\n'
+          '     ' + str(xpi) + ('\n     (that path is copied: paste it in the file box)' if copied else '') + '\n'
+          '     Thunderbird asks to let it read your mail, send mail and talk to this program: Add.\n'
+          '  3. Leave Thunderbird open; this setup waits for the add-on to say hello.')
+    started, until = time.time(), time.time() + wait
+    while time.time() < until:
+        info = storage.load().get('thunderbird') or {}
+        if info.get('seen_at', 0) >= started - 5:
+            missing = [a for a in wanted if a not in (info.get('accounts') or [])]
+            if not missing:
+                print('The add-on is connected: ' + ', '.join(wanted) + '.')
+                return True
+            print('The add-on is connected, but Thunderbird has no account for ' + ', '.join(missing) + '. Add it, then restart Thunderbird.')
+            started = time.time()
+        time.sleep(3)
+    print('The add-on has not said hello yet. When it is installed and Thunderbird is open, the dashboard shows it as connected.')
+    return False
+
+
 def other_addresses(read_line=input, read_secret=None):
     """Offer to read each of your other addresses: brokers write there, above all to confirm your email after a form.
     Read only: nothing is ever sent from them."""
@@ -135,6 +191,17 @@ def other_addresses(read_line=input, read_secret=None):
           'Each needs an app password of its own, made in that account\'s security settings.')
     for address in others:
         print('')
+        if mailboxes.route(state, address) == 'thunderbird':
+            if mailboxes.known(mailboxes.domain_of(address)) == mailboxes.MICROSOFT or not ask(address + ' is read through Thunderbird (the next step). Do you have an app password for it instead?', False):
+                print(address + ': through Thunderbird.')
+                continue
+            with storage.one_at_a_time():
+                current = storage.load()
+                mailboxes.set_route(current, address, 'direct')
+                storage.save(current)
+        if mailboxes.route(state, address) == 'none':
+            print(mailboxes.known(mailboxes.domain_of(address)) + ' Skipped.')
+            continue
         if address in mailboxes.readers(state) and mailboxes.password(address):
             if not ask(address + ' is read already. Give it a new app password?', False):
                 continue
@@ -165,6 +232,11 @@ def other_addresses(read_line=input, read_secret=None):
                 print(problem)
                 if attempt < 2 and ask('Try again?'):
                     continue
+                if ask('Read it through Thunderbird instead?'):
+                    with storage.one_at_a_time():
+                        current = storage.load()
+                        mailboxes.set_route(current, address, 'thunderbird')
+                        storage.save(current)
                 break
             with storage.one_at_a_time():
                 current = storage.load()
@@ -186,6 +258,8 @@ def remove():
         print('Deleted the saved app password. Also revoke it in your email account\'s security settings.')
     else:
         print('No saved app password.')
+    if tbridge.unregister():
+        print('Thunderbird no longer starts this program. Remove the Anti Data Broker add-on in Thunderbird\'s Add-ons too.')
     readers = mailboxes.forget_all()
     if readers:
         print('Deleted the ' + str(readers) + ' saved password(s) for reading your other addresses. Revoke those in their account settings too.')
@@ -210,7 +284,7 @@ def daily(limit=40):
             print(line.rstrip('\n'))
 
     winsys.with_saved_password()
-    if not os.environ.get('FDB_SMTP_PASS'):
+    if not os.environ.get('FDB_SMTP_PASS') and not mailboxes.main_via_thunderbird(storage.load()):
         write(time.strftime('%Y-%m-%dT%H:%M:%S') + '  No saved app password: run Setup.cmd first. Running without sending.')
         words = words[:3]
     write('==== ' + time.strftime('%Y-%m-%dT%H:%M:%S') + '  ' + ' '.join(words))
@@ -225,6 +299,10 @@ def daily(limit=40):
     finally:
         os.environ.pop('FDB_SMTP_PASS', None)
     write('==== exit code ' + str(code))
+    if mailboxes.via_thunderbird(storage.load()):  # it reads your mail and sends the letters asked for above
+        note = tbridge.start_minimised()
+        if note:
+            write(note)
     cutoff = time.time() - LOG_DAYS * 86400
     for old in logs.glob('auto-*.log'):
         try:

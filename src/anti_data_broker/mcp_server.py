@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from . import VERSION, errors, formcheck, inbound, laws, pages, person, records, registry, replies, roster, storage, tracker
+from . import VERSION, errors, formcheck, inbound, laws, mailboxes, pages, person, records, registry, replies, roster, storage, tracker
 
 
 TOOLS = [
@@ -109,7 +109,7 @@ def run_tool(name, args):
                          for r in state['requests'].values() if records.form_waiting(r)],
                'page_for_the_person': pages.write_forms_page(state)}
     elif name == 'fdb_check_inbox':
-        if not os.environ.get('FDB_SMTP_PASS'):
+        if not os.environ.get('FDB_SMTP_PASS') and not mailboxes.via_thunderbird(state):
             raise errors.Oops('Reading the mailbox from here needs FDB_SMTP_PASS set to an app password, which only the person can create. Without it, ask them to paste each reply and use fdb_read_reply.')
         missing = []
         found = inbound.inbox(state, missing=missing)
@@ -117,7 +117,7 @@ def run_tool(name, args):
         if any(item['answer'] and item['answer'].get('to', True) for item in found):
             out.update(send_page=pages.write_send_page(state), next='Answers are written, not sent. Show them to the person and ask before fdb_send.')
     elif name == 'fdb_send':
-        if not os.environ.get('FDB_SMTP_PASS'):
+        if not os.environ.get('FDB_SMTP_PASS') and not mailboxes.main_via_thunderbird(state):
             raise errors.Oops('Sending from here needs FDB_SMTP_PASS set to an app password, which only the person can create. Without it, give them the send page: ' + pages.write_send_page(state))
         out = {'sent': tracker.send_all(state, how_many(args, 20))}
         if tracker.held(state):

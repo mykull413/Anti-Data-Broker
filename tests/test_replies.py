@@ -6,12 +6,24 @@ import textwrap
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import cli, clock, errors, inbound, laws, person, records, replies, roster, storage, templates, tracker
+from anti_data_broker import cli, clock, errors, formcheck, inbound, laws, person, records, replies, roster, storage, templates, tracker
 
 from .support import FdbCase
 
 
 class ReplyTests(FdbCase):
+    def test_the_request_portal_a_reply_names_wins_over_the_privacy_policy_it_cites(self):
+        broker = {'name': 'Example Ads', 'website': 'https://www.exampleads.example'}
+        text = ('Thank you for reaching out. As described in our Privacy Policy <https://legal.exampleads.example/privacy/>, we process '
+                'advertising data. If you would like us to delete it, you may submit a request through our Privacy Rights Request '
+                'Portal at: https://exampleads.example/en/privacy-data-request. More on how ads work is available here '
+                '<https://max.exampleads.example/p/how-ads-work>.')
+        self.assertEqual(formcheck.form_link(text, broker, {}), 'https://exampleads.example/en/privacy-data-request')
+        # With only their policy to point to, no form is taken from the reply: the form page stays the one their record names.
+        self.assertEqual(formcheck.form_link(text.split(' If you')[0], broker, {}), '')
+        survey = 'Please submit a request through our portal: https://support.exampleads.example/requests/123/satisfaction/new/abc'
+        self.assertEqual(formcheck.form_link(survey, broker, {}), '')
+
     def test_taken_action_on_a_deletion_request_is_done(self):
         text = ('You are being sent this email because someone using email a@b.example submitted a privacy Deletion '
                 'request to Example (example.com). We have taken action per your request.')
@@ -725,6 +737,8 @@ class ReplyTests(FdbCase):
         result = replies.read_reply(self.state, request['ref'], survey, links=[(site + '/requests/1/satisfaction/new', 'Good, I am satisfied')])
         self.assertNotEqual(result['kind'], 'click_link')
         self.assertEqual(request['verify_link'], site + '/verify?t=1')
+        self.assertFalse([line for line in request['log'] if 'https://' in line], 'the log names the site, not the link')
+        self.assertTrue([line for line in request['log'] if '(link on ' in line], request['log'])
 
     def test_a_second_use_our_form_reply_after_the_form_went_in_changes_nothing(self):
         request = self.sent_request('california')

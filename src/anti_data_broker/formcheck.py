@@ -95,13 +95,77 @@ def form_link(text, broker, profile, ref=''):
     best, score = '', -1
     for found in re.finditer(r'https://[^\s"<>\'\])]+', text):
         url = found.group(0).rstrip('.,;:!?')
-        if not form_host_allowed(url, broker) or any(v in urllib.parse.unquote(url).lower() for v in mine):
+        if not form_host_allowed(url, broker) or any(v in urllib.parse.unquote(url).lower() for v in mine) or re.search(r'satisfaction|survey|feedback|/rate', urllib.parse.urlsplit(url).path, re.I):  # a rate-our-service link is no form
             continue
         before = text[max(0, found.start() - 120):found.start()].lower()
-        points = 3 * bool(re.search(r'delet|eras', before)) + bool(re.search(r'form|portal|request|privacy', before + url.lower())) - bool(re.search(r'opt.?out|unsubscribe', before))
+        path = urllib.parse.urlsplit(url).path.lower()
+        points = (3 * bool(re.search(r'delet|eras', before)) + bool(re.search(r'form|portal|request|privacy', before + url.lower())) - bool(re.search(r'opt.?out|unsubscribe', before))
+                  # Words just before it that hand you a form ("submit a request through our portal at:"), and a path that is one.
+                  + 3 * bool(re.search(r'portal|web ?form|request form|submit (?:a|your) (?:\w+ )?request|(?:fill|complete) (?:out |in )?(?:the|our|this)', before[-90:]))
+                  + 2 * bool(re.search(r'request|form|portal|dsar|rights|opt-?out|delet|erasure', path))
+                  # Their privacy policy is where the registry already points: the reply cites it, it is not the form (issue: AppLovin).
+                  - 4 * bool(re.search(r'polic(?:y|ies)\W{0,3}$', before) or POLICY_PATH.search(path)))
         if points > score:
             best, score = url, points
     return best
+
+
+# The address of a privacy policy, not of a form: /privacy, /privacy-policy, /legal/privacy.html and the like.
+POLICY_PATH = re.compile(r'(?:^|/)(?:privacy|privacy-?policy|privacy-?notice|policy|legal)(?:\.html?|\.aspx?|\.php)?/?$', re.IGNORECASE)
+# The words of a link that hands you their request form, on a policy page.
+FORM_WORDS = re.compile(r'\b(?:web ?form|request form|portal|submit (?:a |your )?(?:\w+ )?request|make a request|exercise (?:your|these) (?:\w+ )?rights|'
+                        r'(?:privacy|data|rights|deletion|consumer) request|delete (?:my|your)|do not sell|opt[- ]?out (?:form|request)|click here to (?:submit|request|opt))', re.IGNORECASE)
+
+
+def looks_like_policy(url):
+    """A link to their privacy policy, where the form, if any, is a link inside it."""
+    parsed = urllib.parse.urlsplit(str(url or ''))
+    return bool(parsed.hostname) and not parsed.fragment and bool(POLICY_PATH.search(parsed.path))
+
+
+def form_on_page(page, url, broker):
+    """The link on one of their pages (their privacy policy) that most looks like their request form, or ''. Only https
+    links on their own site or a privacy form service count; a link back to the same page, a survey, an email address or
+    a download does not."""
+    here = urllib.parse.urldefrag(url)[0].rstrip('/')
+    best, score = '', 2  # it takes more than one weak sign
+    for found in re.finditer(r'<a\b[^>]*?\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a\s*>', page, re.IGNORECASE | re.DOTALL):
+        link = urllib.parse.urldefrag(urllib.parse.urljoin(url, html.unescape(found.group(1).strip())))[0]
+        words = ' '.join(html.unescape(re.sub(r'<[^<>]+>', ' ', found.group(2))).split()).lower()
+        before = ' '.join(html.unescape(re.sub(r'<[^<>]+>', ' ', page[max(0, found.start() - 400):found.start()])).split()).lower()[-160:]
+        path = urllib.parse.urlsplit(link).path.lower()
+        if (link.rstrip('/') == here or not form_host_allowed(link, broker) or re.search(r'satisfaction|survey|feedback|/rate', path)
+                or re.search(r'\.(?:pdf|docx?|zip|png|jpe?g)$', path) or POLICY_PATH.search(path)):
+            continue
+        host = (urllib.parse.urlsplit(link).hostname or '').lower()
+        points = (3 * bool(FORM_WORDS.search(words)) + 2 * bool(re.search(r'request|form|portal|dsar|rights|opt-?out|delet|erasure|do-?not-?sell', path))
+                  + 2 * bool(re.search(r'delet|eras', words + ' ' + path)) + 2 * any(host == h or host.endswith('.' + h) for h in FORM_HOSTS)
+                  + bool(FORM_WORDS.search(before)) - 2 * bool(re.search(r'cookie|unsubscribe|newsletter|careers?|press', words + ' ' + path)))
+        if points > score:
+            best, score = link, points
+    return best
+
+
+POLICY_LOOKS = 10  # policy pages read in one go, at most: each is one page fetched from their site
+
+
+def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
+    """For forms waiting on you whose link is only their privacy policy: read that page once, on their own site, and
+    keep the request form it links to. Nothing about you is sent, and a page that cannot be read changes nothing."""
+    found = []
+    for request in [r for r in state['requests'].values() if records.form_waiting(r) and not r.get('policy_read')
+                    and looks_like_policy(request_form(state, r))][:most]:
+        broker, url = state['brokers'][request['broker']], request_form(state, request)
+        request['policy_read'] = clock.day(clock.now())
+        try:
+            link = form_on_page((read or read_page)(url, broker), url, broker)
+        except (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
+            continue
+        if link:
+            request['form_url'] = link
+            records.log(request, 'Their form link was their privacy policy; the request form it links to is ' + link + '.')
+            found.append({'ref': request['ref'], 'broker': broker['name'], 'form': link})
+    return found
 
 
 class StayOnTheirSite(urllib.request.HTTPRedirectHandler):
@@ -324,6 +388,15 @@ def form_check(state, ref, url=''):
     url = given or request_form(state, request)
     if not url:
         raise errors.Oops(broker['name'] + ' has no form page on record. Give its address.')
+    if not given and looks_like_policy(url):  # their privacy policy, not a form: the form is a link inside it
+        try:
+            inside = form_on_page(read_page(url, broker), url, broker)
+        except (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
+            inside = ''
+        request['policy_read'] = clock.day(clock.now())
+        if inside:
+            request['form_url'] = url = inside
+            records.log(request, 'Their form link was their privacy policy; the request form it links to is ' + inside + '.')
     try:
         found = check_form(url, broker, read=lambda page, whose: read_page(page, whose, given))
     except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as problem:

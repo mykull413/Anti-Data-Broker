@@ -4,7 +4,7 @@ import argparse
 import os
 import sys
 
-from . import commands, dashboard, errors, extension, formfill, install, mcp_server, menu, moving, prompts, registry, replies, roster, storage, tracker, winsys
+from . import commands, dashboard, errors, extension, formfill, install, mcp_server, menu, moving, prompts, registry, replies, roster, storage, tbridge, tracker, winsys
 
 
 # Every command: its name, what it does, and what it takes.
@@ -34,6 +34,8 @@ COMMANDS = [
     ('fill', 'open each broker form in a browser and fill in your details; you do the CAPTCHA and press submit', [('--limit', dict(type=int, default=10)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
     ('dashboard', 'a page in your browser: where everything stands, and a button for every command', [('--port', dict(type=int, default=0, help='a fixed port; default: any free one')), ('--no-browser', dict(action='store_true', help='print the address instead of opening it'))]),
     ('update-list', '(maintainers) write the bundled brokers.json', [('file', dict(nargs='?', default=str(registry.BUNDLED_LIST))), ('--from', dict(dest='files', action='append', default=[], metavar='KEY=FILE', help='a registry file downloaded by hand, for example or=oregon.csv'))]),
+    ('tbhost', 'started by Thunderbird: talks to the Anti Data Broker add-on', []),
+    ('tbtest', 'send a test letter to yourself through Thunderbird, or see how it went', []),
     ('sent', 'record that you sent drafts yourself', [('refs', dict(nargs='+', help='references, or "all"; REF:LABEL when several emails wait for one request'))]),
     ('reply', 'read a broker reply and get your answer', [('ref', dict(nargs='?', help='the req-... reference; leave out if the reply contains it')), ('file', dict(nargs='?', help='file with the reply text; otherwise paste it'))]),
     ('chase', 'reminders and complaint routes', []), ('share', 'print what you taught it, with nothing about you in it, to post as an issue', []),
@@ -50,7 +52,7 @@ COMMANDS = [
 ]
 
 # Still there and still working, but left out of --help: tools for maintainers and power users, not for family setups.
-HIDDEN = {'persona', 'mcp', 'update-list', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger'}
+HIDDEN = {'tbhost', 'tbtest', 'persona', 'mcp', 'update-list', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger'}
 
 
 def main(argv=None):
@@ -94,6 +96,8 @@ def run_cli(argv=None):
         return commands.attempt(lambda: commands.do_persona(args.action, args.name, args.minutes, args.show))
     if args.command == 'install':  # runs setup and the rest itself, each taking the lock as it needs
         return install.remove() if args.remove else install.install(args.limit, args.at)
+    if args.command == 'tbhost':  # Thunderbird started it: it takes the lock for each message, and prints nothing
+        return tbridge.serve()
     if args.command == 'daily':
         return install.daily(args.limit)
     if args.command == 'bring-over':  # moves a whole state in: loading and saving one here would write over it
@@ -122,6 +126,7 @@ def run_command(args):
         'ignore': lambda: print(roster.ignore_broker(state, args.which, args.undo)),
         'stranger': lambda: commands.do_stranger(state, args.key, args.answer),
         'saved': lambda: commands.do_saved(state),
+        'tbtest': lambda: print(tbridge.do_test(state)),
         'opened': lambda: print(formfill.form_opened(state, args.ref)),
         'readers': lambda: commands.do_readers(state, args.action, args.address, args.server),
         'fill': lambda: print('\nSubmitted: ' +(', '.join(formfill.fill_forms(state, args.limit, args.match)) or 'nothing')),

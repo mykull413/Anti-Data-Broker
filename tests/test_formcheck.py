@@ -220,6 +220,46 @@ class FormCheckTests(FdbCase):
         self.assertEqual(formcheck.form_link('Confirm: https://broker1.example.com/confirm/avery@example.com', broker, profile), '')
         self.assertEqual(formcheck.form_link('See https://broker1.example.com/req-1a2b3c4d/form', broker, profile, 'req-1a2b3c4d'), '')
 
+    POLICY_PAGE = (
+        '<html><body><h1>Privacy Policy</h1><a href="/privacy">Privacy Policy</a> <a href="/cookies">Cookie settings</a>'
+        '<p>Read our <a href="https://www.broker1.example.com/terms">terms</a>.</p>'
+        '<h2>Your rights</h2><p>To exercise your rights, including deletion, '
+        '<a href="https://privacyportal.onetrust.com/webform/abc/def">submit a request</a> or email us.</p>'
+        '<a href="https://tracker.example.net/privacy-request">Privacy request</a>'
+        '<a href="/files/policy.pdf">Download this policy</a></body></html>')
+
+    def test_the_request_form_is_found_inside_a_privacy_policy(self):
+        broker = {'name': 'Broker One', 'website': 'https://www.broker1.example.com'}
+        url = 'https://www.broker1.example.com/privacy'
+        self.assertTrue(formcheck.looks_like_policy(url))
+        self.assertTrue(formcheck.looks_like_policy('https://legal.broker1.example.com/privacy-policy/'))
+        self.assertFalse(formcheck.looks_like_policy('https://privacy.broker1.example.com/privacy/#/verify-email'), 'a portal that runs in the page')
+        self.assertFalse(formcheck.looks_like_policy('https://www.broker1.example.com/privacy/delete-my-data'))
+        # The link that hands you a form, not the page itself, its cookies, a stranger's site, or a download.
+        self.assertEqual(formcheck.form_on_page(self.POLICY_PAGE, url, broker), 'https://privacyportal.onetrust.com/webform/abc/def')
+        self.assertEqual(formcheck.form_on_page('<a href="/terms">Terms</a><a href="/about">About us</a>', url, broker), '', 'nothing that looks like a form')
+
+    def test_a_form_request_with_only_a_policy_link_gets_the_form_inside_it_once(self):
+        request = self.sent_request()
+        broker = self.state['brokers'][request['broker']]
+        request.update(state='form', via='form', form_url='https://' + formcheck.registered_domain(addresses.email_domain(broker['email'])) + '/privacy-policy/')
+        pages_read = []
+        read = lambda url, whose: pages_read.append(url) or self.POLICY_PAGE.replace('broker1.example.com', 'unused.example')
+        found = formcheck.find_forms_in_policies(self.state, read=read)
+        self.assertEqual([f['form'] for f in found], ['https://privacyportal.onetrust.com/webform/abc/def'])
+        self.assertEqual(formcheck.request_form(self.state, request), 'https://privacyportal.onetrust.com/webform/abc/def')
+        self.assertIn('privacy policy', request['log'][-1])
+        self.assertEqual(formcheck.find_forms_in_policies(self.state, read=read), [])
+        self.assertEqual(len(pages_read), 1, 'a policy page is read once')
+        # A page that cannot be read changes nothing, and is not tried again and again.
+        other = self.state['requests'][request['ref']]
+        other.update(form_url='https://' + formcheck.registered_domain(addresses.email_domain(broker['email'])) + '/privacy')
+        other.pop('policy_read')
+        def fail(url, whose):
+            raise urllib.error.URLError('timed out')
+        self.assertEqual(formcheck.find_forms_in_policies(self.state, read=fail), [])
+        self.assertTrue(other['form_url'].endswith('/privacy') and other['policy_read'])
+
     def test_a_use_our_form_reply_keeps_its_link_and_checkform_reads_it(self):
         request = self.sent_request()
         result = replies.read_reply(self.state, request['ref'], 'This mailbox is not monitored. Please submit your deletion request through our privacy portal: https://privacyportal.onetrust.com/webform/t/delete')

@@ -80,15 +80,33 @@ Setup can read those addresses too, with an app password for each one. It finds 
 - A **"your data is deleted"** or **"we have nothing on you"** reply updates the request, as with letters.
 - **Your other addresses** on the dashboard shows when each was last read, or what went wrong.
 
-Some Yahoo accounts no longer offer app passwords at all, and Yahoo lets in only mail apps it has approved, so those can't be read. Forms give brokers the sending address for that reason (see Forms to do).
+Many Yahoo and AOL accounts no longer offer app passwords, and Outlook.com and Hotmail take none at all. Those addresses go **through Thunderbird** instead (below).
 
-Gmail, Yahoo, AOL, AT&T, iCloud, Fastmail, Zoho, GMX, mail.com and Comcast are known. For other providers it checks the domain's mail record. With your OK it also asks Thunderbird's public list of providers, which is sent only the domain. As a last step it asks you for the server name. **Outlook.com and Hotmail addresses can't be read yet**: Microsoft no longer accepts app passwords. **Proton Mail** can't be read either, except through its paid Bridge app.
+Gmail, Yahoo, AOL, AT&T, iCloud, Fastmail, Zoho, GMX, mail.com and Comcast are known. For other providers it checks the domain's mail record. With your OK it also asks Thunderbird's public list of providers, which is sent only the domain. As a last step it asks you for the server name. **Proton Mail** can't be read, except through its paid Bridge app.
 
 To add or remove one later without running Setup again, from a command prompt in this folder:
 
 ```powershell
 .\Setup.cmd readers add you@example.com
 ```
+
+### Addresses through Thunderbird
+
+Outlook.com, Hotmail, Live and MSN addresses, and Yahoo or AOL addresses with no app password, are handled by **Thunderbird**, the free mail app from https://www.thunderbird.net. Those providers let Thunderbird sign in with their own window, and the tool's **Anti Data Broker add-on** for Thunderbird does the rest:
+
+- It hands the tool the mail in those addresses' **Inbox and Junk** folders, and replies are read exactly as Gmail replies are.
+- If the address for your requests is one of these, it also **sends your letters** from it, automatically, as the tool does with Gmail. One letter at a time, only the ones the tool hands it, and each is recorded with its message ID.
+- It never moves, deletes, flags or marks a message, and it talks only to the tool, on this computer. Nothing listens on the network.
+
+Setup (step 4) checks Thunderbird is installed, builds the add-on, and shows you how to add each address in Thunderbird and install the add-on from its file. It then waits for the add-on to connect. The daily run starts Thunderbird minimised when it is not open. Thunderbird has to be open for mail to be read and letters to go; the dashboard shows when the add-on last connected, and anything that went wrong.
+
+To send yourself a test letter through Thunderbird, and later see whether it went:
+
+```powershell
+.\Setup.cmd tbtest
+```
+
+Setup also offers Thunderbird for any address whose app password does not work, and lets you use an app password for Yahoo or AOL if you have one.
 
 ## Stop everything
 

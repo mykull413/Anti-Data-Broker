@@ -2,6 +2,7 @@
 
 import json
 import re
+import urllib.parse
 
 from . import addresses, clock, errors, formcheck, inbound, laws, outbound, person, records, registry, storage, templates, tracker
 
@@ -466,7 +467,7 @@ def read_reply(state, ref, text, links=None):
         if not link and request.get('verify_link'):  # a later mail with no usable link keeps the one you have
             link, elsewhere = request['verify_link'], ''
         request.update(state='verify_email', verify_link=link)
-        records.log(request, 'They want you to confirm your email' + (': ' + link if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
+        records.log(request, 'They want you to confirm your email' + (' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
         result['meaning'] = ('They want you to confirm your email before they act. This tool never clicks links for you. ' + (
             'The link goes to their own website: open it from the dashboard ("Confirm Your Email"), then press "I confirmed it".' if link else
             'Its link goes to ' + elsewhere + ', which is not their website, so it was not kept. Open the email yourself and check where it really goes before you click.' if elsewhere else

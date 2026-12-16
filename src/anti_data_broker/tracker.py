@@ -3,7 +3,7 @@
 import os
 import smtplib
 
-from . import addresses, clock, errors, formcheck, inbound, laws, outbound, pages, person, records, replies, roster, storage, templates
+from . import addresses, clock, errors, formcheck, inbound, laws, mailboxes, outbound, pages, person, records, replies, roster, storage, templates
 
 
 def prepare(state, limit=20, match='', forms=False, everything=False):
@@ -111,24 +111,26 @@ def held(state):
     return {item['ref']: item['broker'] for item in records.unsent(state) if state['brokers'][state['requests'][item['ref']]['broker']].get('unseen')}
 
 
-def send_all(state, limit=20, password=None):
-    """Send what is waiting: follow-ups first, then first letters, up to the limit. Each one is recorded the moment
-    the mail server accepts it and the record is saved, so stopping half way never sends anything twice.
-    An address the server refuses is a bounce, as if they had written back, and never holds up the rest."""
+def to_send(state, limit=20):
+    """What goes out next, in order: follow-ups first, then first letters up to the limit, leaving out the companies
+    nobody has checked. Each carries the address it goes from."""
     profile = person.need_profile(state)
-    items, done = [i for i in records.unsent(state) if i['ref'] not in held(state)], []
+    items = [i for i in records.unsent(state) if i['ref'] not in held(state)]
     items = [i for i in items if i['label'] != 'request'] + [i for i in items if i['label'] == 'request'][:max(0, limit)]  # a negative limit would slice from the end
-    items = [dict(i, sender=person.for_broker(profile, state['brokers'][state['requests'][i['ref']]['broker']])['email']) for i in items]
+    return [dict(i, sender=person.for_broker(profile, state['brokers'][state['requests'][i['ref']]['broker']])['email']) for i in items]
 
-    def accepted(item, bounced=False):
-        request = state['requests'][item['ref']]
-        if bounced:  # as a bounce reply: their form if they have one, otherwise the address is dead
-            records.clear_mail(state, lambda m: m['ref'] == item['ref'], sent=False)
-            request.update(state='form', via='form', body=templates.form_text(profile, request['law'], item['ref'])) if addresses.form_url(state['brokers'][request['broker']]) else request.update(state='bounced')
-            records.log(request, 'Bounced: ' + item['to'] + ' does not exist.')
-            done.append(item['ref'] + ' (bounced: ' + item['to'] + ' does not exist)')
-            storage.save(state)
-            return
+
+def record_send(state, item, bounced=False):
+    """One letter went out (its Message-ID in item['message_id']), or its address was refused. Recorded and saved at
+    once, whichever way it was sent. Returns what to list as done."""
+    profile, done = person.need_profile(state), []
+    request = state['requests'][item['ref']]
+    if bounced:  # as a bounce reply: their form if they have one, otherwise the address is dead
+        records.clear_mail(state, lambda m: m['ref'] == item['ref'], sent=False)
+        request.update(state='form', via='form', body=templates.form_text(profile, request['law'], item['ref'])) if addresses.form_url(state['brokers'][request['broker']]) else request.update(state='bounced')
+        records.log(request, 'Bounced: ' + item['to'] + ' does not exist.')
+        done.append(item['ref'] + ' (bounced: ' + item['to'] + ' does not exist)')
+    else:
         if item.get('message_id'):  # the last few IDs its letters went out with: a bounce that carries one is believed
             request['sent_ids'] = (request.get('sent_ids') or [])[-9:] + [item['message_id']]
         if item['label'] == 'request':
@@ -136,7 +138,28 @@ def send_all(state, limit=20, password=None):
             done.append(item['ref'])
         else:
             done.extend(records.clear_mail(state, lambda m: m['ref'] == item['ref'] and m['label'] == item['label']))
+    storage.save(state)
+    return done
+
+
+THUNDERBIRD_SENDS = 'Your address sends through Thunderbird: it sends these letters the next time it is open, and they show as sent here then.'
+
+
+def send_all(state, limit=20, password=None):
+    """Send what is waiting: follow-ups first, then first letters, up to the limit. Each one is recorded the moment
+    the mail server accepts it and the record is saved, so stopping half way never sends anything twice.
+    An address the server refuses is a bounce, as if they had written back, and never holds up the rest.
+    When your address sends through Thunderbird, this asks the add-on to send them, and returns nothing yet."""
+    profile = person.need_profile(state)
+    if mailboxes.main_via_thunderbird(state):
+        if to_send(state, limit):
+            state['tb_send'] = {'limit': max(0, limit), 'asked_at': int(clock.now()), 'tried': []}
         storage.save(state)
+        return []
+    items, done = to_send(state, limit), []
+
+    def accepted(item, bounced=False):
+        done.extend(record_send(state, item, bounced))
 
     try:
         outbound.smtp_send(profile, items, password, accepted)
@@ -231,6 +254,7 @@ def routine(state, limit=20, send=False, read=False):
         try:
             missing = []
             done['notes'].append(str(len(inbound.inbox(state, missing=missing))) + ' new replies read from your mailbox.')
+            done['notes'] += [item['broker'] + ': the request form inside their privacy policy is now on your forms page.' for item in formcheck.find_forms_in_policies(state)]
             if missing:
                 done['notes'].append(inbound.MISSING_FOLDERS + ', '.join(missing))
         except Exception as problem:  # whatever went wrong there, the rest of the run still happens
@@ -240,7 +264,11 @@ def routine(state, limit=20, send=False, read=False):
     done['reminders_written'], done['complaints_ready'] = len(chased['reminders']), len(chased['complaints'])
     done['waiting_to_send'], done['send_page'], done['forms_page'] = len(records.unsent(state)), pages.write_send_page(state), pages.write_forms_page(state)
     if send:
-        if not os.environ.get('FDB_SMTP_PASS'):
+        if mailboxes.main_via_thunderbird(state):
+            send_all(state, max(limit, 20))
+            if done['waiting_to_send']:
+                done['notes'].append(THUNDERBIRD_SENDS)
+        elif not os.environ.get('FDB_SMTP_PASS'):
             done['notes'].append('Nothing was sent: set FDB_SMTP_PASS to your app password to send on a schedule, or open the send page.')
         else:
             done['sent'] = send_all(state, max(limit, 20))  # letters already waiting go out whatever today's limit for new ones

@@ -179,3 +179,52 @@ def other_addresses(profile):
     """The addresses brokers know you by, other than the mailbox for your requests."""
     mine = str(profile.get('email', '')).strip().lower()
     return [a.strip().lower() for a in str(profile.get('email2') or '').split(',') if a.strip() and a.strip().lower() != mine]
+
+
+# --- Which addresses go through Thunderbird ----------------------------------------------------------------------------
+# Some providers let in only their own sign-in window (Microsoft), and many Yahoo and AOL accounts can no longer make an
+# app password. Thunderbird is a mail app those providers accept, and our add-on for it reads and sends for the tool.
+
+THUNDERBIRD_HELP = ('Thunderbird (free, from https://www.thunderbird.net) signs in to this address with the provider\'s own window, '
+                    'and the Anti Data Broker add-on for it reads and sends for this tool.')
+
+
+def route(state, address):
+    """'direct' (the tool signs in itself, with an app password), 'thunderbird', or 'none' (Proton: no mail app gets in)."""
+    address = str(address).strip().lower()
+    found = known(domain_of(address))
+    if found == PROTON:
+        return 'none'
+    if found == MICROSOFT:
+        return 'thunderbird'
+    chosen = (state.get('routes') or {}).get(address)
+    if chosen in ('direct', 'thunderbird'):
+        return chosen
+    if found in (YAHOO, AOL):  # unless an app password for it is saved already: then it is read as before
+        main = address == str((state.get('profile') or {}).get('email', '')).strip().lower()
+        saved = (storage.home() / storage.SECRET_NAME) if main else secret_file(address)
+        return 'direct' if saved.is_file() else 'thunderbird'
+    return 'direct'
+
+
+def set_route(state, address, how):
+    if how not in ('direct', 'thunderbird'):
+        raise errors.Oops('An address is read directly or through Thunderbird.')
+    state.setdefault('routes', {})[str(address).strip().lower()] = how
+
+
+def own_addresses(state):
+    """The address for your requests, then your other addresses."""
+    profile = state.get('profile') or {}
+    main = str(profile.get('email', '')).strip().lower()
+    return ([main] if main else []) + other_addresses(profile)
+
+
+def via_thunderbird(state):
+    """Your addresses that are read (and, for the address of your requests, sent from) through Thunderbird."""
+    return [a for a in own_addresses(state) if route(state, a) == 'thunderbird']
+
+
+def main_via_thunderbird(state):
+    main = str((state.get('profile') or {}).get('email', '')).strip().lower()
+    return bool(main) and route(state, main) == 'thunderbird'

@@ -529,6 +529,21 @@ class InboxTests(FdbCase):
         other = self.raw_mail('no-reply@m.' + 'onetrust.com', 'Request logged', page.replace('groupleads-site', 'someone-else').replace('Group Leads', 'Someone Else'), '<svc-2@x.example>')
         self.assertEqual(inbound.read_saved_mail(self.state, other)['kind'], 'unmatched')
 
+    def test_a_privacy_service_answering_a_letter_in_the_brokers_name_counts(self):
+        # The letter went by email, and the broker answered through OneTrust, signing with its name and no reference.
+        one, two = self.two_requests()
+        page = ('<html><body><p>Group Leads</p><p>Dear Avery,</p><p>Your privacy request has been received. Your Request ID is '
+                'ZZ12345, please keep this for your records. Select request type: Please delete my personal information</p>'
+                '<p>This email was sent from Group Leads Powered by OneTrust</p></body></html>')
+        sender = 'Group Leads Privacy <no-reply@m.' + 'onetrust.com>'
+        receipt = self.raw_mail(sender, 'Thanks', page.replace('privacy request', 'order').replace('Please delete my personal information', 'Shoes'), '<svc-4@x.example>')
+        # Not about a privacy request: listed for you, nothing changed.
+        self.assertEqual(inbound.place_message(self.state, receipt)['kind'], 'unconfirmed')
+        self.assertEqual(two['state'], 'sent')
+        data = self.raw_mail(sender, '(Request ID: ZZ12345) Request logged successfully', page, '<svc-3@x.example>')
+        found = inbound.place_message(self.state, data)
+        self.assertEqual((found['ref'], two['state'], one['state']), (two['ref'], 'acknowledged', 'sent'))
+
     def test_mail_from_a_sender_it_did_not_know_is_looked_at_again_and_listed_once(self):
         request = self.sent_request('california')
         broker = self.state['brokers'][request['broker']]

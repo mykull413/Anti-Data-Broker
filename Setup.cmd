@@ -1,7 +1,7 @@
 @echo off
 rem Double-click to set up Anti Data Broker: your details, the app password, the daily run and a desktop shortcut.
 rem It installs right here: the program and your records stay in this folder. "Setup.cmd remove" undoes the setup;
-rem "Setup.cmd readers add you@example.com" reads one more of your addresses.
+rem "Setup.cmd readers add you@example.com" reads one more of your addresses; "Setup.cmd tbtest" tests sending through Thunderbird.
 setlocal
 title Anti Data Broker setup
 set "TOP=%~dp0"
@@ -9,6 +9,7 @@ set "ARGS=%*"
 set "CMD=install"
 if /i "%~1"=="remove" set "ARGS=--remove"
 if /i "%~1"=="readers" set "CMD="
+if /i "%~1"=="tbtest" set "CMD="
 
 rem Run from inside the zip, Windows puts the files in a temporary folder it empties later: stop before anything is saved there.
 if not "%TOP:\Temp\=%"=="%TOP%" goto zipped
