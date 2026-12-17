@@ -221,6 +221,13 @@ class FormCheckTests(FdbCase):
         self.assertEqual(formcheck.form_link('Confirm: https://broker1.example.com/confirm/avery@example.com', broker, profile), '')
         self.assertEqual(formcheck.form_link('See https://broker1.example.com/req-1a2b3c4d/form', broker, profile, 'req-1a2b3c4d'), '')
 
+    def test_their_home_page_is_never_taken_for_their_form(self):
+        broker, profile = self.form_broker(), self.state['profile']
+        for home in ('https://broker1.example.com/', 'https://www.broker1.example.com', 'https://broker1.example.com/index.html'):
+            self.assertEqual(formcheck.form_link('Please submit your request using the form on our website ' + home, broker, profile), '', home)
+        portal = 'https://preferences.broker1.example.com/'  # a separate site of theirs can be the form itself
+        self.assertEqual(formcheck.form_link('Please submit your request at ' + portal, broker, profile), portal)
+
     POLICY_PAGE = (
         '<html><body><h1>Privacy Policy</h1><a href="/privacy">Privacy Policy</a> <a href="/cookies">Cookie settings</a>'
         '<p>Read our <a href="https://www.broker1.example.com/terms">terms</a>.</p>'

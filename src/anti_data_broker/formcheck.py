@@ -49,6 +49,17 @@ def asks_for(label, kind=''):
     return what if kind not in FORM_CHOICES or what in ('identity document', 'photo of you', 'region', 'country') else ''
 
 
+def home_page(url, broker):
+    """The front page of their main website (example.com/ or www.example.com/index.html). A separate site of theirs,
+    such as preferences.example.com/, can be the form itself, so it does not count."""
+    def bare(address):
+        host = (urllib.parse.urlsplit(address if '//' in address else 'https://' + address).hostname or '').lower()
+        return host[4:] if host.startswith('www.') else host
+    parsed = urllib.parse.urlsplit(str(url))
+    main = bare(str(broker.get('website') or '')) or registered_domain(bare(str(url)))
+    return parsed.path.strip('/').lower() in ('', 'index.html', 'index.htm', 'index.php', 'home') and not parsed.query and bare(str(url)) == main
+
+
 def registered_domain(host):
     parts = str(host).lower().strip('.').split('.')
     return '.'.join(parts[-3:] if len(parts) > 2 and len(parts[-1]) == 2 and parts[-2] in ('co', 'com', 'org', 'net', 'gov', 'ac') else parts[-2:])
@@ -96,7 +107,8 @@ def form_link(text, broker, profile, ref=''):
     best, score = '', -1
     for found in re.finditer(r'https://[^\s"<>\'\])]+', text):
         url = found.group(0).rstrip('.,;:!?')
-        if not form_host_allowed(url, broker) or any(v in urllib.parse.unquote(url).lower() for v in mine) or re.search(r'satisfaction|survey|feedback|/rate', urllib.parse.urlsplit(url).path, re.I):  # a rate-our-service link is no form
+        # Their home page is no form: it sends you looking, and the first form there may be for something else (issue: a quote form).
+        if home_page(url, broker) or not form_host_allowed(url, broker) or any(v in urllib.parse.unquote(url).lower() for v in mine) or re.search(r'satisfaction|survey|feedback|/rate', urllib.parse.urlsplit(url).path, re.I):  # a rate-our-service link is no form
             continue
         before = text[max(0, found.start() - 120):found.start()].lower()
         path = urllib.parse.urlsplit(url).path.lower()
