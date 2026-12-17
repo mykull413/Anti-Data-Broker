@@ -329,3 +329,57 @@ class AddonTests(FdbCase):
         self.assertIn('no account', result['posted'][8]['error'])
         self.assertEqual(result['calls'].count('compose.sendMessage'), 1, 'the letter from an identity it does not have is never sent')
         self.assertFalse([c for c in result['calls'] if c.startswith('FORBIDDEN')], 'nothing but reading and sending')
+
+
+class SetupWaitTests(BridgeCase):
+    """Setup's Thunderbird step: it waits for the add-on, and a running one is asked to tell its accounts again."""
+
+    def run_step(self, accounts_over_time):
+        """accounts_over_time: what Thunderbird has at each pause, as the add-on would tell it when asked."""
+        from anti_data_broker import extension, install
+        storage.save(self.state)
+        now, pauses, slept = [1000.0], list(accounts_over_time), []
+
+        def pause(seconds):  # time passes; an add-on asked to say hello does, with the accounts it has then
+            if seconds <= 0:
+                return
+            slept.append(seconds)
+            now[0] += seconds
+            with storage.one_at_a_time():
+                state = storage.load()
+                have = pauses.pop(0) if len(pauses) > 1 else pauses[0]
+                if tbridge.wake(state, {})['hello']:
+                    tbridge.handle(state, {'type': 'hello', 'id': 1, 'identities': [{'id': 'i' + str(n), 'email': a} for n, a in enumerate(have)]})
+                    storage.save(state)
+
+        out = io.StringIO()
+        with mock.patch.object(install, 'pause', pause), mock.patch('time.time', lambda: now[0]), \
+                mock.patch.object(tbridge, 'thunderbird_exe', return_value='thunderbird.exe'), mock.patch.object(tbridge, 'register'), \
+                mock.patch.object(tbridge, 'build_xpi', return_value=Path('addon.xpi')), mock.patch.object(extension, 'to_clipboard', return_value=False), \
+                mock.patch('sys.stdout', out):
+            done = install.thunderbird_step(wait=300)
+        return done, out.getvalue(), now[0] - 1000.0, slept
+
+    def test_an_add_on_already_running_is_asked_and_the_steps_stay_up_15_seconds(self):
+        done, said, took, slept = self.run_step([[YAHOO]])
+        self.assertTrue(done)
+        self.assertIn('The add-on is connected: ' + YAHOO, said)
+        self.assertLess(said.index('3. Thunderbird must be running'), said.index('The add-on is connected'))
+        self.assertGreaterEqual(took, 15)
+        self.assertLess(took, 30, 'not the whole 5 minutes')
+
+    def test_a_missing_address_is_said_once_under_the_steps_and_counts_once_added(self):
+        done, said, took, slept = self.run_step([[], [], [], [], [], [], [], [], [YAHOO]])
+        self.assertTrue(done)
+        self.assertEqual(said.count('no account for ' + YAHOO), 1)
+        self.assertLess(said.index('3. Thunderbird must be running'), said.index('no account for'))
+        self.assertNotIn('then restart', said.lower())
+
+    def test_no_add_on_at_all_moves_on_after_the_wait(self):
+        from anti_data_broker import install
+        storage.save(self.state)
+        with mock.patch.object(install, 'pause', lambda s: None), mock.patch('time.time', side_effect=[0, 0] + [400] * 20), \
+                mock.patch.object(tbridge, 'thunderbird_exe', return_value='x'), mock.patch.object(tbridge, 'register'), \
+                mock.patch.object(tbridge, 'build_xpi', return_value=Path('a.xpi')), mock.patch('sys.stdout', io.StringIO()) as out:
+            self.assertFalse(install.thunderbird_step(wait=300))
+        self.assertIn('has not said hello yet', out.getvalue())

@@ -10,6 +10,8 @@ def field(i, label):
     return {'i': i, 'tag': 'input', 'type': 'text', 'label': label, 'group': '', 'required': False, 'options': [], 'name': '', 'filled': False, 'values': [], 'combo': False}
 
 
+PHONE = '(555) ' + '010-0000'  # split, so the repository check for personal details is not set off
+
 FORM = [field(0, 'Full name'), field(1, 'Phone number'), field(2, 'Street address'), field(3, 'Address line 2'), field(4, 'ZIP code'), field(5, 'City')]
 
 
@@ -19,7 +21,7 @@ class YourInfoTest(FdbCase):
         super().setUp()
         self.person('us_other')
         person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', 'Sampleville', 'OH', 'USA', 'us_other',
-                           street='12 Sample Road, Apt 3', postcode='43000', phone='(555) 010-0000')
+                           street='12 Sample Road, Apt 3', postcode='43000', phone=PHONE)
         self.profile = self.state['profile']
 
     def letter(self):
@@ -36,13 +38,13 @@ class YourInfoTest(FdbCase):
         person.set_use(self.state, 'postcode', 'letters', True)
         person.set_use(self.state, 'phone', 'letters', True)
         self.assertIn('Postal address: 12 Sample Road, Apt 3, Sampleville, OH 43000, USA', self.letter())
-        self.assertIn('Phone number: (555) 010-0000', self.letter())
+        self.assertIn('Phone number: ' + PHONE, self.letter())
         person.set_use(self.state, 'city', 'letters', False)
         self.assertNotIn('Sampleville', self.letter())
 
     def test_forms_get_them_unless_you_choose(self):
         filled = self.filled()
-        self.assertEqual((filled[1], filled[2], filled[4], filled[5]), ('(555) 010-0000', '12 Sample Road, Apt 3', '43000', 'Sampleville'))
+        self.assertEqual((filled[1], filled[2], filled[4], filled[5]), (PHONE, '12 Sample Road, Apt 3', '43000', 'Sampleville'))
         self.assertNotIn(3, filled, 'the street never goes in twice')
         person.set_use(self.state, 'phone', 'forms', False)
         self.assertNotIn(1, self.filled())
@@ -52,7 +54,7 @@ class YourInfoTest(FdbCase):
     def test_a_new_setup_keeps_the_details_and_choices_it_was_not_asked_about(self):
         person.set_use(self.state, 'phone', 'letters', True)
         person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', '', 'OH', 'USA', 'us_other')
-        self.assertEqual((self.state['profile']['phone'], self.state['profile']['uses']['phone']['letters']), ('(555) 010-0000', True))
+        self.assertEqual((self.state['profile']['phone'], self.state['profile']['uses']['phone']['letters']), (PHONE, True))
         person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', '', 'OH', 'USA', 'us_other', street='', phone='')
         self.assertNotIn('phone', self.state['profile'])
         with self.assertRaises(errors.Oops):

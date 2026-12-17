@@ -67,11 +67,27 @@ function makeBridge(api, timers) {
     return out;
   }
 
+  // Tell the tool which accounts Thunderbird has. At start, and again when the tool asks (Setup waiting for it) or an
+  // account is added or changed, so a newly added address counts without restarting Thunderbird.
+  async function hello() {
+    const info = api.runtime.getBrowserInfo ? await api.runtime.getBrowserInfo() : {};
+    return ask('hello', {identities: await identities(), thunderbird: info.version || '', version: api.runtime.getManifest().version});
+  }
+
+  async function recheck() {
+    if (!port || !setup) return;
+    try {
+      const answer = await hello();
+      if (answer && !answer.error) setup = answer;
+    } catch (problem) {
+      console.warn('Anti Data Broker could not check its accounts:', problem);
+    }
+  }
+
   async function start() {
     try {
       connect();
-      const info = api.runtime.getBrowserInfo ? await api.runtime.getBrowserInfo() : {};
-      const answer = await ask('hello', {identities: await identities(), thunderbird: info.version || '', version: api.runtime.getManifest().version});
+      const answer = await hello();
       if (answer.error) { console.warn('Anti Data Broker:', answer.error); return; }
       setup = answer; retry = 5000;
       every = timers.setInterval(cycle, (setup.minutes || 10) * 60000);
@@ -109,6 +125,7 @@ function makeBridge(api, timers) {
   async function wake() {
     if (busy || !setup) return;
     const answer = await ask('wake');
+    if (answer && answer.hello) await recheck();
     if (answer && answer.go) await cycle();
   }
 
@@ -235,7 +252,7 @@ function makeBridge(api, timers) {
     soon = timers.setTimeout(() => { soon = null; cycle(); }, 30000);
   }
 
-  return {start, cycle, wake, newMail, ask, state: () => ({setup, busy, port})};
+  return {start, cycle, wake, newMail, ask, recheck, state: () => ({setup, busy, port})};
 }
 
 if (typeof module !== 'undefined') {
@@ -243,5 +260,9 @@ if (typeof module !== 'undefined') {
 } else {
   const bridge = makeBridge(messenger);
   messenger.messages.onNewMailReceived.addListener(bridge.newMail);
+  for (const event of [messenger.accounts && messenger.accounts.onCreated, messenger.accounts && messenger.accounts.onUpdated,
+                       messenger.identities && messenger.identities.onCreated, messenger.identities && messenger.identities.onUpdated]) {
+    if (event && event.addListener) event.addListener(() => setTimeout(bridge.recheck, 2000));
+  }
   bridge.start();
 }

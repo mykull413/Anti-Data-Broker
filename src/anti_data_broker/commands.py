@@ -10,7 +10,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, laws, mailboxes, outbound, pages, person, persona, prompts, records, registry, replies, roster, storage, tbridge, tracker
+from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, outbound, pages, person, persona, prompts, records, registry, replies, roster, storage, tbridge, tracker
 
 
 def pick_place(default, guess=''):
@@ -293,6 +293,7 @@ def do_reply(state, ref=None, file=None):
         number = prompts.menu_number(answer, len(maybe))
         ref = maybe[number - 1] if number else answer
     result = replies.read_reply(state, ref, text)
+    keep.keep(state, result.get('ref') or ref, text=text, kind=result.get('kind', ''), how='pasted')
     print('\n' + result['broker'] + ': ' + result['meaning'])
     if result['answer']:
         answer = result['answer']

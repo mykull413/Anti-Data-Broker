@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Anti Data Broker",
-  "version": "1.4",
+  "version": "1.5",
   "description": "Reads replies from data brokers in your mail and sends your deletion letters for the Anti Data Broker tool on this computer. It never moves, deletes or marks your mail.",
   "browser_specific_settings": {
     "gecko": {

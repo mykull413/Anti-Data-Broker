@@ -648,7 +648,7 @@ def anti_bot(page):
 
 def leave_for_own_browser(state, request, reason):
     request['own_browser'] = reason
-    records.log(request, 'Its form has a ' + reason + ' check, which refuses the helper\'s browser: left for your own browser (dashboard, Forms to do).')
+    records.log(request, 'Its form has a ' + reason + ' check, which refuses the helper\'s browser: left for your own browser (dashboard, Form Submission Tool).')
 
 
 class FormBrowser(browser.Browser):
@@ -720,7 +720,7 @@ def fill_forms(state, limit=10, match='', ask=prompts.read_prompt, window_class=
     waiting = [r for r in matching if not r.get('own_browser')][:max(0, limit)]
     yours = len([r for r in matching if r.get('own_browser')])
     if yours:
-        print(str(yours) + ' form' + 's' * (yours != 1) + ' with a robot check wait for your own browser: open the dashboard, "Forms to do".')
+        print(str(yours) + ' form' + 's' * (yours != 1) + ' with a robot check wait for your own browser: open the dashboard, "Form Submission Tool".')
     if not waiting:
         print('No forms are waiting for the helper.' + ('' if yours else ' Brokers that only take a form show up here after "letters", "forms" or "auto".'))
         return []
@@ -741,7 +741,7 @@ def fill_forms(state, limit=10, match='', ask=prompts.read_prompt, window_class=
                 reason = '' if tried else anti_bot(page)
                 if reason:
                     print('This page has a ' + reason + ' check. Those refuse a browser that a program drives, however you click them,\n'
-                          'so this one is for your own browser: the dashboard lists it under "Forms to do".')
+                          'so this one is for your own browser: the dashboard lists it under "Form Submission Tool".')
                     choice = ask('  [Enter] leave it for your own browser      [t] try here anyway      [q] stop\n> ').strip().lower()
                     if choice == 'q':
                         return submitted

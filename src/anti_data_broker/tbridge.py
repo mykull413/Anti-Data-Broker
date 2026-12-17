@@ -21,7 +21,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import clock, errors, inbound, mailboxes, person, records, storage, tracker
+from . import clock, errors, inbound, keep, mailboxes, person, records, storage, tracker
 
 HOST_NAME = 'anti_data_broker'
 ADDON_ID = 'thunderbird-bridge@anti-data-broker.invalid'
@@ -81,6 +81,7 @@ def hello(state, message):
             have[address] = {'identityId': str(identity.get('id') or ''), 'accountId': str(identity.get('accountId') or '')}
     main = str((state.get('profile') or {}).get('email', '')).strip().lower()
     missing = [a for a in wanted if a not in have]
+    state.pop('tb_hello', None)  # what Setup asked for: the accounts, told again
     info = bridge(state)
     info.update(seen_at=int(clock.now()), thunderbird=str(message.get('thunderbird') or '')[:40], addon=str(message.get('version') or '')[:20],
                 accounts=sorted(a for a in wanted if a in have))
@@ -108,7 +109,7 @@ def known(state, message):
     ctx, new = inbound.reading_context(state), []
     for item in (message.get('items') or [])[:10000]:
         ident = str(item.get('id') or '')
-        if not ident or same_id(ident) in seen:
+        if not ident or same_id(ident) in seen and (ctx['earlier'] is None or keep.key(same_id(ident)) in ctx['earlier']):  # read before, and kept
             continue
         if item.get('fresh') and REPLY.match(str(item.get('subject') or '')) or about_requests(ctx, item, lookup):
             new.append(ident)
@@ -273,9 +274,14 @@ def wake_up(state, what):
     return asked
 
 
+def ask_hello(state):
+    """Ask the add-on to tell its accounts again (it looks every 30 seconds): Setup, when Thunderbird is open already."""
+    state['tb_hello'] = int(clock.now())
+
+
 def wake(state, message):
     """The add-on asks whether a round is wanted now."""
-    return {'go': bool(state.get('tb_wake'))}
+    return {'go': bool(state.get('tb_wake')), 'hello': bool(state.get('tb_hello'))}
 
 
 def begin(state, message):

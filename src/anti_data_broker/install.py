@@ -129,9 +129,15 @@ def install(limit=40, at='09:00'):
     except errors.Oops as problem:
         print(problem)
 
+    from . import extension
+    try:
+        extension.write(storage.load())  # the browser button's folder is ready: the dashboard only has to show how to add it
+    except OSError as problem:
+        print('Could not write the browser button\'s folder (' + str(problem) + '); the dashboard writes it when asked.')
+
     heading('All set')
-    print('Some brokers only take requests through a form on their website. They show under "Forms to fill" in the\n'
-          'dashboard, and its "Set up the browser button" fills those forms in for you with one click.\n'
+    print('Some brokers only take requests through a form on their website. They show under "Forms to Fill" in the\n'
+          'dashboard. Its "Show the setup steps" adds the browser button, which fills those forms in with one click.\n'
           'If you move this folder later, run Setup.cmd again from its new place.\n'
           'To stop the daily run and forget the app password: Setup.cmd remove')
     if ask('Open the dashboard now?'):
@@ -140,6 +146,12 @@ def install(limit=40, at='09:00'):
 
 
 THUNDERBIRD_WAIT = 300
+READ_FOR = 15  # seconds the Thunderbird steps stay on screen at least, before Setup moves on
+
+
+def pause(seconds):
+    if seconds > 0:
+        time.sleep(seconds)
 
 
 def thunderbird_step(read_line=input, wait=THUNDERBIRD_WAIT):
@@ -170,18 +182,29 @@ def thunderbird_step(read_line=input, wait=THUNDERBIRD_WAIT):
           '  2. Install the add-on: menu, Add-ons and Themes, the gear button, Install Add-on From File, and choose\n'
           '     ' + str(xpi) + ('\n     (that path is copied: paste it in the file box)' if copied else '') + '\n'
           '     Thunderbird asks to let it read your mail, send mail and talk to this program: Add.\n'
-          '  3. Leave Thunderbird open; this setup waits for the add-on to say hello.')
-    started, until = time.time(), time.time() + wait
+          '  3. Thunderbird must be running for Anti Data Broker to read and write your emails. It is best to leave it\n'
+          '     running in the background for the daily routine task.\n'
+          '\nWaiting for the add-on to connect (up to ' + str(wait // 60) + ' minutes)...')
+    started, until, asked, told = time.time(), time.time() + wait, 0, None
     while time.time() < until:
+        if time.time() - asked >= 20:  # an add-on already running tells its accounts again; a new one does at start
+            with storage.one_at_a_time():
+                current = storage.load()
+                tbridge.ask_hello(current)
+                storage.save(current)
+            asked = time.time()
         info = storage.load().get('thunderbird') or {}
-        if info.get('seen_at', 0) >= started - 5:
+        if info.get('seen_at', 0) >= started - 1:
             missing = [a for a in wanted if a not in (info.get('accounts') or [])]
             if not missing:
+                pause(READ_FOR - (time.time() - started))  # time to read the steps above
                 print('The add-on is connected: ' + ', '.join(wanted) + '.')
                 return True
-            print('The add-on is connected, but Thunderbird has no account for ' + ', '.join(missing) + '. Add it, then restart Thunderbird.')
-            started = time.time()
-        time.sleep(3)
+            if missing != told:  # said once, under the steps: this keeps checking, and an added account counts
+                print('\nThe add-on is connected, but Thunderbird has no account for ' + ', '.join(missing) + '.\n'
+                      'Add it in Thunderbird (step 1). No restart needed: this notices within a minute.')
+                told = missing
+        pause(3)
     print('The add-on has not said hello yet. When it is installed and Thunderbird is open, the dashboard shows it as connected.')
     return False
 

@@ -13,7 +13,7 @@ import socket
 import ssl
 import time
 
-from . import addresses, clock, errors, formcheck, mailboxes, outbound, person, records, replies, timings
+from . import addresses, clock, errors, formcheck, keep, mailboxes, outbound, person, records, replies, timings
 
 
 def reading_server(sending):
@@ -338,6 +338,7 @@ def read_saved_mail(state, data, name=''):
                            '. Put the request\'s reference at the start of the file\'s name, such as "req-1a2b3c4d yahoo.txt", and read the saved emails again.'}
     found = replies.read_reply(state, ref, text, links=links)
     state['read'] = sorted(seen | {ident})
+    keep.keep(state, ref, data if isinstance(data, bytes) else str(data).encode('utf-8'), ident=ident, kind=found.get('kind', ''), how='saved file')
     return found
 
 
@@ -369,8 +370,12 @@ def read_message(state, profile, sent, mine, seen, ref, how, raw, fallback=None,
     """What one downloaded message means for your requests: an item to list, or None for mail that is not about them.
     Mail about a request from a sender it did not recognise is not counted as read: each run looks at it again, so it
     is acted on once the tool knows who wrote it (a newer version, a corrected address). It is listed only the first time."""
+    if keep_earlier(state, profile, sent, mine, seen, ref, how, raw, fallback):
+        return None
     note = {}
     found = judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, lookup, note)
+    if found and found.get('ref') and note.get('ident'):  # a copy of it, whatever it said, as the outbox keeps letters
+        keep.keep(state, found['ref'], raw, ident=note['ident'], kind=found.get('kind', ''), how=how)
     ident, held = note.get('ident'), state.setdefault('held', [])
     if found and ident and how != 'bounce' and found.get('kind') == 'stranger':
         seen.discard(ident)
@@ -389,7 +394,25 @@ def read_message(state, profile, sent, mine, seen, ref, how, raw, fallback=None,
     return found
 
 
-def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, lookup, note):
+def keep_earlier(state, profile, sent, mine, seen, ref, how, raw, fallback):
+    """While replies read before copies were kept are fetched again: save a copy of one of them, and do nothing else
+    with it, as it was acted on when first read. True when the message was one of those."""
+    skip = keep.earlier(state)
+    if skip is None:
+        return False
+    found = identify(state, sent, ref, how, raw, fallback)
+    if found['ident'] not in seen:
+        return False
+    if keep.key(found['ident']) not in skip:
+        keep.done_with(state, found['ident'])
+        if found['ref'] and not yours(profile, mine, found['sender']):
+            text = str(found['message']['Subject'] or '') + '\n' + found['body']
+            keep.keep(state, found['ref'], raw, ident=found['ident'], kind='bounced' if found['bounce'] else replies.classify(text, state.get('learned', ())), how=found['how'], earlier=True)
+    return True
+
+
+def identify(state, sent, ref, how, raw, fallback):
+    """One message taken apart: who sent it, its ID, whether it is a bounce, and the request it is about, if any."""
     message = email.message_from_bytes(raw, policy=email.policy.default)
     sender, part = addresses.sender(message['From']), message.get_body(('plain', 'html'))
     body = part.get_content() if part else ''
@@ -410,6 +433,12 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
         carried = [r for r in sent if carries_sent_id(sent[r], full)]
         if len(carried) == 1 and (how != 'subject' or carried[0] == ref):
             ref, how = carried[0], 'replied'
+    return {'message': message, 'sender': sender, 'part': part, 'body': body, 'ident': ident, 'full': full, 'bounce': bounce, 'ref': ref, 'how': how}
+
+
+def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, lookup, note):
+    found = identify(state, sent, ref, how, raw, fallback)
+    message, sender, part, body, ident, full, bounce, ref, how = (found[k] for k in ('message', 'sender', 'part', 'body', 'ident', 'full', 'bounce', 'ref', 'how'))
     if ident in seen or yours(profile, mine, sender):
         return None
     note['ident'] = ident
@@ -569,6 +598,7 @@ def reading_context(state):
     """What reading any mailbox needs: your addresses, the requests that went out, the broker domains that each name one
     open request, the letters' own Message-IDs, and the mail already read."""
     profile = person.need_profile(state)
+    keep.start(state)
     mine = {address.lower() for address in person.own_emails(profile)}
     sent = {ref: r for ref, r in state['requests'].items() if r['sent_at'] and r['state'] != 'draft'}
     domains = {}
@@ -583,7 +613,7 @@ def reading_context(state):
             if request['state'] not in CLOSED and domain not in SHARED_MAIL | {a.split('@')[-1] for a in mine} and ref not in domains.get(domain, []):
                 domains.setdefault(domain, []).append(ref)
     by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
-    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'by_id': by_id, 'seen': set(state.get('read', []))}
+    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'by_id': by_id, 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
 
 
 def choose(ctx, head, arrived, quotes_ref, lookup):
@@ -592,7 +622,8 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
     the domain of a broker with an open request that no other open request shares (from the day before its letter went
     out), a privacy-form service, and last a reference quoted in the text."""
     sent, sender = ctx['sent'], addresses.sender(head['From'])
-    if (head['Message-ID'] or '').strip() in ctx['seen'] or yours(ctx['profile'], ctx['mine'], sender):
+    ident = (head['Message-ID'] or '').strip()
+    if ident in ctx['seen'] and (ctx.get('earlier') is None or keep.key(ident) in ctx['earlier']) or yours(ctx['profile'], ctx['mine'], sender):
         return None
     ref = next((r for r in re.findall(r'req-[0-9a-f]{8}', str(head['Subject']).lower()) if r in sent), None)
     answers = {ctx['by_id'][i] for i in re.findall(r'<([^<>]+)>', (str(head['In-Reply-To'] or '') + ' ' + str(head['References'] or '')).lower()) if i in ctx['by_id']}
@@ -645,7 +676,7 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     status, found_ids = box.search(None, 'SINCE', imap_day(first)) if sent else ('OK', [b''])
     numbers = (found_ids[0] or b'').split() if status == 'OK' and found_ids else []
     wanted = []
-    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'seen': seen,
+    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'seen': seen, 'earlier': keep.earlier(state),
            'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}
     # Mail that carries a reference only in its text: a privacy service's "your request is complete" quotes it there.
     try:

@@ -60,22 +60,22 @@ The box at the top holds the details you saved: your name, the address that send
 
 It runs on this PC only (127.0.0.1) and needs a secret key that changes every time it starts, so no website can press its buttons. It runs in the background with no window: press **Stop the dashboard** at the top of the page to close it. Clicking the shortcut while it is running just opens the page again.
 
-### Forms to do
+### Form Submission Tool
 
-Some brokers only take requests through a form on their website. **Forms to do** takes you through them one at a time, in your own browser, which gets through Cloudflare and other robot checks:
+Some brokers only take requests through a form on their website. The **Form Submission Tool** (press the Forms to Fill tile) takes you through them one at a time, in your own browser, which gets through Cloudflare and other robot checks:
 
-1. Once: press **Set up the browser button**. Then:
-   - open `chrome://extensions` (in Edge, `edge://extensions`)
+1. Once: Setup already made the browser button. Press **Show the setup steps** to add it to your browser:
+   - open `chrome://extensions` (in Edge, `edge://extensions`; in Opera, `opera://extensions`)
    - turn on **Developer mode**
    - click **Load unpacked** and choose the folder it shows (`data\browser-extension` inside this folder; the path is already copied for you)
    - pin **Anti Data Broker form filler** to the toolbar
    
    The tool keeps it up to date, so you never load it again. No extension? Drag the **Fill this form** bookmark instead.
-2. Press **Open their form**, then click the browser button. Your details go in, and the button knows which broker it is, even when the form is on another company's site. Anything left for you is outlined orange and listed in a small box.
+2. Press **Open Form**, then click the browser button. Your details go in, and the button knows which broker it is, even when the form is on another company's site. Anything left for you is outlined orange and listed in a small box.
    - The email box gets the sending address, so their reply and any "confirm your email" land in the mailbox the tool reads.
    - The request text, in the form's message box, names your other addresses and asks them to search for and delete records under those too.
    - A form with no message box gets the address they know you by instead, so they can still find you. Its reply goes to that address.
-3. Do the check, press their submit button, then press **Submitted**. The next form comes up.
+3. Do the check, press their submit button, then press **Form Submitted**. The next form comes up. **Previous** and **Next** move through the list.
 
 The bookmark holds your name, emails, place and the request texts, and sends them nowhere. If browser sync is on, your bookmarks (this one included) are copied to your account like any other bookmark.
 
@@ -95,6 +95,13 @@ The bookmark holds your name, emails, place and the request texts, and sends the
 - **Recent changes** lists what you pressed on a request (Submitted, Form demands ID, Form not for my state, I confirmed it, Ignore, Write again), newest first. Click a name to find that request in the table.
 - **Undo** puts a request back exactly as it was before that click. It only works while nothing else has happened to the request since, such as a reply being read or an email going out, because undoing then would lose that. An email that really went can't be taken back.
 - **Write again**, under Selected request, puts the deletion letter back on your send page. Type a new address first if the old one bounced or was wrong; it becomes the broker's address from then on. The letter goes when you press Send, and their time to answer starts again then.
+
+### Copies of everything
+
+- Every letter, reminder and answer the tool writes is saved in the `outbox` folder of your data folder.
+- Every broker reply it reads is saved whole in the `replies` folder, named by request and date (`req-1a2b3c4d-2026-12-15-....eml`; open it with any mail program). Replies you paste are saved as `.txt`. Each request also lists its replies: who wrote, when, the subject and what it said.
+- On the dashboard, open a request: each line of its log about a letter or a reply has a **View** button that opens the saved email in your mail program. Replies saved but not named in the log are listed at the end of it.
+- Replies read before copies were kept are fetched once more from your mailboxes, saved, and not acted on again. Through Thunderbird this happens over the next few days, while Thunderbird is open.
 
 ### Replies at your other addresses
 

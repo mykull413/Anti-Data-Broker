@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from . import VERSION, errors, formcheck, inbound, laws, mailboxes, pages, person, records, registry, replies, roster, storage, tracker
+from . import VERSION, errors, formcheck, inbound, keep, laws, mailboxes, pages, person, records, registry, replies, roster, storage, tracker
 
 
 TOOLS = [
@@ -57,6 +57,13 @@ def how_many(args, default):
     return number
 
 
+def kept_reply(state, ref, text):
+    """A reply handed over by an assistant: read, and a copy kept like any other."""
+    result = replies.read_reply(state, ref, text)
+    keep.keep(state, result.get('ref') or ref, text=text, kind=result.get('kind', ''), how='pasted')
+    return result
+
+
 def call_tool(name, args):
     with storage.one_at_a_time():  # a scheduled "auto" and an AI at work never save over each other
         return run_tool(name, args)
@@ -74,7 +81,7 @@ def run_tool(name, args):
         'fdb_business': lambda: roster.business(state, {'yes': True, 'true': True, '1': True, 'no': False, 'false': False, '0': False}.get(str(args.get('on', '')).strip().lower())),
         'fdb_skip_brokers': lambda: roster.skip_brokers(state, args.get('text', ''), str(args.get('undo', '')).strip().lower() in ('yes', 'true', '1')),
         'fdb_mark_sent': lambda: {'marked_sent': tracker.record_sent(state, [r.strip() for r in str(args.get('refs', '')).split(',') if r.strip()])},
-        'fdb_read_reply': lambda: replies.read_reply(state, str(args.get('ref', '')).strip(), args.get('text', '')),
+        'fdb_read_reply': lambda: kept_reply(state, str(args.get('ref', '')).strip(), args.get('text', '')),
         'fdb_routine': lambda: tracker.routine(state, how_many(args, 20), read=str(args.get('read_inbox', '')).strip().lower() in ('yes', 'true', '1')),
         'fdb_more': lambda: {'steps': person.more(state)}, 'fdb_apps': lambda: {'platforms': roster.apps(state, args.get('text', ''))}, 'fdb_teach': lambda: replies.teach(state, str(args.get('kind', '')).strip(), args.get('phrase', '')),
     }

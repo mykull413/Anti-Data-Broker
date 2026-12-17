@@ -20,7 +20,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, errors, extension, formcheck, formfill, formwatch, history, laws, mailboxes, person, records, roster, storage, tbridge, tracker
+from . import addresses, clock, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, person, records, roster, storage, tbridge, tracker
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -278,8 +278,8 @@ def copy_values(profile):
 # One line on what each request status means, for the dropdown under a row.
 STATE_NOTES = {
     'draft': 'The letter is written and goes out with the next send (the daily run, or Send waiting letters).',
-    'form': 'They take requests only through their own form. It is on your Forms to do list.',
-    'form_waiting': 'They take requests only through their own form. It is on your Forms to do list.',
+    'form': 'They take requests only through their own form. It is waiting in the Form Submission Tool.',
+    'form_waiting': 'They take requests only through their own form. It is waiting in the Form Submission Tool.',
     'verify_email': 'They sent a "confirm your email" link to one of your addresses. Open it yourself, then press I confirmed it. The tool never clicks links.',
     'sent': 'Your request went out. They have until the due date to answer; the tool chases them if they go quiet.',
     'acknowledged': 'They confirmed they got it, but have not said it is done. The deadline still runs.',
@@ -375,7 +375,8 @@ def snapshot():
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
                      'verify_link': request.get('verify_link', '') if str(request.get('verify_link', '')).lower().startswith('https://') else '',
                      'better': request.get('better_address', ''),
-                     'last': (request.get('log') or [''])[-1], 'log': request.get('log', [])})
+                     'last': (request.get('log') or [''])[-1], 'log': request.get('log', []), 'views': [], 'extra': []})
+        rows[-1]['views'], rows[-1]['extra'] = keep.views(request)
         if request['state'] == 'answered' and any(label.startswith('answer-') for label in rows[-1]['queued']):
             rows[-1].update(state='answer_waiting', words=tracker.STATE_WORDS['answer_waiting'])
         if request['broker'] in ignored:
@@ -395,7 +396,7 @@ def snapshot():
         'counts': counts, 'overdue': sum(1 for r in rows if r['overdue']), 'to_send': len(records.unsent(state)), 'requests': rows, 'all_brokers': broker_statuses(state, latest),
         'queue': [dict({k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser')}, **warned(state, e['ref'])) for e in formfill.own_browser_queue(state)] if profile else [],
         'bookmark': formfill.bookmarklet(state) if profile else '',
-        'extension': {'ready': extension.folder().is_dir(), 'folder': str(extension.folder())},
+        'extension': {'ready': extension.ready(state), 'folder': str(extension.folder())},
         'copy': copy_values(profile),
         'info': your_info(profile),
         'saved_folder': str(storage.home() / 'Saved emails'),
@@ -458,7 +459,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(url.query)
+        if url.path == '/' and not query.get('t') and self.headers.get('Host', '') == self.origin.split('//', 1)[1]:
+            return self.answer(200, AGAIN, 'text/html')  # a reload: the tab that had the page still has its key
         if not self.allowed((query.get('t') or [''])[0] if url.path == '/' else self.headers.get('X-Key')):
+            if url.path == '/':
+                return self.answer(403, GONE, 'text/html')
             return self.answer(403, {'error': 'Open the dashboard from its own window or shortcut.'})
         if url.path == '/':
             return self.answer(200, PAGE, 'text/html')
@@ -483,11 +488,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.answer(200, open_window(str(given.get('name', ''))))
             if what == 'page':
                 return self.answer(200, open_page(str(given.get('name', ''))))
+            if what == 'view':  # a saved letter or reply, in the program Windows opens it with
+                return self.answer(200, {'command': 'view', 'code': 0, 'output': keep.open_saved(storage.load(), given.get('ref', ''), str(given.get('name', '')))})
             return self.answer(200, run(what, given))
         except errors.Oops as problem:
             return self.answer(200, {'command': '', 'code': 1, 'output': str(problem)})
         except (ValueError, TypeError):
             return self.answer(400, {'command': '', 'code': 1, 'output': 'That request could not be read.'})
+
+
+# The page takes its key out of the address bar once read, so it is not left in history or bookmarks; it keeps it for
+# its own tab only. A reload asks for "/" bare: this page, with no data in it, finds the key the tab kept and goes back
+# in. A tab that never had it (or a dashboard started again since, on a new key) gets GONE.
+GONE = ('<!DOCTYPE html><meta charset="utf-8"><title>Anti Data Broker Dashboard</title>'
+        '<p style="font:16px system-ui;margin:40px">This dashboard page has expired. Open the dashboard again from its desktop shortcut.</p>')
+AGAIN = GONE.replace('<p ', '<script>try{const k=sessionStorage.getItem("adbKey");if(k)location.replace("/?t="+encodeURIComponent(k))}catch(x){}</script><p ', 1)
 
 
 def running_already():
@@ -539,7 +554,7 @@ def serve(port=0, open_browser=True):
 
 
 PAGE = r'''<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="anti-data-broker-dashboard" content="1"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Anti Data Broker Dashboard</title>
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--muted:#5d6472;--line:#e2e5ea;--accent:#1f5fd6;--good:#147a3d;--warn:#a15c00;--bad:#b42318;--chip:#eef1f5}
@@ -567,7 +582,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
 .pill.done,.pill.no_record{color:var(--good)}.pill.verify_email{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.bounced,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
-.detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
+.detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.log{margin:6px 0;font-size:13px}.logline{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.logline button.view{padding:1px 10px;font-size:12px;flex:none}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .busy{display:none;align-items:center;gap:10px;margin:0 0 8px;font-size:13px;color:var(--muted)}.busy.on{display:flex}
@@ -578,7 +593,8 @@ pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:
 .err{color:var(--bad)}a{color:var(--accent)}
 a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);border-color:var(--accent);color:#fff;cursor:grab}
 .fname{font-size:18px;font-weight:650}.badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--warn)}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.chips button{font-size:13px;padding:4px 9px}
+.chips{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}.chips button{font-size:10.5px;line-height:1.2;padding:1px 6px;min-height:0;border-radius:5px}
+.fhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.fhead button.nav{padding:2px 10px;font-size:12px}
 </style></head><body>
 <header><h1>Anti Data Broker Dashboard</h1><div class="who" id="who">Loading...</div><button style="margin-left:auto" onclick="stopIt()" title="Close the dashboard program; open it again from its desktop shortcut">Stop the dashboard</button></header>
 <main>
@@ -589,11 +605,13 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
     <table id="info"></table><div class="muted small" id="infonote"></div></details>
   <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><pre class="out" id="log"></pre></div>
   <div class="tiles" id="tiles"></div>
-  <div class="card">
-    <div class="bar"><h2 style="margin:0;flex:1">Forms to do <span class="muted" id="fcount"></span></h2>
-      <button id="extbtn" onclick="go('extension')">Set up the browser button</button></div>
+  <div class="card" id="formsbox" hidden>
+    <div class="bar"><h2 style="margin:0;flex:1">Form Submission Tool <span class="muted" id="fcount"></span></h2>
+      <button id="extbtn" onclick="go('extension')">Show the setup steps</button></div>
     <div class="muted small" id="exthelp"></div>
-    <div class="muted small" id="bmline" style="margin-top:4px">No extension? Drag this to your bookmarks bar instead, and again when new forms appear: <a class="btn bm" id="bm" href="#" title="Drag this to your bookmarks bar">&#9998; Fill this form</a></div>
+    <div class="muted small" id="bmline" style="margin-top:4px">Don&#39;t want to use the extension? Drag this to your bookmarks bar instead, you have to do it for each form: <a class="btn bm" id="bm" href="#" title="Drag this to your bookmarks bar">&#9998; Fill this form</a></div>
+    <div class="small" id="fhow" style="margin-top:6px">Directions: 1. Press Open Form 2. Fill and submit their form 3. Return here and press Form Submitted.</div>
+    <div class="small">If you can&#39;t submit a form or they ask for uploads like your ID, use the Something&#39;s Wrong dropdown.</div>
     <div id="fcur" style="margin-top:12px"></div>
   </div>
   <div class="card">
@@ -662,7 +680,9 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
 </main>
 <script>
 const KEY=new URLSearchParams(location.search).get('t');history.replaceState(null,'','/');
-let data=null,filter='',selected=null,open=null;
+try{sessionStorage.setItem('adbKey',KEY)}catch(x){}  // this tab only: a reload finds it (see AGAIN)
+let data=null,filter='',selected=null,open=null,formAt=0;
+document.addEventListener('adb-button',()=>{if(data)queue()});  // the browser button said hello after the page was drawn
 const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms to Fill','warn'],['verify_email','Confirm Your Email','warn'],['id_wall','Form wants ID','bad'],
   ['acknowledged','Answered; "Received"',''],['answered','Answered; Gave Excuse',''],['done','Answered; "Data Deleted"','good'],['no_record','Answered; "No Data"','good'],['refused','Refused Twice','bad'],['bounced','Dead Address','bad'],['ignored','Ignored','']];
 const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
@@ -719,7 +739,7 @@ function rows(){
       if(r.state==='verify_email'){const ok=el('button',{textContent:'I confirmed it'});ok.onclick=e=>{e.stopPropagation();go('confirmed',{ref:r.ref},r.company+': you opened their link and confirmed your email?')};
         td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:'No safe link on record: open their email yourself.'}),ok));
         if(r.verify_link)td.append(el('div',{className:'small muted',textContent:'Goes to: '+r.verify_link}))}
-      td.append(el('div',{className:'loghead',textContent:'Log'}),el('pre',{textContent:r.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
+      td.append(el('div',{className:'loghead',textContent:'Log'}),logLines(r));body.append(el('tr',{className:'detail'},td))}
   }
   $('shown').textContent=n+' of '+data.requests.length+' shown';
 }
@@ -763,31 +783,40 @@ function readersPanel(){
 }
 function queue(){
   $('bm').href=data.bookmark||'#';
-  $('extbtn').hidden=data.extension.ready;$('bmline').hidden=data.extension.ready&&!showSetup;$('exthelp').innerHTML='';
-  if(data.extension.ready){const a=el('a',{href:'#',textContent:'Extension setup steps'});a.onclick=e=>{e.preventDefault();showSetup=true;$('bmline').hidden=false;go('extension')};$('exthelp').append('Browser button is set up and keeps itself up to date. ',a)}
-  else $('exthelp').textContent='Once: press Set up the browser button, then follow the steps it shows in Output (about a minute).';
+  // Set up = the folder was written; loaded = the button itself said hello on this page (see extension.HELLO).
+  const loaded=!!document.documentElement.dataset.adbButton,help=$('exthelp');
+  $('extbtn').hidden=loaded;$('extbtn').textContent='Show the setup steps';
+  $('bmline').hidden=loaded&&!showSetup;help.innerHTML='';
+  if(loaded){const a=el('a',{href:'#',textContent:'Extension setup steps'});a.onclick=e=>{e.preventDefault();showSetup=true;$('bmline').hidden=false;go('extension')};help.append('Browser button is working in this browser. ',a)}
+  else help.append(el('div',{className:'err',textContent:'The browser button extension is not added to your browser yet. Press the "Show the setup steps" button and follow them (about a minute), then reload this page.'}),
+    el('div',{className:'err',textContent:'Already have the extension? Open the extensions page of your browser, press the reload button on "Anti Data Broker form filler" and make sure it is up to date.'}));
+  $('formsbox').hidden=filter!=='form';
   const todo=data.queue.filter(e=>!skipped.has(e.ref)),box=$('fcur');box.innerHTML='';
   $('fcount').textContent=data.queue.length?'('+data.queue.length+')':'';
   if(!todo.length){box.append(el('div',{className:'muted',textContent:data.queue.length?'You skipped the rest for now. Reload the page to see them again.':'No forms waiting.'}));return}
-  const e=todo[0];
-  box.append(el('div',{},el('span',{className:'fname',textContent:e.company}),el('span',{className:'muted small',textContent:'  '+e.ref}),
+  formAt=Math.min(Math.max(formAt,0),todo.length-1);const e=todo[formAt];
+  const step=d=>{formAt=(formAt+d+todo.length)%todo.length;queue()};
+  const prev=el('button',{className:'nav',textContent:'‹ Previous',title:'The form before this one'});prev.onclick=()=>step(-1);
+  const next=el('button',{className:'nav',textContent:'Next ›',title:'The next form'});next.onclick=()=>step(1);
+  prev.disabled=next.disabled=todo.length<2;
+  box.append(el('div',{className:'fhead'},el('span',{className:'fname',textContent:e.company}),el('span',{className:'muted small',textContent:e.ref}),
+    prev,next,el('span',{className:'muted small',textContent:(formAt+1)+' of '+todo.length}),
     e.own_browser?el('span',{className:'badge',textContent:e.own_browser+' check: only your own browser gets through'}):''));
+  for(const w of e.warnings||[])box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ '+w}));
   const row=el('div',{className:'row'});
-  const opener=el('a',{className:'btn primary',href:/^https:\/\//i.test(e.url)?e.url:'#',target:'_blank',rel:'noopener noreferrer',textContent:/^https:\/\//i.test(e.url)?'1. Open their form':'No form link on record'});
+  const opener=el('a',{className:'btn primary',href:/^https:\/\//i.test(e.url)?e.url:'#',target:'_blank',rel:'noopener noreferrer',textContent:/^https:\/\//i.test(e.url)?'Open Form':'No form link on record'});
   opener.onclick=()=>{api('/api/run',{do:'opened',args:{ref:e.ref}}).catch(()=>{})};
   opener.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';
-  const done=el('button',{textContent:'3. Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
+  const done=el('button',{textContent:'Form Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
   const wrong=wrongMenu(e.ref,e.company,e.better);
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{skipped.add(e.ref);queue()};
-  row.append(opener,el('span',{className:'muted small',textContent:'2. click the browser button, do the check, submit'}),done,wrong,skip);box.append(row);
-  for(const w of e.warnings||[])box.append(el('div',{className:'small',style:'color:var(--warn);margin:4px 0',textContent:'⚠ '+w}));
+  row.append(opener,done,skip,wrong);box.append(row);
   if(e.better){const b=el('button',{textContent:'Write again to '+e.better});b.onclick=()=>go('again',{ref:e.ref,address:e.better},e.company+': send your letter by email to '+e.better+' instead? It goes when you press Send.');
     box.append(el('div',{className:'row small'},el('span',{textContent:'Their website gives a privacy address: '}),b))}
   const chips=el('div',{className:'chips'});
   for(const [label,value] of data.copy.concat([['Request text',e.body]])){const b=el('button',{textContent:'Copy '+label.toLowerCase(),title:value});
     b.onclick=async()=>{try{await navigator.clipboard.writeText(value);b.textContent='Copied';setTimeout(()=>b.textContent='Copy '+label.toLowerCase(),1200)}catch(x){$('out').textContent=value}};chips.append(b)}
   box.append(chips);
-  if(todo.length>1)box.append(el('div',{className:'muted small',textContent:'Next: '+todo.slice(1,6).map(n=>n.company).join(', ')+(todo.length>6?' and '+(todo.length-6)+' more':'')}));
 }
 const DOING={inbox:'Checking your mailbox for replies',send:'Sending your letters',auto:'Running the daily routine',forms:'Getting your forms ready',letters:'Writing your letters',saved:'Reading the emails you saved',brokers:'Updating the broker list'};
 let busyTimer=null;
@@ -804,6 +833,13 @@ async function go(command,args,ask){
   finally{busy('');buttons.forEach(b=>b.disabled=false)}
 }
 async function win(name){const r=await api('/api/run',{do:'window',args:{name}});$('out').textContent=r.output}
+function logLines(r){const box=el('div',{className:'log'});
+  const line=(text,name)=>{const row=el('div',{className:'logline'},el('span',{textContent:text}));
+    if(name){const b=el('button',{className:'view',textContent:'View',title:'Open the saved email in your mail program'});b.onclick=e=>{e.stopPropagation();view(r.ref,name)};row.append(b)}
+    box.append(row)};
+  r.log.forEach((text,i)=>line(text,(r.views||[])[i]));
+  (r.extra||[]).forEach(([text,name,day])=>line(day+'  '+text,name));return box}
+async function view(ref,name){const r=await api('/api/run',{do:'view',args:{ref,name}});$('out').textContent=r.output}
 async function page(name){const r=await api('/api/run',{do:'page',args:{name}});$('out').textContent=r.output}
 function sel1(command,ask){if(!selected){$('out').textContent='Click a request in the table first.';return}go(command,{ref:selected.ref},ask&&selected.company+': '+ask)}
 const WRONG=[['broken',"The form doesn't work",'their form would not submit. Send your request by email instead, saying so?'],

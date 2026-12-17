@@ -4,7 +4,12 @@ import http.client
 import http.server
 import json
 import os
+import re
+import shutil
+import subprocess
+import tempfile
 import threading
+import unittest
 from unittest import mock
 
 from anti_data_broker import dashboard, errors, tracker
@@ -130,8 +135,16 @@ class ServerTest(FdbCase):
 
     def test_the_page_needs_the_key(self):
         self.assertEqual(self.ask('GET', '/?t=secret-key')[0], 200)
-        self.assertEqual(self.ask('GET', '/')[0], 403)
-        self.assertEqual(self.ask('GET', '/?t=wrong')[0], 403)
+        # A reload asks for "/" bare: it gets a page with no data in it, which goes back in with the key its tab kept.
+        status, page = self.ask('GET', '/')
+        self.assertEqual(status, 200)
+        self.assertIn('sessionStorage.getItem', page)
+        for private in ('/api/', 'snapshot', 'secret-key', 'Your info'):
+            self.assertNotIn(private, page)
+        status, page = self.ask('GET', '/?t=wrong')
+        self.assertEqual(status, 403)
+        self.assertIn('desktop shortcut', page)
+        self.assertEqual(self.ask('GET', '/', {'Host': 'evil.example:' + str(self.port)})[0], 403)
         self.assertEqual(self.ask('GET', '/api/state')[0], 403)
 
     def test_another_website_cannot_press_buttons(self):
@@ -152,3 +165,18 @@ class ServerTest(FdbCase):
         for asked in ({'do': 'window', 'args': {'name': 'cmd'}}, {'do': 'page', 'args': {'name': '../state.json'}}):
             status, text = self.ask('POST', '/api/run', headers, json.dumps(asked))
             self.assertEqual(json.loads(text)['code'], 1)
+
+
+class PageScriptTest(unittest.TestCase):
+
+    def test_the_page_script_parses(self):
+        """A stray quote in a message breaks the whole page: it opens empty."""
+        if not shutil.which('node'):
+            self.skipTest('Node.js is not installed')
+        script = '\n'.join(re.findall(r'<script>(.*?)</script>', dashboard.PAGE, re.S))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'page.js')
+            with open(path, 'w', encoding='utf-8') as file:
+                file.write(script)
+            done = subprocess.run(['node', '--check', path], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)

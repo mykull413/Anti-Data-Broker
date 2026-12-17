@@ -36,7 +36,8 @@ class HardeningTests(FdbCase):
                 found = self.read(request, 'domain', mail('mailer-daemon@' + address.split('@')[1], subject, address + '\r\n' + claim))
                 self.assertEqual(found['kind'], 'unconfirmed', claim)
                 self.assertIsNone(found['answer'])
-            self.assertEqual((broker['email'], self.state['requests'][request['ref']]), (address, before), claim)
+            after = {k: v for k, v in self.state['requests'][request['ref']].items() if k != 'replies'}  # a copy of it is kept, nothing more
+            self.assertEqual((broker['email'], after), (address, before), claim)
         # A delivery report without the request's reference, or the ID its letter went out with, names no request.
         report = 'Content-Type: multipart/report; report-type=delivery-status; boundary=x\r\n'
         parts = '--x\r\nContent-Type: text/plain\r\n\r\nYour message to ' + address + ' could not be delivered. The address was not found.\r\n--x\r\nContent-Type: message/delivery-status\r\n\r\nAction: failed\r\n--x--'

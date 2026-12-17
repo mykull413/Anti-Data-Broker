@@ -30,6 +30,12 @@ class ExtensionTest(FdbCase):
         self.assertEqual(manifest['manifest_version'], 3)
         self.assertEqual(sorted(manifest['permissions']), ['activeTab', 'scripting'])  # no access to any site until you click
         self.assertNotIn('host_permissions', manifest)
+        # Without a click it sees one thing: the dashboard on this computer, to say it is loaded.
+        self.assertEqual([c['matches'] for c in manifest['content_scripts']], [['http://127.0.0.1/*']])
+        hello = (extension.folder() / 'hello.js').read_text(encoding='utf-8')
+        self.assertIn('meta[name="anti-data-broker-dashboard"]', hello)
+        for word in ('fetch', 'sendMessage', 'XMLHttpRequest', 'innerText', 'value'):
+            self.assertNotIn(word, hello)
         for name in ('background.js', 'fill.js', 'data.json'):
             self.assertTrue((extension.folder() / name).is_file(), name)
 
@@ -42,10 +48,26 @@ class ExtensionTest(FdbCase):
         self.assertEqual([f['company'] for f in read()['forms']], ['Form Only Data'])
         self.assertEqual(extension.write(self.state), [])  # nothing changed, nothing written
 
+    def test_an_older_copy_still_running_never_rolls_it_back(self):
+        extension.install(self.state)
+        manifest = extension.folder() / 'manifest.json'
+        newer = json.loads(manifest.read_text(encoding='utf-8'))
+        newer['version'] = '99.0'
+        manifest.write_text(json.dumps(newer), encoding='utf-8')
+        tracker.prepare_forms(self.state, 5, 'Form Only')
+        self.assertEqual(extension.write(self.state), [])
+        self.assertEqual(json.loads(manifest.read_text(encoding='utf-8'))['version'], '99.0')
+
+    def test_the_folder_is_there_without_pressing_anything(self):
+        """Setup writes it; for a setup from before that, the dashboard writes it when it first looks."""
+        self.assertFalse(extension.folder().exists())
+        self.assertTrue(extension.ready(self.state))
+        self.assertTrue((extension.folder() / 'manifest.json').is_file())
+
     def test_its_scripts_parse(self):
         if not shutil.which('node'):
             self.skipTest('Node.js is not installed')
         extension.install(self.state)
-        for name in ('fill.js', 'background.js'):
+        for name in ('fill.js', 'background.js', 'hello.js'):
             done = subprocess.run(['node', '--check', str(extension.folder() / name)], capture_output=True, text=True, timeout=60)
             self.assertEqual(done.returncode, 0, name + ': ' + done.stderr)
