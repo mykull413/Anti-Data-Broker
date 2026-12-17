@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import VERSION, addresses, clock, errors, records
+from . import VERSION, addresses, clock, errors, records, timings
 
 
 # Companies that run privacy request forms for many brokers. A link in a broker's reply is kept, and a form page is
@@ -153,19 +153,21 @@ POLICY_LOOKS = 10  # policy pages read in one go, at most: each is one page fetc
 def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
     """For forms waiting on you whose link is only their privacy policy: read that page once, on their own site, and
     keep the request form it links to. Nothing about you is sent, and a page that cannot be read changes nothing."""
-    found = []
+    found, watch = [], timings.Stopwatch('privacy pages read for form links')
     for request in [r for r in state['requests'].values() if records.form_waiting(r) and not r.get('policy_read')
                     and looks_like_policy(request_form(state, r))][:most]:
         broker, url = state['brokers'][request['broker']], request_form(state, request)
         request['policy_read'] = clock.day(clock.now())
         try:
-            link = form_on_page((read or read_page)(url, broker), url, broker)
+            link = form_on_page(watch.timed('page from their site', read or read_page, url, broker), url, broker)
         except (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
             continue
         if link:
             request['form_url'] = link
             records.log(request, 'Their form link was their privacy policy; the request form it links to is ' + link + '.')
             found.append({'ref': request['ref'], 'broker': broker['name'], 'form': link})
+    if watch.steps and read is None:  # pages really fetched: those take time too
+        watch.write()
     return found
 
 

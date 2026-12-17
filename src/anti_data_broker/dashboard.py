@@ -531,6 +531,11 @@ tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-
 .detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.busy{display:none;align-items:center;gap:10px;margin:0 0 8px;font-size:13px;color:var(--muted)}.busy.on{display:flex}
+.busybar{position:relative;flex:1;height:6px;border-radius:3px;background:var(--chip);overflow:hidden}
+.busybar::after{content:"";position:absolute;top:0;left:-35%;width:35%;height:100%;border-radius:3px;background:var(--accent);animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{to{left:100%}}
+@media (prefers-reduced-motion:reduce){.busybar::after{animation:none;left:0;width:100%;opacity:.5}}
 .err{color:var(--bad)}a{color:var(--accent)}
 a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);border-color:var(--accent);color:#fff;cursor:grab}
 .fname{font-size:18px;font-weight:650}.badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--warn)}
@@ -557,7 +562,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
     <div class="muted small" id="shown"></div>
   </div></section>
 <aside style="display:grid;gap:18px;align-content:start">
-  <div class="card"><h2>Output</h2><pre class="out" id="out">Press a button. What it prints shows up here.</pre></div>
+  <div class="card"><h2>Output</h2><div class="busy" id="busy" role="status"><div class="busybar"></div><span id="busytext"></span></div><pre class="out" id="out">Press a button. What it prints shows up here.</pre></div>
   <div class="card">
     <div class="group"><h2>Every day</h2>
       <div class="muted small" id="sched"></div>
@@ -720,12 +725,19 @@ function queue(){
   box.append(chips);
   if(todo.length>1)box.append(el('div',{className:'muted small',textContent:'Next: '+todo.slice(1,6).map(n=>n.company).join(', ')+(todo.length>6?' and '+(todo.length-6)+' more':'')}));
 }
+const DOING={inbox:'Checking your mailbox for replies',send:'Sending your letters',auto:'Running the daily routine',forms:'Getting your forms ready',letters:'Writing your letters',saved:'Reading the emails you saved',brokers:'Updating the broker list'};
+let busyTimer=null;
+function busy(command){
+  clearInterval(busyTimer);$('busy').classList.toggle('on',!!command);if(!command)return;
+  const began=Date.now(),say=()=>{const s=Math.round((Date.now()-began)/1000);$('busytext').textContent=(DOING[command]||'Running '+command)+'... '+(s<60?s+'s':Math.floor(s/60)+'m '+(s%60)+'s')};
+  say();busyTimer=setInterval(say,1000);
+}
 async function go(command,args,ask){
   if(ask&&!confirm(ask))return;
-  const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('out').textContent='Running '+command+'...';
+  const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('out').textContent='Running '+command+'...';busy(command);
   try{const r=await api('/api/run',{do:command,args:args||{}});$('out').textContent=(r.command?'> '+r.command+'\n\n':'')+r.output;$('out').className='out'+(r.code?' err':'');await load();return r}
   catch(e){$('out').textContent='The dashboard did not answer. Is its window still open?'}
-  finally{buttons.forEach(b=>b.disabled=false)}
+  finally{busy('');buttons.forEach(b=>b.disabled=false)}
 }
 async function win(name){const r=await api('/api/run',{do:'window',args:{name}});$('out').textContent=r.output}
 async function page(name){const r=await api('/api/run',{do:'page',args:{name}});$('out').textContent=r.output}

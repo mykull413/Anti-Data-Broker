@@ -8,7 +8,7 @@ import os
 import re
 from unittest import mock
 
-from anti_data_broker import clock, commands, errors, formfill, inbound, person, replies, tracker
+from anti_data_broker import clock, commands, errors, formfill, inbound, person, replies, storage, timings, tracker
 
 from .support import FdbCase
 
@@ -566,6 +566,21 @@ class InboxTests(FdbCase):
         self.state['form_opened']['at'] -= 10 * clock.DAY
         found = inbound.place_message(self.state, self.raw_mail(sender, 'Verify your email', page, '<svc-6@x.example>', markup=True))
         self.assertEqual(found['ref'], two['ref'])
+
+    def test_each_check_logs_how_long_its_steps_took_and_nothing_from_the_mail(self):
+        request = self.sent_request('california')
+        Mailbox, _ = self.imap_server({request['ref']: {
+            b'1': self.raw_mail('privacy@newname.example.org', 'RE: ' + request['subject'], 'We have deleted your personal information.', '<t@x.example>')}})
+        os.environ['FDB_IMAP_HOST'] = 'imap.example.com'
+        self.addCleanup(os.environ.pop, 'FDB_IMAP_HOST', None)
+        inbound.inbox(self.state, 'app-password-for-test', Mailbox)
+        inbound.inbox(self.state, 'app-password-for-test', Mailbox)
+        log = (storage.home() / 'logs' / timings.LOG).read_text(encoding='utf-8')
+        self.assertEqual(log.count('inbox check: '), 2, 'one entry for each check')
+        for step in ('connect', 'login', 'select INBOX', 'search', 'fetch', 'everything else'):
+            self.assertIn(step, log)
+        for private in ('example.org', 'newname', 'deleted', request['ref'], self.state['profile']['email'], 'app-password'):
+            self.assertNotIn(private, log)
 
     def test_confirming_your_email_puts_the_request_back_where_it_was(self):
         request = self.sent_request('california')

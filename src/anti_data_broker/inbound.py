@@ -13,7 +13,7 @@ import socket
 import ssl
 import time
 
-from . import addresses, clock, errors, formcheck, mailboxes, outbound, person, records, replies
+from . import addresses, clock, errors, formcheck, mailboxes, outbound, person, records, replies, timings
 
 
 def reading_server(sending):
@@ -34,13 +34,15 @@ def imap_host(profile):  # the reading server is the sending server's twin: smtp
 MAILBOX_WAIT = 120  # seconds of silence from the mail server before the run gives up
 
 
-def reach(connect, host):
+def reach(connect, host, watch=None, where=''):
     """The connection to your mailbox, with a limit on how long the server may stay silent. One run works at a time, so
-    a server that never answers must not hold up every run after it."""
+    a server that never answers must not hold up every run after it. With `watch`, each command is timed for the log."""
     before = socket.getdefaulttimeout()
     socket.setdefaulttimeout(MAILBOX_WAIT)  # the connection made now keeps this limit for as long as it lives
     try:
-        return connect(host, ssl_context=ssl.create_default_context())
+        if watch is None:
+            return connect(host, ssl_context=ssl.create_default_context())
+        return timings.TimedBox(watch.timed(where + 'connect', connect, host, ssl_context=ssl.create_default_context()), watch, where)
     finally:
         socket.setdefaulttimeout(before)
 
@@ -521,11 +523,11 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     ctx = reading_context(state)
     profile, out, seen, mine, sent, domains = ctx['profile'], [], ctx['seen'], ctx['mine'], ctx['sent'], ctx['domains']
     host = imap_host(profile)
-    problem = None
+    problem, watch = None, timings.Stopwatch('inbox check')
     try:
         if mailboxes.main_via_thunderbird(state):  # Thunderbird's add-on hands that mailbox's mail over itself
             raise Skip()
-        with reach(connect, host) as box:
+        with reach(connect, host, watch) as box:
             box.login(os.environ.get('FDB_SMTP_USER') or profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '')
             for folder in mail_folders():
                 # A folder the server does not have answers NO and is passed over.
@@ -548,9 +550,12 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
         state['read'] = sorted(seen)
     if lookups:
         try:
-            read_other_addresses(state, profile, sent, mine, seen, domains, out, connect)
+            read_other_addresses(state, profile, sent, mine, seen, domains, out, connect, watch)
         finally:
             state['read'] = sorted(seen)
+            watch.write(type(problem).__name__ if problem is not None else '')
+    else:
+        watch.write(type(problem).__name__ if problem is not None else '')
     if problem is not None:
         raise problem
     return out
@@ -698,7 +703,7 @@ def other_folders(box):
     return folders + [by_name] if by_name else folders
 
 
-def read_other_addresses(state, profile, sent, mine, seen, domains, out, connect=imaplib.IMAP4_SSL):
+def read_other_addresses(state, profile, sent, mine, seen, domains, out, connect=imaplib.IMAP4_SSL, watch=None):
     """Read each of your other addresses that is set up for it, read-only. One that fails is noted for it and never
     stops the others, or the run."""
     for address, reader in sorted(mailboxes.readers(state).items()):
@@ -709,7 +714,7 @@ def read_other_addresses(state, profile, sent, mine, seen, domains, out, connect
             reader['problem'] = 'No saved app password on this computer: run Setup.cmd again to add it.'
             continue
         try:
-            with reach(connect, reader['host']) as box:
+            with reach(connect, reader['host'], watch, 'other mailbox: ') as box:
                 box.login(address, secret)
                 for folder in other_folders(box):
                     if box.select(folder, readonly=True)[0] != 'OK':
