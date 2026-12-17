@@ -2,9 +2,9 @@
 wait while you do the rest.
 
 You are the person making the request, so you solve any CAPTCHA, check the form and press submit yourself. Nothing
-is submitted for you, no CAPTCHA is touched, and nothing is filled in beyond what a letter gives a broker: your name,
-your emails, the place you chose, and the request text. A field that wants more (phone, street address, birthday,
-ID) is left empty and pointed out to you. Details are filled in only on the broker's own site or a known privacy
+is submitted for you, no CAPTCHA is touched, and nothing is filled in beyond the details you chose to use in forms:
+your name, your emails, where you live (a street address, ZIP and phone only if you saved them), and the request
+text. A field that wants more (birthday, ID) is left empty and pointed out to you. Details are filled in only on the broker's own site or a known privacy
 form service, unless you say otherwise for that page."""
 
 import json
@@ -241,6 +241,9 @@ def name_parts(full):
     return words[0], ' '.join(words[1:start]), ' '.join(words[start:])
 
 
+LINE_TWO = r'\b(?:line ?2|address ?2|address2|second line|apt|apartment|suite|unit|flat)\b'
+
+
 def what_text_field(field):
     """What a text box wants: 'first', 'last', 'name', 'email', 'city', 'region', 'country', 'body', or what else it
     asks for that the letter never gave (a phone number, an address, ...), or '' when it cannot tell."""
@@ -264,6 +267,8 @@ def what_text_field(field):
         if re.search(COMPANY, label):
             return 'company name'
         return 'name'
+    if asks == 'street address' and re.search(LINE_TWO, label):
+        return 'address line 2'  # never the street a second time
     if asks:
         return asks
     if field['tag'] == 'textarea':  # a big box that asks for nothing else: the request goes in it
@@ -333,14 +338,15 @@ def text_boxes(fields):
 
 def plan(fields, profile, body):
     """Decide what goes where. Returns the steps for the page, and what is left for you: a list of short notes.
-    Only what a letter gives a broker is ever filled in; anything else is pointed out and left empty."""
+    Only the details you chose to use in forms are ever filled in; anything else is pointed out and left empty."""
+    profile = person.used_in(profile, 'forms')
     first, middle, last = name_parts(profile['name'])
     contact, others = form_emails(profile)
     wants = text_boxes(fields)
     # No box to name your other addresses in: the email box gets the one they know you by, so they can find you.
     by_text = 'body' in wants.values() or 'other email' in wants.values()
     values = {'first': first, 'last': last, 'name': profile['name'], 'email': contact if by_text else known_email(profile), 'other email': others[0] if others else '',
-              'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), 'body': body}
+              'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), 'body': body, **more_values(profile)}
     names = {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}
     steps, left, radios_set, body_box = [], [], set(), None
     for field in fields:
@@ -413,7 +419,10 @@ def plan(fields, profile, body):
             if body_box is not None:
                 continue
             body_box = field['i']
-        if what in values and values[what]:
+        if what == 'date of birth' and profile.get('birthday'):
+            if not field['filled']:
+                steps.append({'i': field['i'], 'value': birthday_for(field, profile)})
+        elif what in values and values[what]:
             if not field['filled']:
                 steps.append({'i': field['i'], 'value': values[what]})
         elif field['required'] and not field['filled']:
@@ -442,6 +451,7 @@ const whatText = f => { const label = (f.label + ' ' + f.name).toLowerCase();
     if (has(R.last, label)) return 'last';
     if (has(R.company, label)) return 'company name';
     return 'name'; }
+  if (a === 'street address' && has(R.lineTwo, label)) return 'address line 2';
   if (a) return a;
   if (f.tag === 'textarea') return 'body';
   return ''; };
@@ -491,7 +501,9 @@ const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {};
     const what = whatText(f);
     if (what === 'middle' || what === 'middle initial') { if (!f.filled && middle) steps.push({i: f.i, value: what === 'middle initial' ? middle[0] : middle}); continue; }
     if (what === 'body') { if (bodyBox !== null) continue; bodyBox = f.i; }
-    if (Object.prototype.hasOwnProperty.call(V, what) && V[what]) { if (!f.filled) steps.push({i: f.i, value: V[what]}); }
+    if (what === 'date of birth' && V.birth && V.birth.iso) { const l = (f.label + ' ' + f.name).toLowerCase();
+      if (!f.filled) steps.push({i: f.i, value: f.type === 'date' || has('yyyy-mm-dd', l) ? V.birth.iso : has('dd?[/.-]mm?', l) ? V.birth.dmy : has('mm?[/.-]dd?', l) ? V.birth.mdy : V[what]}); }
+    else if (Object.prototype.hasOwnProperty.call(V, what) && V[what]) { if (!f.filled) steps.push({i: f.i, value: V[what]}); }
     else if (what === 'body') steps.push({i: f.i, mark: true});
     else if (f.required && !f.filled) { left.push('It insists on ' + (what || '"' + label.slice(0, 60) + '"') + ', which your letter never gave them. Fill it in only if you are willing to.'); steps.push({i: f.i, mark: true}); }
   }
@@ -556,15 +568,32 @@ def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
             'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
-            'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
+            'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
 
 
+def more_values(profile):
+    """A street address, ZIP, phone number and date of birth, for the boxes that ask for them, if you saved them for forms."""
+    return {'street address': profile.get('street', ''), 'postal code': profile.get('postcode', ''), 'phone number': profile.get('phone', ''),
+            'date of birth': person.birthday_as(profile, 'local'),
+            'birth': {how: person.birthday_as(profile, how) for how in ('iso', 'mdy', 'dmy')} if profile.get('birthday') else {}}
+
+
+def birthday_for(field, profile):
+    """Your date of birth the way this box wants it: a date picker takes 1980-04-23, and a box that shows its own
+    pattern (MM/DD/YYYY, DD/MM/YYYY) gets that one; otherwise the way it is written where you live."""
+    label = (field['label'] + ' ' + field['name']).lower()
+    how = ('iso' if field['type'] == 'date' or re.search('yyyy-mm-dd', label) else 'dmy' if re.search('dd?[/.-]mm?', label)
+           else 'mdy' if re.search('mm?[/.-]dd?', label) else 'local')
+    return person.birthday_as(profile, how)
+
+
 def bookmark_values(profile):
+    profile = person.used_in(profile, 'forms')
     first, middle, last = name_parts(profile['name'])
     contact, others = form_emails(profile)
     return {'first': first, 'last': last, 'name': profile['name'], 'email': contact, 'other email': others[0] if others else '', 'known email': known_email(profile),
-            'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''),
+            'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), **more_values(profile),
             'names': {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}}, middle
 
 

@@ -221,6 +221,16 @@ class FormCheckTests(FdbCase):
         self.assertEqual(formcheck.form_link('Confirm: https://broker1.example.com/confirm/avery@example.com', broker, profile), '')
         self.assertEqual(formcheck.form_link('See https://broker1.example.com/req-1a2b3c4d/form', broker, profile, 'req-1a2b3c4d'), '')
 
+    def test_a_link_shortened_for_display_is_never_kept_but_the_whole_one_under_it_is(self):
+        broker, profile = self.form_broker(), self.state['profile']
+        whole = 'https://privacyportal.onetrust.com/webform/1111aaaa-2222/3333bbbb-4444-5555-cccc-666666dddddd'
+        for cut in (whole[:60] + '…', whole[:60] + '�', whole[:60] + '...'):
+            self.assertEqual(formcheck.form_link('Please submit your request using our web form: ' + cut, broker, profile), '', cut)
+            self.assertEqual(formcheck.form_link('Please submit your request using our web form: ' + cut + '\n' + whole, broker, profile), whole)
+        request = self.sent_request()
+        replies.read_reply(self.state, request['ref'], 'Please submit your deletion request using our web form: ' + whole[:60] + '…', links=[(whole, 'web form')])
+        self.assertEqual((request['state'], request.get('form_url')), ('form', whole))
+
     def test_their_home_page_is_never_taken_for_their_form(self):
         broker, profile = self.form_broker(), self.state['profile']
         for home in ('https://broker1.example.com/', 'https://www.broker1.example.com', 'https://broker1.example.com/index.html'):
@@ -267,6 +277,68 @@ class FormCheckTests(FdbCase):
             raise urllib.error.URLError('timed out')
         self.assertEqual(formcheck.find_forms_in_policies(self.state, read=fail), [])
         self.assertTrue(other['form_url'].endswith('/privacy') and other['policy_read'])
+
+    def test_a_form_request_with_only_their_home_page_gets_the_form_in_their_privacy_policy(self):
+        # Their email bounced and their record names no privacy page: the forms page had their home page, whose first
+        # form is a quote request. The privacy policy it links to holds the real one.
+        request = self.sent_request()
+        broker = self.state['brokers'][request['broker']]
+        broker.update(website='https://www.broker1.example.com', rights_url='')
+        request.update(state='form', via='form')
+        request.pop('form_url', None)
+        home = ('<html><body><a href="/request-demo/">Get a quote</a><form action="/quote"><input name="email"></form>'
+                '<footer><a href="/privacy-policy/">Privacy Policy</a></footer></body></html>')
+        policy = self.POLICY_PAGE.replace('https://privacyportal.onetrust.com/webform/abc/def', '/do-not-sell-my-info/')
+        pages = {'https://www.broker1.example.com': home, 'https://www.broker1.example.com/privacy-policy/': policy}
+        read = lambda url, whose: pages.get(url, '<html></html>')
+        found = formcheck.find_forms_in_policies(self.state, read=read)
+        self.assertEqual([f['form'] for f in found], ['https://www.broker1.example.com/do-not-sell-my-info/'])
+        self.assertIn('home page', request['log'][-1])
+        # A policy that links no form is still better than the home page.
+        request.pop('form_url'), request.pop('policy_read')
+        pages['https://www.broker1.example.com/privacy-policy/'] = '<html><body>Email privacy@broker1.example.com</body></html>'
+        self.assertEqual([f['form'] for f in formcheck.find_forms_in_policies(self.state, read=read)], ['https://www.broker1.example.com/privacy-policy/'])
+
+    CHOICE_PAGE = (
+        '<html><body><nav><a href="/dsr">English</a><a href="/ger/dsr">Deutsch</a><a href="/forms/contact-us">Contact</a></nav>'
+        '<h1>Data Subject Rights</h1><p>Please fill out the appropriate form(s) linked below depending on your relationship with us.</p>'
+        '<h3>Notice of Right to Opt Out</h3><p>Opt out by clicking <a href="/dsr-tagging">here</a> for Tagging Data and '
+        '<a href="/dsr-combined">here</a> for Panel and Other Data and following the instructions.</p>'
+        '<p>Read our <a href="/consumer-health-data-privacy-notice">Consumer Health Data Privacy Notice</a>.</p>'
+        '<h3>Tagging Data</h3><p>Measurement data from web tags. <a href="/dsr-tagging">Click here</a> to make a request for this data.</p>'
+        '<h3>Panel and Other Data</h3><p>If you joined a panel or answered a survey, <a href="/dsr-combined">click here</a> to make a request.</p>'
+        '<h3>Job Applicant Data</h3><p>If you applied for a job, <a href="/dsr-applicants">click here</a>.</p></body></html>')
+
+    def test_a_page_of_several_forms_is_followed_to_the_one_for_you(self):
+        # Comscore's: their form link is a page offering one form for their tracking data (it wants a device ID), one for
+        # everything else, and one for job applicants. The one for a member of the public is kept.
+        request = self.sent_request()
+        broker = self.state['brokers'][request['broker']]
+        broker.update(website='https://www.broker1.example.com')
+        request.update(state='form', via='form', form_url='https://www.broker1.example.com/dsr')
+        pages = {'https://www.broker1.example.com/dsr': self.CHOICE_PAGE}
+        found = formcheck.find_forms_in_policies(self.state, read=lambda url, whose: pages[url])
+        self.assertEqual([f['form'] for f in found], ['https://www.broker1.example.com/dsr-combined'])
+        self.assertIn('several forms', request['log'][-1])
+        # Reached through their privacy policy, the same.
+        request.update(form_url='https://www.broker1.example.com/privacy-policy/')
+        request.pop('policy_read')
+        pages['https://www.broker1.example.com/privacy-policy/'] = '<p>To exercise your rights, <a href="/dsr">submit a request</a>.</p>'
+        found = formcheck.find_forms_in_policies(self.state, read=lambda url, whose: pages[url])
+        self.assertEqual([f['form'] for f in found], ['https://www.broker1.example.com/dsr-combined'])
+        # A tracking-data or job-applicant form is never taken for yours, even on a policy page.
+        url = 'https://www.broker1.example.com/privacy'
+        self.assertEqual(formcheck.form_on_page('<p><a href="/dsr-applicants">Job applicant request form</a></p>', url, broker), '')
+
+    def test_a_form_page_that_only_says_fill_in_the_form_below_is_left_alone(self):
+        broker = {'name': 'Broker One', 'website': 'https://www.broker1.example.com'}
+        url = 'https://www.broker1.example.com/privacy-request'
+        page = ('<p>Fill out the form below to make a request.</p><form><input name="email"></form>'
+                '<a href="/rights">Your rights</a><a href="/opt-out">Opt out</a>')
+        self.assertEqual(formcheck.form_among_forms(page, url, broker), '')
+        # A choice with no single clear winner keeps the page as it is too.
+        both = ('<p>Choose the appropriate form.</p><h3>Panel</h3><a href="/dsr-a">here</a><h3>Survey</h3><a href="/dsr-b">here</a>')
+        self.assertEqual(formcheck.form_among_forms(both, url, broker), '')
 
     def test_a_use_our_form_reply_keeps_its_link_and_checkform_reads_it(self):
         request = self.sent_request()

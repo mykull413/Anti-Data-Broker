@@ -4,7 +4,7 @@ import argparse
 import os
 import sys
 
-from . import commands, dashboard, errors, extension, formfill, install, mcp_server, menu, moving, prompts, registry, replies, roster, storage, tbridge, tracker, winsys
+from . import commands, dashboard, errors, extension, formfill, history, install, mcp_server, menu, moving, person, prompts, registry, replies, roster, storage, tbridge, tracker, winsys
 
 
 # Every command: its name, what it does, and what it takes.
@@ -25,9 +25,17 @@ COMMANDS = [
     ('ignore', 'stop pursuing one broker (a req-... reference or its key): no more letters, reminders, answers or forms', [('which', {}), ('--undo', dict(action='store_true', help='unignore it'))]),
     ('stranger', 'a reply from a sender it did not know: theirs, or not', [('key', {}), ('answer', dict(choices=['theirs', 'not']))]),
     ('saved', 'read broker emails you saved as files (from a mailbox the tool cannot read) in the Saved emails folder', []),
+    ('again', "write a request's letter again, to a new address if you give one; it goes when you send", [('ref', {}), ('address', dict(nargs='?', default=''))]),
+    ('broken', "their form does not work (or, with --blocked, their site blocks you): carry the request on by email", [('ref', {}), ('--blocked', dict(action='store_true'))]),
+    ('notlisted', 'you searched their site and found nothing about you: close the request', [('ref', {})]),
+    ('use', 'choose where one of your details goes: into letters, or into the forms the browser button fills in',
+     [('detail', dict(choices=[key for key, _ in person.DETAILS])), ('where', dict(choices=list(person.PLACES_USED))), ('on', dict(choices=['on', 'off']))]),
+    ('changes', 'what you pressed lately, newest first, and which can still be undone', []),
+    ('undo', 'take back one of your recent changes (its number from "changes")', [('which', {})]),
     ('confirmed', 'you clicked their "confirm your email" link: the request goes back to waiting on them', [('ref', {})]),
     ('readers', 'your other addresses, which brokers know you by: read their replies too (read only)', [('action', dict(nargs='?', default='list', choices=['list', 'add', 'remove'])),
                                                                                                          ('address', dict(nargs='?', default='')), ('--server', dict(default='', help='the reading (IMAP) server, if it is not found by itself'))]),
+    ('mailbox', 'how each of your addresses is read and sent from: with an app password, or through Thunderbird', [('address', dict(nargs='?', default='')), ('how', dict(nargs='?', default='', choices=['', 'thunderbird', 'direct']))]),
     ('checkform', 'read a broker\'s form and say what it would take from you, before you fill it', [('ref', {}), ('url', dict(nargs='?', default='', help='another page of their form, if the one on record is wrong'))]),
     ('send', 'send the drafts from your own mailbox', [('--limit', dict(type=int, default=20))]),
     ('forms', 'brokers with no email: their form and your details, ready to paste', [('--limit', dict(type=int, default=10)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
@@ -107,14 +115,32 @@ def run_cli(argv=None):
         return commands.attempt(commands.do_update if args.command == 'update' else commands.do_password)
     try:
         with storage.one_at_a_time():
-            return run_command(args)
+            code = run_command(args)
     except errors.Oops as problem:  # another run is at work, or the state file cannot be read
         print(problem)
         return 1
+    tbridge.follow_up()  # a round asked of Thunderbird: waited for with your records let go, so it can write them
+    return code
+
+
+# Your own clicks on one request: a copy of that broker's records is kept first, so "undo" can put it back.
+UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'ignore', 'again', 'list', 'broken', 'notlisted'}
+
+
+def clicked_on(args):
+    """The references (or broker keys) a click of yours changes, or none."""
+    if args.command == 'sent':
+        return [] if args.refs == ['all'] else args.refs
+    if args.command == 'ignore':
+        return [args.which]
+    if args.command == 'list':
+        return [args.theirs[0]] if args.theirs else []
+    return [args.ref] if args.command in UNDOABLE else []
 
 
 def run_command(args):
     state = storage.load()
+    kept = history.before(state, clicked_on(args)) if args.command in UNDOABLE else {}
     if args.command not in ('brokers', 'auto'):  # these two bring the list up to date themselves, and say what came new
         roster.keep_current(state)
     run = {
@@ -124,15 +150,24 @@ def run_command(args):
         'business': lambda: commands.do_business(state, args.switch), 'noid': lambda: commands.do_noid(state, args.ref), 'notmine': lambda: commands.do_notmine(state, args.ref), 'checkform': lambda: commands.do_checkform(state, args.ref, args.url), 'send': lambda: commands.do_send(state, args.limit), 'forms': lambda: commands.do_forms(state, args.limit, args.match),
         'extension': lambda: print(extension.install(state)),
         'confirmed': lambda: print(tracker.email_confirmed(state, args.ref)),
+        'again': lambda: commands.do_again(state, args.ref, args.address),
+        'use': lambda: commands.do_use(state, args.detail, args.where, args.on == 'on'),
+        'broken': lambda: commands.do_wall(state, args.ref, 'site_blocked' if args.blocked else 'form_broken'),
+        'notlisted': lambda: print(tracker.not_listed(state, args.ref)),
+        'changes': lambda: commands.do_changes(state), 'undo': lambda: print(history.undo(state, args.which)),
         'ignore': lambda: print(roster.ignore_broker(state, args.which, args.undo)),
         'stranger': lambda: commands.do_stranger(state, args.key, args.answer),
         'saved': lambda: commands.do_saved(state),
         'tbtest': lambda: print(tbridge.do_test(state)),
         'opened': lambda: print(formfill.form_opened(state, args.ref)),
         'readers': lambda: commands.do_readers(state, args.action, args.address, args.server),
+        'mailbox': lambda: commands.do_mailbox(state, args.address, args.how),
         'fill': lambda: print('\nSubmitted: ' +(', '.join(formfill.fill_forms(state, args.limit, args.match)) or 'nothing')),
         'sent': lambda: print('Marked as sent: ' + (', '.join(tracker.record_sent(state, args.refs)) or 'nothing')), 'reply': lambda: commands.do_reply(state, args.ref, args.file), 'auto': lambda: commands.do_auto(state, args.limit, args.send, args.inbox), 'inbox': lambda: commands.do_inbox(state),
         'teach': lambda: print('Learned. Rules you taught it: ' + str(replies.teach(state, args.kind, args.phrase)['rules_you_taught']) + '. Run "share" to give them to everyone.'),
         'share': lambda: print('\n'.join(replies.share(state)) or 'Nothing taught yet.'),
     }
-    return (commands.attempt(run[args.command]), storage.save(state))[0]
+    code = commands.attempt(run[args.command])
+    if kept:
+        history.record(state, ('unignore' if args.undo else 'ignore') if args.command == 'ignore' else 'theirs' if args.command == 'list' else args.command, kept)
+    return (code, storage.save(state))[0]

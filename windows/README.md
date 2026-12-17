@@ -49,6 +49,15 @@ Double-click **Anti Data Broker** on your desktop. A page opens in your browser.
 
 It has a button for every command. Commands that need typing (fill, setup) open in a console window of their own.
 
+### Your info and data
+
+The box at the top holds the details you saved: your name, the address that sends your letters, your other email addresses, where you live, your phone number and your date of birth. It stays closed so they are not on screen; click it to show them.
+
+- Where you live can be as much or as little as you like: a full street address, or just a city and state, or only your state. The street address, ZIP, phone number and date of birth are optional.
+- Tick **In letters** and **In forms** for each detail. By default, letters give only your emails and your city, state and country; forms get everything you saved. A broker may not hold your street address, phone or birthday yet, so leave them out of letters unless you want them there.
+- Your name and sending address always go: brokers need them to find and answer you.
+- **Edit my details** opens setup to change them. Letters not sent yet are written again whenever a choice changes.
+
 It runs on this PC only (127.0.0.1) and needs a secret key that changes every time it starts, so no website can press its buttons. It runs in the background with no window: press **Stop the dashboard** at the top of the page to close it. Clicking the shortcut while it is running just opens the page again.
 
 ### Forms to do
@@ -69,6 +78,23 @@ Some brokers only take requests through a form on their website. **Forms to do**
 3. Do the check, press their submit button, then press **Submitted**. The next form comes up.
 
 The bookmark holds your name, emails, place and the request texts, and sends them nowhere. If browser sync is on, your bookmarks (this one included) are copied to your account like any other bookmark.
+
+### When a form or address doesn't work
+
+- **Found for you.** Each inbox check reads a few pages on brokers' own websites, each page once:
+  - When a letter bounces, it looks in their privacy policy for a privacy address and offers **Write again to** that address.
+  - Each form waiting for you is read for anything that would stop you, and a warning shows with it: for residents of some states only, mentions an ID document, asks for your phone's advertising ID, or the page is gone.
+- **Something's wrong...** on each form, pick what happened:
+  - **The form doesn't work** or **Their site blocks me**: your request goes by email instead and says so.
+  - **It wants my ID** or **It's not for my state**: the same, saying why.
+  - **I'm not listed on their site**: closes the request. Undo it from Recent changes if your listing turns up.
+  - **Send it by email instead**: type their privacy address.
+
+### Fixing a mistake
+
+- **Recent changes** lists what you pressed on a request (Submitted, Form demands ID, Form not for my state, I confirmed it, Ignore, Write again), newest first. Click a name to find that request in the table.
+- **Undo** puts a request back exactly as it was before that click. It only works while nothing else has happened to the request since, such as a reply being read or an email going out, because undoing then would lose that. An email that really went can't be taken back.
+- **Write again**, under Selected request, puts the deletion letter back on your send page. Type a new address first if the old one bounced or was wrong; it becomes the broker's address from then on. The letter goes when you press Send, and their time to answer starts again then.
 
 ### Replies at your other addresses
 
@@ -92,9 +118,10 @@ To add or remove one later without running Setup again, from a command prompt in
 
 ### Addresses through Thunderbird
 
-Outlook.com, Hotmail, Live and MSN addresses, and Yahoo or AOL addresses with no app password, are handled by **Thunderbird**, the free mail app from https://www.thunderbird.net. Those providers let Thunderbird sign in with their own window, and the tool's **Anti Data Broker add-on** for Thunderbird does the rest:
+Outlook.com, Hotmail, Live and MSN addresses, and Yahoo or AOL addresses with no app password, are handled by **Thunderbird**. Any other address can be too, Gmail included, if you'd rather not make an app password: setup asks for the address of your requests, and it works exactly as with an app password. Thunderbird is the free mail app from https://www.thunderbird.net. Those providers let Thunderbird sign in with their own window, and the tool's **Anti Data Broker add-on** for Thunderbird does the rest:
 
-- It hands the tool the mail in those addresses' **Inbox and Junk** folders, and replies are read exactly as Gmail replies are.
+- It shows the tool the sender and subject of the mail in those addresses' **Inbox and Junk** folders, and hands over the messages the tool picks, as an inbox check in Gmail does. Replies are read exactly as Gmail replies are. A sender you later say is a broker's is picked up at the next round.
+- **Check inbox** and **Send** act right away: the add-on checks every 30 seconds whether you pressed one (on this computer only), and the button waits up to two and a half minutes to show what Thunderbird read and sent. Thunderbird is started, minimised, if it is closed.
 - If the address for your requests is one of these, it also **sends your letters** from it, automatically, as the tool does with Gmail. One letter at a time, only the ones the tool hands it, and each is recorded with its message ID.
 - It never moves, deletes, flags or marks a message, and it talks only to the tool, on this computer. Nothing listens on the network.
 
@@ -106,7 +133,12 @@ To send yourself a test letter through Thunderbird, and later see whether it wen
 .\Setup.cmd tbtest
 ```
 
-Setup also offers Thunderbird for any address whose app password does not work, and lets you use an app password for Yahoo or AOL if you have one.
+Setup also offers Thunderbird for any address whose app password does not work, and lets you use an app password for Yahoo or AOL if you have one. To see or switch how each address is reached later:
+
+```powershell
+.\Setup.cmd mailbox
+.\Setup.cmd mailbox ADDRESS thunderbird
+```
 
 ## Stop everything
 

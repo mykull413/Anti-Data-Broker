@@ -10,7 +10,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, clock, errors, formcheck, inbound, laws, mailboxes, outbound, pages, person, persona, prompts, records, registry, replies, roster, storage, tracker
+from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, laws, mailboxes, outbound, pages, person, persona, prompts, records, registry, replies, roster, storage, tbridge, tracker
 
 
 def pick_place(default, guess=''):
@@ -63,18 +63,36 @@ def region_prompt(country):
     return 'County, province, state or other region'
 
 
+def uses_line(profile):
+    """Which of your optional details go into letters and which into forms, in one line."""
+    saved = [(key, label) for key, label in person.DETAILS if profile.get(key)]
+    letters = [label.lower() for key, label in saved if person.uses(profile, key, 'letters')]
+    kept = [label.lower() for key, label in saved if not person.uses(profile, key, 'letters') and person.uses(profile, key, 'forms')]
+    return (('Letters give your name, email' + ''.join(', ' + w for w in letters) + '.') + (' Forms also get your ' + ', '.join(kept) + '.' if kept else ''))
+
+
+def do_use(state, key, where, on):
+    print(person.set_use(state, key, where, on))
+    if where == 'letters':
+        rewritten = tracker.redraft(state)
+        if rewritten:
+            print(str(len(rewritten)) + ' letter' + 's' * (len(rewritten) != 1) + ' not sent yet were written again with this choice.')
+
+
 def do_setup(state):
     old = dict(state.get('profile') or {})
     print('\nWhose details should the brokers remove? Your answers are saved on this computer.')
     print('When you send a request, the broker receives the details in that letter.')
     print('Enter to continue | Ctrl+Q to quit')
-    print('Location details are optional. Leave them blank if they do not apply, or type - to clear a saved value.')
+    print('Location details are optional: give as much or as little as you like (just your state is fine). Leave a blank to skip it, or type - to clear a saved value.')
+    print('A street address, ZIP, phone number and date of birth are left out of letters unless you choose; the browser button can fill them into forms.')
     fields = [('name', 'Your full legal name'), ('email', 'The email address that sends the letters (brokers reply here)'),
               ('email2', 'Your other email addresses brokers may know you by, separated by commas (optional; - to clear)'),
               ('reply_only', 'Did you make the sending address just for this? Then brokers are only given your other addresses (y/n)'),
               ('alias_domain', 'Your own catch-all domain, to give each broker its own address (optional; - to clear)'),
               ('country', 'Country or territory (optional)'), ('city', 'Town, city, village or other locality (optional)'),
-              ('region', ''), ('place', '')]
+              ('region', ''), ('postcode', 'ZIP or postal code (optional)'), ('street', 'Street address, with any apartment number (optional)'),
+              ('phone', 'Phone number (optional)'), ('birthday', 'Date of birth, like 04/23/1980 or April 23 1980 (optional)'), ('place', '')]
     index, back = 0, False
     while True:
         field, label = fields[index]
@@ -110,19 +128,19 @@ def do_setup(state):
                 continue
             old[field] = answer.strip().lower() in ('y', 'yes')
         else:
-            old[field] = '' if field in ('city', 'region', 'country', 'email2', 'alias_domain') and answer == '-' else answer
+            old[field] = '' if field in ('city', 'region', 'country', 'email2', 'alias_domain', 'street', 'postcode', 'phone', 'birthday') and answer == '-' else answer
         index += 1
         if index < len(fields):
             continue
         index = 0
         try:
             person.set_profile(state, old['name'], old['email'], old['city'], old['region'], old['country'], old['place'], '' if old['email2'].strip() == '-' else old['email2'],
-                               old.get('reply_only') is True, old.get('alias_domain', ''))
+                               old.get('reply_only') is True, old.get('alias_domain', ''), old.get('street', ''), old.get('postcode', ''), old.get('phone', ''), old.get('birthday', ''))
             break
         except errors.Oops as problem:
             print('\n' + str(problem) + ' Try again; press Enter to keep an answer.\n')
     saved, known = state['profile'], person.lookup_emails(state['profile'])
-    print('Saved. No street address, no birthday, no ID. They get the minimum.'
+    print('Saved. No ID, ever. ' + uses_line(state['profile']) + ' Change what goes where in the dashboard, under Your info and data.'
           + ('\nEach broker is written from an address of its own at ' + saved['alias_domain'] + ', which it is asked not to add to your records. Letters give brokers '
              + ', '.join(known) + ' to find you by.' if saved.get('alias_domain')
              else '\nLetters give brokers only ' + ', '.join(known) + ' to find you by, and are sent from ' + saved['email'] + ', which they are asked not to add to your records.' if saved.get('reply_only')
@@ -229,7 +247,11 @@ def do_send(state, limit=20):
     if mailboxes.main_via_thunderbird(state):
         tracker.send_all(state, limit)
         waiting = len(tracker.to_send(state, limit))
-        print((str(waiting) + ' waiting. ' + tracker.THUNDERBIRD_SENDS) if waiting else 'Nothing is waiting to be sent.')
+        if waiting:
+            tbridge.wake_up(state, 'send')  # the command waits for Thunderbird once it lets go of your records
+            print(str(waiting) + ' to send through Thunderbird.')
+        else:
+            print('Nothing is waiting to be sent.')
         return
     if not outbound.smtp_host(person.need_profile(state)):  # a provider it does not know (issue #44): ask, the way it asks for the password
         host = prompts.ask('Sending (SMTP) server for ' + addresses.email_domain(state['profile']['email']) + ', from your provider\'s help pages (Enter if you do not know it)')
@@ -302,7 +324,10 @@ def do_inbox(state):
     if any(item['answer'] and item['answer'].get('to', True) for item in found):
         print('\nYour answers are written. Send them from your send page, or run "send":\n  ' + pages.write_send_page(state))
     for item in formcheck.find_forms_in_policies(state):
-        print('\n' + item['broker'] + ': their form link was only their privacy policy. The request form it links to is now on your forms page:\n  ' + item['form'])
+        print('\n' + item['broker'] + ': their form link was only their privacy policy or home page. The request form (or privacy policy) it links to is now on your forms page:\n  ' + item['form'])
+    for line in formwatch.look_ahead(state):
+        print('\n' + line)
+    tbridge.wake_up(state, 'read')  # addresses read through Thunderbird: the command waits for its round afterwards
 
 
 def do_more(state):
@@ -471,6 +496,44 @@ def do_stranger(state, key, answer):
         do_inbox(state)
 
 
+def do_mailbox(state, address='', how=''):
+    """How each of your addresses is read (and, for the address of your requests, sent from): with an app password, or
+    through Thunderbird. With an address and a way, switch it."""
+    main = str(person.need_profile(state).get('email', '')).strip().lower()
+    if not address:
+        for each in mailboxes.own_addresses(state):
+            print(each + (' (your address for requests: sends and reads)' if each == main else ' (read only)') + ': ' + mailboxes.way(state, each))
+        print('\nSwitch one: mailbox ADDRESS thunderbird   or   mailbox ADDRESS direct')
+        return
+    address = address.strip().lower()
+    if address not in mailboxes.own_addresses(state):
+        raise errors.Oops(address + ' is not one of your addresses. Run "setup" to add it first.')
+    if not how:
+        print(address + ': ' + mailboxes.way(state, address))
+        return
+    if not mailboxes.can_choose(address):
+        raise errors.Oops(mailboxes.known(mailboxes.domain_of(address)))
+    mailboxes.set_route(state, address, how)
+    if how == 'direct':
+        if address == main:
+            print(address + ' now sends and reads with its app password again. Setup.cmd saves one if none is saved yet.')
+        else:
+            print(address + ' is now read with an app password: run "readers add ' + address + '" to give it one.')
+        return
+    tbridge.register()
+    xpi = tbridge.build_xpi()
+    ready = address in ((state.get('thunderbird') or {}).get('accounts') or [])
+    print(address + ' now ' + ('sends and reads' if address == main else 'is read') + ' through Thunderbird, the way it did with an app password.')
+    if not ready:
+        print('To finish, once:\n'
+              '  1. In Thunderbird, add ' + address + ': Account Settings, then Add Mail Account. It signs in with ' +
+              ('Google\'s' if mailboxes.known(mailboxes.domain_of(address)) == mailboxes.GOOGLE else 'your provider\'s') + ' own window.\n'
+              '  2. Install the add-on if it is not there yet (or to update it): Add-ons Manager, the gear, Install Add-on From File:\n     ' + str(xpi) + '\n'
+              '  3. Restart Thunderbird. The dashboard\'s mailbox panel then says the add-on is connected.')
+    if address == main:
+        print('Then run "tbtest" to send a test letter to yourself through it.')
+
+
 def do_readers(state, action='list', address='', server=''):
     """Your other addresses: which are read, and adding or removing one. Reading only: nothing is ever sent from them."""
     if action == 'list':
@@ -502,6 +565,20 @@ def do_readers(state, action='list', address='', server=''):
     print('Signed in, read only. Replies at ' + address + ' are read with every inbox check from now on. Nothing is ever sent from it.')
 
 
+def do_again(state, ref, address=''):
+    print(tracker.write_again(state, ref, address))
+    print('Your send page: ' + pages.write_send_page(state))
+
+
+def do_changes(state):
+    shown = history.recent(state)
+    if not shown:
+        return print('Nothing yet. Your clicks on a request (Submitted, Form demands ID, Ignore, Write again and the like) show here, and can be undone.')
+    for item in shown:
+        print('  ' + item['when'] + '  ' + item['name'] + ': you ' + item['what'] + '.'
+              + ('  (undone)' if item['undone'] else '  undo ' + item['id'] if item['can_undo'] else '  (changed since: cannot be undone)'))
+
+
 def do_noid(state, ref):
     result = tracker.form_demands_id(state, ref)
     print('\n' + result['broker'] + ': ' + result['meaning'])
@@ -510,7 +587,11 @@ def do_noid(state, ref):
 
 
 def do_notmine(state, ref):
-    result = tracker.form_not_for_me(state, ref)
+    do_wall(state, ref, 'not_resident')
+
+
+def do_wall(state, ref, kind):
+    result = tracker.form_wall(state, ref, kind)
     print('\n' + result['broker'] + ': ' + result['meaning'])
     if result.get('answer'):
         print('\nYour answer is written and on your send page:\n  ' + pages.write_send_page(state) + '\n\n' + result['answer']['body'])
@@ -526,6 +607,9 @@ def do_checkform(state, ref, url=''):
 
 def do_auto(state, limit, send, read):
     done = tracker.routine(state, limit, send, read)
+    sending = send and mailboxes.main_via_thunderbird(state) and bool(state.get('tb_send'))
+    if read or sending:
+        tbridge.wake_up(state, 'send' if sending else 'read')
     for label, value, page in [('Brokers new to the list: ', done['new_brokers'], None), ('Letters written:         ', done['letters_written'], None), ('Reminders written:       ', done['reminders_written'], None),
                                ('Sent:                    ', sum('(bounced' not in s for s in done['sent']), None), ('Waiting for you to send: ', done['waiting_to_send'], 'send_page'), ('Forms waiting for you:   ', done['forms_waiting'], 'forms_page')]:
         print(label + str(value) + ('   ' + done[page] if page and value else ''))

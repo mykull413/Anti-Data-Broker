@@ -405,6 +405,9 @@ def read_reply(state, ref, text, links=None):
         kind = 'unclear'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}
     records.log(request, 'Reply: ' + kind + '.')
+    if kind == 'bounced':  # the address it went to is dead: the next inbox check looks on their website for a better one
+        request['bounced_to'] = broker.get('email', '')
+        request.pop('address_looked', None)
     number = their_ref(text, theirs)
     if number and number != request.get('their_ref'):  # the first one stays theirs; a later one is kept in the log
         records.log(request, 'Their reference: ' + number + '.')
@@ -449,7 +452,8 @@ def read_reply(state, ref, text, links=None):
     elif kind in ('use_form', 'bounced') and addresses.form_url(broker):
         # You are right here, so filling their form beats arguing about it by email: the form they named, not just their home page.
         request.update(state='form', via='form', body=templates.form_text(profile, request['law'], ref))
-        link = formcheck.form_link(text, broker, person.for_broker(profile, broker), ref) if kind == 'use_form' else ''  # a link carrying your per-broker address is yours alone too
+        # The email's HTML links too: the text they show may be shortened (".../webform/ab12-..."), the link under it is whole.
+        link = formcheck.form_link(str(text) + ''.join('\n' + url for url, _ in links or []), broker, person.for_broker(profile, broker), ref) if kind == 'use_form' else ''  # a link carrying your per-broker address is yours alone too
         if link:
             request['form_url'] = link
         result['form'] = formcheck.request_form(state, request)

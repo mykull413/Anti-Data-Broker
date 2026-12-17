@@ -207,6 +207,16 @@ def route(state, address):
     return 'direct'
 
 
+def can_choose(address):
+    """Whether you may pick for this address: Microsoft's go through Thunderbird only, and no mail app reaches Proton's."""
+    return known(domain_of(address)) not in (MICROSOFT, PROTON)
+
+
+def way(state, address):
+    """How an address is reached, in words."""
+    return {'thunderbird': 'through Thunderbird', 'direct': 'with an app password', 'none': 'not at all'}[route(state, address)]
+
+
 def set_route(state, address, how):
     if how not in ('direct', 'thunderbird'):
         raise errors.Oops('An address is read directly or through Thunderbird.')

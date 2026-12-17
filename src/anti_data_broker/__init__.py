@@ -19,7 +19,7 @@ What it does:
   4. Reads their replies and tells you what the excuse means and what to answer.
   5. Chases the ones that go quiet, and tells you where to complain.
 
-What it never does: send your ID, send your street address, click their links,
+What it never does: send your ID, put your street address or phone in a letter unless you choose to, click their links,
 get past a CAPTCHA for you, or believe a broker that says "we value your privacy".
 
 How the code is laid out, from the bottom up:

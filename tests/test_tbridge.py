@@ -149,6 +149,62 @@ class HostTests(BridgeCase):
         tracker.send_all(self.state, 5)
         self.assertIsNone(self.ask('outgoing')['letter'])
 
+    def test_mail_is_picked_by_sender_and_subject_as_in_gmail_and_looked_at_again_when_that_changes(self):
+        request = tracker.prepare(self.state, 1)[0]
+        tracker.mark_sent(self.state, [request['ref']])
+        item = lambda ident, sender, subject='Hello', fresh=False: {'id': ident, 'from': sender, 'subject': subject, 'date': 0, 'fresh': fresh}
+        items = [item('new-1', 'friend@' + 'example.org', 'RE: your letter', fresh=True),  # a new reply: once (it may answer your letter)
+                 item('new-2', 'friend@' + 'example.org', fresh=True),             # new, and about nothing of yours: never downloaded
+                 item('old-1', 'friend@' + 'example.org', 'Re: lunch'),            # a reply handed over before: not again
+                 item('old-2', 'privacy@broker1.example.com'),                    # their domain: looked at again, as Gmail does
+                 item('old-3', 'someone@' + 'example.org', 'Re: ' + request['ref']),  # your reference
+                 item('old-4', 'support@other-site.example')]                      # a domain nobody named yet
+        self.assertEqual(self.ask('known', account=YAHOO, items=items)['new'], ['new-1', 'old-2', 'old-3'])
+        self.state.setdefault('also_from', {})[request['broker']] = ['other-site.example']  # "it's theirs"
+        self.assertIn('old-4', self.ask('known', account=YAHOO, items=items)['new'])
+        self.state['read'] = ['<old-2>']
+        self.assertNotIn('old-2', self.ask('known', account=YAHOO, items=items)['new'], 'read once')
+        self.assertEqual(self.ask('known', ids=['old-1', 'old-2'])['new'], ['old-1'], 'an add-on before 1.4 sends only IDs')
+
+    def test_check_inbox_asks_thunderbird_for_a_round_now_and_waits_to_say_what_it_read(self):
+        request = tracker.prepare(self.state, 1)[0]
+        tracker.mark_sent(self.state, [request['ref']])
+        self.assertFalse(self.ask('wake')['go'], 'nothing asked')
+        asked = tbridge.wake_up(self.state, 'read')
+        self.assertTrue(self.ask('wake')['go'])
+        out = []
+        self.assertFalse(tbridge.wait_for_round(asked, out.append, limit=0, load=lambda: self.state, sleep=lambda s: None, start=lambda: ''))
+        self.assertIn('has not finished yet', out[-1])
+        self.ask('begin')
+        raw = raw_mail('privacy@broker1.example.com', 'Re: ' + request['ref'], 'We have deleted your personal information as requested.')
+        self.ask('mail', account=YAHOO, items=[{'raw': base64.b64encode(raw).decode()}])
+        self.ask('done')
+        self.assertNotIn('tb_wake', self.state, 'answered')
+        out = []
+        self.assertTrue(tbridge.wait_for_round(asked, out.append, limit=0, load=lambda: self.state, sleep=lambda s: None, start=lambda: ''))
+        self.assertIn('Example Broker 1', out[-1])
+        person.set_profile(self.state, 'Avery Exampleton', GMAIL, 'Sampleville', 'CA', 'USA', 'california')
+        self.assertIsNone(tbridge.wake_up(self.state, 'read'), 'nothing goes through Thunderbird: nothing to wait for')
+
+    def test_you_can_send_and_read_your_gmail_through_thunderbird_and_switch_back(self):
+        from anti_data_broker import commands, errors
+        person.set_profile(self.state, 'Avery Exampleton', GMAIL, 'Sampleville', 'CA', 'USA', 'california', email2=HOTMAIL)
+        self.assertFalse(mailboxes.main_via_thunderbird(self.state))
+        with mock.patch.object(tbridge, 'register'), mock.patch('builtins.print') as said:
+            commands.do_mailbox(self.state)
+            self.assertIn('with an app password', said.call_args_list[0].args[0])
+            commands.do_mailbox(self.state, GMAIL, 'thunderbird')
+            self.assertIn('Google\'s own window', ' '.join(c.args[0] for c in said.call_args_list))
+        self.assertTrue(mailboxes.main_via_thunderbird(self.state))
+        tracker.prepare(self.state, 1)
+        tracker.send_all(self.state, 5)
+        self.assertEqual(self.ask('outgoing')['letter']['identity'], GMAIL, 'sent as Gmail sent it, only through Thunderbird')
+        with self.assertRaises(errors.Oops):
+            commands.do_mailbox(self.state, HOTMAIL, 'direct')  # Microsoft lets only its own window in
+        with mock.patch('builtins.print'):
+            commands.do_mailbox(self.state, GMAIL, 'direct')
+        self.assertFalse(mailboxes.main_via_thunderbird(self.state))
+
     def test_a_test_letter_goes_to_yourself(self):
         tbridge.ask_test(self.state)
         letter = self.ask('outgoing')['letter']
@@ -225,7 +281,7 @@ const host = (m) => {
   posted.push(m);
   const reply = {id: m.id};
   if (m.type === 'hello') Object.assign(reply, {addresses: [{email: 'me@x.example', identityId: 'id1', accountId: 'a1', main: true}], days: 30, minutes: 10, max_bytes: 5000000});
-  if (m.type === 'known') reply['new'] = m.ids;
+  if (m.type === 'known') reply['new'] = m.items.map((i) => i.id);
   if (m.type === 'mail') reply.read = m.items.length;
   if (m.type === 'outgoing') reply.letter = posted.filter((p) => p.type === 'outgoing').length === 1 ? {ref: 'req-1', label: 'request', to: 'privacy@broker.example', identity: 'me@x.example', subject: 's', body: 'b'}
                                          : posted.filter((p) => p.type === 'outgoing').length === 2 ? {ref: 'req-2', label: 'request', to: 'privacy@broker.example', identity: 'nobody@x.example', subject: 's', body: 'b'} : null;
@@ -238,7 +294,7 @@ const api = new Proxy({
             getBrowserInfo: record('getBrowserInfo', {version: '140'}), getManifest: () => ({version: '1.0'})},
   accounts: {list: record('accounts.list', [{id: 'a1', identities: [{id: 'id1', email: 'Me@x.example'}]}])},
   folders: {query: record('folders.query', (q) => [{id: q.specialUse[0]}])},
-  messages: {query: record('messages.query', (q) => ({id: null, messages: q.folderId === 'inbox' ? [{id: 1, headerMessageId: 'm1', size: 10}] : []})),
+  messages: {query: record('messages.query', (q) => ({id: null, messages: q.folderId === 'inbox' ? [{id: 1, headerMessageId: 'm1', size: 10, author: 'Broker <privacy@broker.example>', subject: 'Re: req-1', date: new Date(0)}] : []})),
              continueList: record('messages.continueList', {id: null, messages: []}), getRaw: record('messages.getRaw', 'From: a\r\n\r\nhi')},
   storage: {local: {get: record('storage.get', {}), set: record('storage.set', undefined)}},
   compose: {beginNew: record('compose.beginNew', {id: 5, windowId: 6}), sendMessage: record('compose.sendMessage', {headerMessageId: 'sent-1'})},
@@ -251,7 +307,7 @@ for (const name of ['setTimeout', 'setInterval', 'clearInterval', 'clearTimeout'
   global[name] = function (...args) { if (this !== undefined && this !== global) throw new TypeError(name + ' called on an object that does not implement interface Window'); return name === 'setTimeout' ? real(args[0], 0) : name === 'setInterval' ? 0 : undefined; };
 }
 makeBridge(api).start().then(() => {
-  console.log(JSON.stringify({calls, posted: posted.filter((p) => !p.stage).map((p) => Object.assign({}, p, {items: p.items && p.items.length}))}));
+  console.log(JSON.stringify({calls, known: posted.find((p) => p.type === 'known').items, posted: posted.filter((p) => !p.stage).map((p) => Object.assign({}, p, {items: p.items && p.items.length}))}));
 });
 '''
 
@@ -264,10 +320,12 @@ class AddonTests(FdbCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         result = json.loads(done.stdout)
         kinds = [p['type'] for p in result['posted']]
-        self.assertEqual(kinds, ['hello', 'report', 'known', 'mail', 'outgoing', 'sent', 'outgoing', 'send_failed'])
-        self.assertEqual(result['posted'][3]['account'], 'me@x.example')
-        self.assertEqual((result['posted'][1]['messages'], result['posted'][1]['fresh']), (1, 1))
-        self.assertEqual(result['posted'][5]['headerMessageId'], 'sent-1')
-        self.assertIn('no account', result['posted'][7]['error'])
+        self.assertEqual(kinds, ['hello', 'begin', 'report', 'known', 'mail', 'outgoing', 'sent', 'outgoing', 'send_failed', 'done'])
+        self.assertEqual(result['posted'][4]['account'], 'me@x.example')
+        self.assertEqual((result['posted'][2]['messages'], result['posted'][2]['fresh']), (1, 1))
+        self.assertEqual(result['known'], [{'id': 'm1', 'from': 'Broker <privacy@broker.example>', 'subject': 'Re: req-1', 'date': 0, 'fresh': True}],
+                         'only the sender and subject go to the tool until it asks for the message')
+        self.assertEqual(result['posted'][6]['headerMessageId'], 'sent-1')
+        self.assertIn('no account', result['posted'][8]['error'])
         self.assertEqual(result['calls'].count('compose.sendMessage'), 1, 'the letter from an identity it does not have is never sent')
         self.assertFalse([c for c in result['calls'] if c.startswith('FORBIDDEN')], 'nothing but reading and sending')

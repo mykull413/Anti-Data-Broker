@@ -576,6 +576,7 @@ def reading_context(state):
         broker = state['brokers'][request['broker']]
         found = {addresses.email_domain(broker.get('email'))}
         found |= set(helpdesk_names(addresses.email_domain(broker.get('email'))))
+        found |= {d for d in (state.get('also_from') or {}).get(request['broker'], ()) if '@' not in d}  # domains you said are theirs too
         if by_form(request):  # a form-only broker may have no letter address: its own website domains count
             found |= {d for d in formcheck.their_domains(broker) if not any(under(d, host) for host in formcheck.FORM_HOSTS)}
         for domain in sorted(d for d in found if d):

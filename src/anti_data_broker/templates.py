@@ -4,9 +4,16 @@ from . import clock, errors, laws, person
 
 
 def details(profile):
-    location = where(profile)
+    """The details a letter gives: only the ones you chose to put in letters (person.uses)."""
+    profile = person.used_in(profile, 'letters')
     emails = person.lookup_emails(profile)
-    return ['  Full legal name: ' + profile['name'], '  Email address: ' + emails[0]] + ['  Other email address: ' + address for address in emails[1:]] + ['  Location (no street address): ' + location] * bool(location)
+    lines = ['  Full legal name: ' + profile['name'], '  Email address: ' + emails[0]] + ['  Other email address: ' + address for address in emails[1:]]
+    town = ' '.join(part for part in (profile.get('region', ''), profile.get('postcode', '')) if part)
+    place = ', '.join(part for part in (profile.get('street', ''), profile.get('city', ''), town, profile.get('country', '')) if part)
+    if place:
+        lines.append(('  Postal address: ' if profile.get('street') else '  Location (no street address): ') + place)
+    lines += ['  Phone number: ' + profile['phone']] if profile.get('phone') else []
+    return lines + ['  Date of birth: ' + person.birthday_as(profile)] if profile.get('birthday') else lines
 
 
 def where(profile):
@@ -48,6 +55,8 @@ ANSWERS = {
     'use_form': 'You have directed this request to your web form or portal. I made it in writing to this address, which you publish for privacy matters. Please act on it using the details in my original request and the information you hold. If you will not accept a request by email, reply stating the legal requirement you rely on.',
     'wants_id': 'You have asked for an identity document. I do not agree to send one. Please verify this request from the details already provided and the information you hold. At the least, act on it as a request to stop publishing, selling and sharing the personal information that matches those details; that part discloses nothing to the requester. If you will not act without a document, reply stating the specific legal requirement you rely on.',
     'not_resident': 'You have directed this request to your web form, but that form accepts requests only from residents of certain states, and I am not one of them. I made this request in writing to the address you publish for privacy matters. Please act on it using the details in my original request and the information you hold. At the least, please stop selling and sharing my personal information. If you will not act on it, reply saying so.',
+    'form_broken': 'You have directed this request to your web form, but I tried it and it would not submit. I made this request in writing to the address you publish for privacy matters. Please act on it using the details in my original request and the information you hold. If you will not act on it, reply saying so.',
+    'site_blocked': 'You have directed this request to your web form, but your website blocks me, so I cannot reach it. I made this request in writing to the address you publish for privacy matters. Please act on it using the details in my original request and the information you hold. If you will not act on it, reply saying so.',
     'wants_details': 'You have asked for more details. The details in my original request are the ones I am providing. Please act on them, or reply stating which single further detail is strictly necessary and why.',
     'refused': 'You have declined this request. Please act on it at least as a request to stop publishing, selling and sharing the personal information that matches the details I provided. If you will not, reply stating the specific legal requirement you rely on.',
 }
@@ -84,6 +93,12 @@ ID_WALL = 'Your web form will not accept this request without a government ident
 
 
 NOT_RESIDENT = 'Your web form accepts requests only from residents of certain states, and I am not one of them. This letter is my request, made in writing to the address you publish for privacy matters.'
+
+
+FORM_BROKEN = 'I tried to use your web form for this request, but it would not submit. This letter is my request, made in writing to the address you publish for privacy matters.'
+
+
+SITE_BLOCKED = 'Your website blocks me, so I cannot reach your web form. This letter is my request, made in writing to the address you publish for privacy matters.'
 
 
 def with_id_wall(body, ref, why=ID_WALL):

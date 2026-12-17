@@ -59,6 +59,16 @@ def install(limit=40, at='09:00'):
         print('Setup stopped before your details were saved. Run Setup.cmd again.')
         return 1
 
+    main = storage.load()['profile']['email']
+    if mailboxes.can_choose(main):
+        print('\nThe tool sends your letters from ' + main + ' and reads the replies there. It can do that with an app password\n'
+              '(a code you make in your account settings), or through Thunderbird, the free mail app, which signs in with\n'
+              'your provider\'s own window and needs no app password. Either way it works the same.')
+        through = ask('Use Thunderbird for ' + main + '?', mailboxes.main_via_thunderbird(storage.load()))
+        with storage.one_at_a_time():
+            current = storage.load()
+            mailboxes.set_route(current, main, 'thunderbird' if through else 'direct')
+            storage.save(current)
     if mailboxes.main_via_thunderbird(storage.load()):
         heading('2. Your address sends and reads through Thunderbird')
         print(storage.load()['profile']['email'] + ' takes no app password from this tool. Thunderbird signs in to it and our add-on'

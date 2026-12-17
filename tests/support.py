@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import person, registry, roster, storage, tracker
+from anti_data_broker import person, registry, roster, storage, tbridge, tracker
 
 
 REGISTRY = (
@@ -35,6 +35,8 @@ class FdbCase(unittest.TestCase):
         # The tests build their own lists; the platform file shipped with the tool is used only by the tests that say so.
         self.platforms, registry.APPS_LIST = registry.APPS_LIST, Path(self.folder.name, 'no-platforms.json')
         self.more, registry.MORE_LIST = registry.MORE_LIST, Path(self.folder.name, 'no-more.json')
+        tbridge.ASKED = None  # a round asked of Thunderbird is never waited for, nor Thunderbird started, by a later test
+        self.addCleanup(setattr, tbridge, 'ASKED', None)
 
     def tearDown(self):
         registry.APPS_LIST, registry.MORE_LIST = self.platforms, self.more

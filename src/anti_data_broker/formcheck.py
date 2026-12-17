@@ -107,6 +107,8 @@ def form_link(text, broker, profile, ref=''):
     best, score = '', -1
     for found in re.finditer(r'https://[^\s"<>\'\])]+', text):
         url = found.group(0).rstrip('.,;:!?')
+        if re.search(r'[…�]|\.\.\.', found.group(0) + text[found.end():found.end() + 3]):  # shortened for display: opens nowhere
+            continue
         # Their home page is no form: it sends you looking, and the first form there may be for something else (issue: a quote form).
         if home_page(url, broker) or not form_host_allowed(url, broker) or any(v in urllib.parse.unquote(url).lower() for v in mine) or re.search(r'satisfaction|survey|feedback|/rate', urllib.parse.urlsplit(url).path, re.I):  # a rate-our-service link is no form
             continue
@@ -153,31 +155,129 @@ def form_on_page(page, url, broker):
         host = (urllib.parse.urlsplit(link).hostname or '').lower()
         points = (3 * bool(FORM_WORDS.search(words)) + 2 * bool(re.search(r'request|form|portal|dsar|rights|opt-?out|delet|erasure|do-?not-?sell', path))
                   + 2 * bool(re.search(r'delet|eras', words + ' ' + path)) + 2 * any(host == h or host.endswith('.' + h) for h in FORM_HOSTS)
-                  + bool(FORM_WORDS.search(before)) - 2 * bool(re.search(r'cookie|unsubscribe|newsletter|careers?|press', words + ' ' + path)))
+                  + bool(FORM_WORDS.search(before)) - 2 * bool(re.search(r'cookie|unsubscribe|newsletter|careers?|press', words + ' ' + path))
+                  - 3 * bool(NOT_YOURS.search(words + ' ' + path)))
         if points > score:
             best, score = link, points
     return best
 
 
+# A form meant for someone other than you, a member of the public: their web-tracking data (found by a cookie or a
+# device ID you would have to hand over), job applicants, staff.
+NOT_YOURS = re.compile(r'\b(?:tagging|tracking (?:data|tags?)|cookies?|device (?:id|identifiers?)|advertising ids?|job applicants?|applicants?|'
+                       r'candidates?|employees?|careers?|recruit\w*|staff)\b', re.IGNORECASE)
+FOR_YOU = re.compile(r'\b(?:panel\w*|surveys?|consumers?|other data|general|individuals?|all other|everyone else|marketing)\b', re.IGNORECASE)
+# How a page says it offers several forms, one for each kind of person.
+CHOOSE = re.compile(r'\b(?:appropriate|relevant|applicable) form|\bform\(s\)|\bforms (?:linked )?below|depending on your relationship|'
+                    r'\b(?:select|choose) the (?:form|option|request type) that', re.IGNORECASE)
+HEADING = re.compile(r'<(h[1-6]|strong|b)\b[^>]*>(.*?)</\1\s*>', re.IGNORECASE | re.DOTALL)
+FORMISH_PATH = re.compile(r'request|rights|dsr|dsar|form|opt-?out|delet', re.IGNORECASE)
+READING_PATH = re.compile(r'notice|polic|statement|terms|faq|blog|news|press|cookie-?settings|contact|quote|demo|sales|support|subscribe|log-?in|sign-?in', re.IGNORECASE)  # not a request form
+
+
+def text_of(fragment):
+    return ' '.join(html.unescape(re.sub(r'<[^<>]+>', ' ', fragment)).split())
+
+
+def form_among_forms(page, url, broker):
+    """On a page that offers several request forms, one for each relationship with them ("fill out the appropriate
+    form(s) linked below"): the one for you, a member of the public. Each link is judged by its own words, the words
+    just after it and the heading it sits under. A form for their tracking data, job applicants or staff is never it.
+    '' when the page offers no such choice, or no one form is clearly yours."""
+    if not CHOOSE.search(text_of(page)):
+        return ''
+    here = urllib.parse.urldefrag(url)[0].rstrip('/')
+    last = urllib.parse.urlsplit(here).path.rstrip('/').rsplit('/', 1)[-1].lower()
+    headings = [(m.start(), text_of(m.group(2))) for m in HEADING.finditer(page)]
+    scores, theirs = {}, set()
+    for found in re.finditer(r'<a\b[^>]*?\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a\s*>', page, re.IGNORECASE | re.DOTALL):
+        link = urllib.parse.urldefrag(urllib.parse.urljoin(url, html.unescape(found.group(1).strip())))[0]
+        path = urllib.parse.urlsplit(link).path.rstrip('/').lower()
+        if (link.rstrip('/') == here or path.rsplit('/', 1)[-1] == last  # the same page, or the same page in another language
+                or not form_host_allowed(link, broker) or not FORMISH_PATH.search(path) or READING_PATH.search(path) or POLICY_PATH.search(path)):
+            continue
+        heading = ([text for at, text in headings if at < found.start()] or [''])[-1]
+        about = ' '.join((text_of(found.group(2)), text_of(re.split(r'(?i)</?(?:p|h[1-6]|li|div|br|tr|td)\b', page[found.end():found.end() + 300], maxsplit=1)[0])[:60], heading, path))
+        if NOT_YOURS.search(about):  # said anywhere on the page to be for someone else: never yours
+            theirs.add(link)
+        scores[link] = max(scores.get(link, 0), 1 + 2 * bool(FOR_YOU.search(about)))
+    scores = {link: -5 if link in theirs else points for link, points in scores.items()}
+    ranked = sorted(scores.items(), key=lambda item: -item[1])
+    if len(ranked) < 2 or ranked[0][1] <= 0 or len(ranked) > 1 and ranked[1][1] == ranked[0][1]:
+        return ''
+    return ranked[0][0]
+
+
+def on_their_own_site(url, broker):
+    """A page on the broker's own site, not a privacy form service's: one that may be a page of forms."""
+    host = (urllib.parse.urlsplit(str(url or '')).hostname or '').lower()
+    return (str(url or '').lower().startswith('https://') and registered_domain(host) in their_domains(broker)
+            and not any(host == h or host.endswith('.' + h) for h in FORM_HOSTS))
+
+
 POLICY_LOOKS = 10  # policy pages read in one go, at most: each is one page fetched from their site
 
 
+def policy_on_page(page, url, broker):
+    """The link to their privacy policy on one of their pages (their home page), on their own site, or ''."""
+    for found in re.finditer(r'<a\b[^>]*?\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a\s*>', page, re.IGNORECASE | re.DOTALL):
+        link = urllib.parse.urldefrag(urllib.parse.urljoin(url, html.unescape(found.group(1).strip())))[0]
+        words = ' '.join(html.unescape(re.sub(r'<[^<>]+>', ' ', found.group(2))).split()).lower()
+        host = (urllib.parse.urlsplit(link).hostname or '').lower()
+        if link.lower().startswith('https://') and registered_domain(host) in their_domains(broker) and (
+                looks_like_policy(link) or re.search(r'\bprivacy (?:policy|notice)\b', words)):
+            return link
+    return ''
+
+
 def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
-    """For forms waiting on you whose link is only their privacy policy: read that page once, on their own site, and
-    keep the request form it links to. Nothing about you is sent, and a page that cannot be read changes nothing."""
+    """For forms waiting on you whose link is only their privacy policy, or only their home page (a broker whose email
+    bounced and whose record names no privacy page): read that page once, on their own site, and keep the request form
+    it links to. From a home page that is the form inside the privacy policy it links to, or else that policy: the first
+    form on a home page is most often for something else, such as a quote. Nothing about you is sent, and a page that
+    cannot be read changes nothing.
+
+    A page on their own site that offers several forms, one for each kind of person (Comscore's: web-tracking data,
+    panel and other data, job applicants), is followed to the one for you, whether it was their form link or the link
+    their policy gave."""
     found, watch = [], timings.Stopwatch('privacy pages read for form links')
+    page_of = lambda address: watch.timed('page from their site', read or read_page, address, broker)
     for request in [r for r in state['requests'].values() if records.form_waiting(r) and not r.get('policy_read')
-                    and looks_like_policy(request_form(state, r))][:most]:
+                    and (looks_like_policy(request_form(state, r)) or on_their_own_site(request_form(state, r), state['brokers'][r['broker']]))][:most]:
         broker, url = state['brokers'][request['broker']], request_form(state, request)
         request['policy_read'] = clock.day(clock.now())
+        policy, chosen, link = '', '', ''
+        unreadable = (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException)
         try:
-            link = form_on_page(watch.timed('page from their site', read or read_page, url, broker), url, broker)
-        except (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException):
-            continue
+            if home_page(url, broker):
+                policy = policy_on_page(page_of(url), url, broker)
+                if not policy:
+                    continue
+                url = policy
+            if policy or looks_like_policy(url):
+                link = form_on_page(page_of(url), url, broker)
+            else:  # their form link: a page of several forms, or the form itself
+                chosen = link = form_among_forms(page_of(url), url, broker)
+        except unreadable:
+            pass
+        if link and not chosen and on_their_own_site(link, broker):  # the link their policy gave may be a page of forms itself
+            try:
+                chosen = form_among_forms(page_of(link), link, broker)
+            except unreadable:
+                pass
+        if chosen and chosen != link:
+            records.log(request, 'Their privacy policy links ' + link + ', a page of several forms.')
+            link = chosen
         if link:
             request['form_url'] = link
-            records.log(request, 'Their form link was their privacy policy; the request form it links to is ' + link + '.')
+            records.log(request, ('Their form link was a page of several forms; the one for you is ' + link + '.') if chosen else (
+                'Their form link was their ' + ('home page' if policy else 'privacy policy') + '; the request form '
+                + ('their privacy policy ' if policy else 'it ') + 'links to is ' + link + '.'))
             found.append({'ref': request['ref'], 'broker': broker['name'], 'form': link})
+        elif policy:
+            request['form_url'] = policy
+            records.log(request, 'Their form link was their home page; their privacy policy is ' + policy + ', and it links no form.')
+            found.append({'ref': request['ref'], 'broker': broker['name'], 'form': policy})
     if watch.steps and read is None:  # pages really fetched: those take time too
         watch.write()
     return found

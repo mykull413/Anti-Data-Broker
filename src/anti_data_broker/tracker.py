@@ -3,7 +3,7 @@
 import os
 import smtplib
 
-from . import addresses, clock, errors, formcheck, inbound, laws, mailboxes, outbound, pages, person, records, replies, roster, storage, templates
+from . import addresses, clock, errors, formcheck, formwatch, inbound, laws, mailboxes, outbound, pages, person, records, replies, roster, storage, templates
 
 
 def prepare(state, limit=20, match='', forms=False, everything=False):
@@ -128,6 +128,8 @@ def record_send(state, item, bounced=False):
     request = state['requests'][item['ref']]
     if bounced:  # as a bounce reply: their form if they have one, otherwise the address is dead
         records.clear_mail(state, lambda m: m['ref'] == item['ref'], sent=False)
+        request['bounced_to'] = item['to']
+        request.pop('address_looked', None)
         request.update(state='form', via='form', body=templates.form_text(profile, request['law'], item['ref'])) if addresses.form_url(state['brokers'][request['broker']]) else request.update(state='bounced')
         records.log(request, 'Bounced: ' + item['to'] + ' does not exist.')
         done.append(item['ref'] + ' (bounced: ' + item['to'] + ' does not exist)')
@@ -143,7 +145,7 @@ def record_send(state, item, bounced=False):
     return done
 
 
-THUNDERBIRD_SENDS = 'Your address sends through Thunderbird: it sends these letters the next time it is open, and they show as sent here then.'
+THUNDERBIRD_SENDS = 'Your address sends through Thunderbird: it was asked to send these now (it is started, minimised, if it is closed), and they show as sent here once it has.'
 
 
 def send_all(state, limit=20, password=None):
@@ -206,40 +208,72 @@ def form_demands_id(state, ref):
     return result
 
 
+WALLS = {  # why their form cannot be used: what the log says, and the sentence the letter carries
+    'not_resident': ('Their form is only for residents of somewhere else.', templates.NOT_RESIDENT, 'their form is not for you'),
+    'form_broken': ('Their form does not work: it would not submit.', templates.FORM_BROKEN, 'their form does not work'),
+    'site_blocked': ('Their website blocks you, so their form cannot be reached.', templates.SITE_BLOCKED, 'their website blocks you'),
+}
+
+
 def form_not_for_me(state, ref):
     """Their form is only for residents of somewhere you do not live: it is not yours to fill in, and ticking "I am a
     California resident" would be untrue. The request goes on in writing instead, as one whose form demanded ID."""
+    return form_wall(state, ref, 'not_resident')
+
+
+def form_wall(state, ref, kind):
+    """Their form cannot be used: it is for residents of somewhere else, it does not work, or their site blocks you.
+    The request goes on in writing to their privacy address instead, and says why."""
     profile = person.need_profile(state)
-    request = state['requests'].get(str(ref or '').strip())
+    request = state['requests'].get(str(ref or '').strip().lower())
     if not request:
         raise errors.Oops('No request with reference ' + str(ref) + '.')
     if not (records.form_waiting(request) or request.get('via') == 'form'):
         raise errors.Oops('That request is not waiting on a form.')
     broker = state['brokers'][request['broker']]
+    line, why, said = WALLS[kind]
     if not broker.get('email'):
-        raise errors.Oops(broker['name'] + ' publishes no email address, and its only form is for residents of somewhere else. '
-                          'There is no other way to ask them, so nothing changed. Press "Ignore this broker" to stop it coming up.')
-    if 'not_resident' in request['answers']:
-        raise errors.Oops('You already told ' + broker['name'] + ' their form is not for you. Their reply to that is read as usual.')
+        raise errors.Oops(broker['name'] + ' has no email address on record, and ' + said + '. Find a privacy address on their website and '
+                          'use "Write again" with it, or press "Ignore this broker" if there is no other way to ask them. Nothing changed.')
+    if kind in request['answers']:
+        raise errors.Oops('You already told ' + broker['name'] + ' ' + said + '. Their reply to that is read as usual.')
     profile = person.for_broker(profile, broker)
-    result = {'ref': request['ref'], 'broker': broker['name'], 'kind': 'not_resident', 'answer': None}
-    records.log(request, 'Their form is only for residents of somewhere else.')
+    result = {'ref': request['ref'], 'broker': broker['name'], 'kind': kind, 'answer': None}
+    records.log(request, line)
     request.pop('via', None)  # the form never went in: replies are read as replies to the letter
-    if request['sent_at']:
-        # They have the request by email and sent you to the form: answer that it is not yours to use.
-        subject, body = templates.answer_letter(profile, broker, request['law'], request, 'not_resident')
-        request['answers'].append('not_resident')
+    if request['sent_at'] and not request.get('bounced_to'):
+        # They have the request by email and sent you to the form: answer that it cannot be used.
+        subject, body = templates.answer_letter(profile, broker, request['law'], request, kind)
+        request['answers'].append(kind)
         request['state'] = 'answered'
-        draft = records.queue(state, profile, broker, request['ref'], 'answer-not_resident', subject, body)
-        result['answer'] = {'to': broker['email'], 'subject': subject, 'body': body, 'draft': draft, 'kind': 'not_resident'}
-        records.log(request, 'Answer written (not_resident).')
-        result['meaning'] = 'Your answer is written: their form is not for you, so they should act on your letter. It is on your send page.'
+        draft = records.queue(state, profile, broker, request['ref'], 'answer-' + kind, subject, body)
+        result['answer'] = {'to': broker['email'], 'subject': subject, 'body': body, 'draft': draft, 'kind': kind}
+        records.log(request, 'Answer written (' + kind + ').')
+        result['meaning'] = 'Your answer is written: ' + said + ', so they should act on your letter. It is on your send page.'
         return result
     subject, body = templates.first_letter(profile, broker, request['law'], request['ref'])
-    body = templates.with_id_wall(body, request['ref'], templates.NOT_RESIDENT)
+    body = templates.with_id_wall(body, request['ref'], why)
+    request['answers'].append(kind)
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
-    result['meaning'] = 'Your request now goes to them by email instead, and says their form is not for you. It is on your send page.'
+    result['meaning'] = 'Your request now goes to them by email instead, to ' + broker['email'] + ', and says ' + said + '. It is on your send page.'
     return result
+
+
+def not_listed(state, ref):
+    """You searched their site for yourself and found nothing: the request is closed as "they hold nothing", and
+    nothing more is sent to them for it. Undo puts it back."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    broker = state['brokers'][request['broker']]
+    if request['state'] in ('done', 'no_record'):
+        raise errors.Oops(broker['name'] + ': this request is already closed (' + STATE_WORDS[request['state']] + ').')
+    records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+    request.pop('via', None)
+    request.pop('verify_link', None)
+    request['state'] = 'no_record'
+    records.log(request, 'You searched their site and found no listing of yours: closed.')
+    return broker['name'] + ': closed as not holding you. Nothing more goes to them for it. If your listing turns up later, undo this from Recent changes.'
 
 
 SILENCE_DAYS, AGAIN_DAYS = 14, 180
@@ -292,6 +326,7 @@ def routine(state, limit=20, send=False, read=False):
             missing = []
             done['notes'].append(str(len(inbound.inbox(state, missing=missing))) + ' new replies read from your mailbox.')
             done['notes'] += [item['broker'] + ': the request form inside their privacy policy is now on your forms page.' for item in formcheck.find_forms_in_policies(state)]
+            done['notes'] += formwatch.look_ahead(state)
             if missing:
                 done['notes'].append(inbound.MISSING_FOLDERS + ', '.join(missing))
         except Exception as problem:  # whatever went wrong there, the rest of the run still happens
@@ -330,6 +365,43 @@ def email_confirmed(state, ref):
         records.log(request, 'Form submitted (they asked you to confirm your email).')
     records.log(request, 'You confirmed your email with them.')
     return state['brokers'][request['broker']]['name'] + ': recorded. It waits on them again; their reply is read as usual.'
+
+
+def write_again(state, ref, address=''):
+    """Put a request's deletion letter on your send page again, to ADDRESS if you give one (it becomes the broker's
+    address from now on, so their replies are known too). For a letter that bounced or went to the wrong address.
+    It goes only when you press Send, and their time to answer starts again then."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    broker = state['brokers'][request['broker']]
+    if request['broker'] in state.get('skip', []):
+        raise errors.Oops('You ignore ' + broker['name'] + '. Unignore it first.')
+    if request['state'] in ('done', 'no_record'):
+        raise errors.Oops(broker['name'] + ' already answered this request (' + STATE_WORDS[request['state']] + '). Nothing was changed.')
+    if request['state'] == 'draft' and request.get('via') != 'form':
+        raise errors.Oops(broker['name'] + ': its letter has not gone yet. It is on your send page.')
+    if str(address or '').strip():
+        found = addresses.clean_email(address)
+        if not found or found != str(address).strip().lower():
+            raise errors.Oops('That is not an email address: ' + str(address)[:60])
+        if found == person.need_profile(state)['email'].lower():
+            raise errors.Oops('That is your own address. Type the broker\'s.')
+        if found != broker.get('email', '').lower():
+            records.log(request, 'Their address changed from ' + (broker.get('email') or 'none') + ' to ' + found + '.')
+            broker['email'] = found
+    if not broker.get('email'):
+        raise errors.Oops(broker['name'] + ' has no email address on record. Type the address to write to.')
+    profile = person.for_broker(person.need_profile(state), broker)
+    subject, body = write_letter(profile, broker, request['broker'], request['law'], request['ref'], False, templates.APP_ALL in request['body'])
+    for kind, why in (('wants_id', templates.ID_WALL), ('not_resident', templates.NOT_RESIDENT), ('form_broken', templates.FORM_BROKEN), ('site_blocked', templates.SITE_BLOCKED)):
+        if kind in request['answers'] or why in request['body']:
+            body = templates.with_id_wall(body, request['ref'], why)
+    request.pop('via', None)
+    request.pop('better_address', None)
+    request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
+    records.log(request, 'Letter written again, to ' + broker['email'] + '. It goes when you press Send; their time to answer starts then.')
+    return broker['name'] + ': the letter is on your send page again, to ' + broker['email'] + '. It goes when you press Send.'
 
 
 STATE_WORDS = {'verify_email': 'they want you to confirm your email', 'id_wall': 'their only form demands ID', 'form': 'they want their form filled in', 'draft': 'letter written, not sent', 'sent': 'sent, waiting', 'acknowledged': 'they said "received"', 'answered': 'you answered their excuse',

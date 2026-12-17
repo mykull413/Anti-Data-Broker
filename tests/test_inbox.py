@@ -567,6 +567,15 @@ class InboxTests(FdbCase):
         found = inbound.place_message(self.state, self.raw_mail(sender, 'Verify your email', page, '<svc-6@x.example>', markup=True))
         self.assertEqual(found['ref'], two['ref'])
 
+    def test_mail_from_a_domain_you_said_is_theirs_goes_to_their_request(self):
+        request = self.sent_request('california')
+        request.update(state='form', via='form')
+        page = '<p>Please confirm your email address to submit your privacy request: <a href="https://privacy.other-site.example/c?t=1">Confirm</a></p>'
+        mail = lambda n: self.raw_mail('Support <support@other-site.' + 'example>', 'Verify your email', page, '<also-%d@x.example>' % n, markup=True)
+        self.assertIsNone(inbound.place_message(self.state, mail(1)))  # a domain nobody named is not theirs
+        self.state.setdefault('also_from', {})[request['broker']] = ['other-site.example']
+        self.assertEqual(inbound.place_message(self.state, mail(2))['ref'], request['ref'])
+
     def test_each_check_logs_how_long_its_steps_took_and_nothing_from_the_mail(self):
         request = self.sent_request('california')
         Mailbox, _ = self.imap_server({request['ref']: {

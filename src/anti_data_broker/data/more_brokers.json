@@ -1453,10 +1453,11 @@
   },
   {
    "name": "Clodura.AI",
-   "email": "info@clodura.com",
+   "email": "privacy@clodura.ai",
    "website": "https://www.clodura.ai",
-   "evidence": "https://www.clodura.ai/privacy-policy/",
-   "checked": "2026-12-05",
+   "rights_url": "https://www.clodura.ai/do-not-sell-my-info/",
+   "evidence": "https://www.clodura.ai/gdpr/",
+   "checked": "2026-12-16",
    "business": true
   },
   {

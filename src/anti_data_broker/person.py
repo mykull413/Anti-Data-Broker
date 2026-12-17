@@ -1,14 +1,20 @@
 """You: the details a letter carries, and free official steps for where you live."""
 
+import datetime
 import re
 
-from . import errors, laws
+from . import clock, errors, laws
 
 
-def set_profile(state, name, email, city, region, country, place, email2='', reply_only=False, alias_domain=''):
+def set_profile(state, name, email, city, region, country, place, email2='', reply_only=False, alias_domain='', street=None, postcode=None, phone=None, birthday=None):
     """reply_only: `email` is a mailbox made only for these requests, so no broker can hold it. Letters then give
     brokers only the addresses in `email2` to find you by, and ask them not to add the new address to your records.
-    alias_domain: your own catch-all domain; each broker is then written from an address of its own there."""
+    alias_domain: your own catch-all domain; each broker is then written from an address of its own there.
+    street, postcode, phone, birthday: optional; None keeps what was saved. Which details go into letters and which into forms
+    is your choice (set_use), kept across setups."""
+    old = state.get('profile') or {}
+    extra = {key: ' '.join(str(old.get(key, '') if value is None else value).split()) for key, value in (('street', street), ('postcode', postcode), ('phone', phone), ('birthday', birthday))}
+    extra['birthday'] = read_birthday(extra['birthday']) if extra['birthday'] else ''
     name = ' '.join(name.split()) if isinstance(name, str) else ''
     email, reply_only, alias_domain = str(email).strip(), reply_only is True, str(alias_domain or '').strip().lower().lstrip('@')
     others = [address.strip() for address in str(email2 or '').split(',') if address.strip()]  # brokers may hold several
@@ -16,11 +22,85 @@ def set_profile(state, name, email, city, region, country, place, email2='', rep
     checks = [(any(c.isalpha() for c in name), 'Enter your full legal name as you use it.'), (all(re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', address) for address in [email] + others), 'That does not look like an email address.'),
               (email.lower() not in (address.lower() for address in others), 'The other email has to be different from the first one.'), (place in laws.PLACES, 'Where you live must be one of: ' + ', '.join(laws.PLACES)),
               (email2 or not reply_only, 'An address used only for privacy requests needs the address brokers know as the other email, so they can find you.'),
-              (not alias_domain or re.fullmatch(r'([a-z0-9-]+\.)+[a-z]{2,}', alias_domain), 'That does not look like a domain, such as optout.example.com.')]
+              (not alias_domain or re.fullmatch(r'([a-z0-9-]+\.)+[a-z]{2,}', alias_domain), 'That does not look like a domain, such as optout.example.com.'),
+              (not extra['phone'] or re.fullmatch(PHONE, extra['phone']), 'That does not look like a phone number. Use digits, spaces, +, - and brackets.'),
+              (not extra['postcode'] or re.fullmatch(POSTCODE, extra['postcode']), 'That does not look like a ZIP or postal code.')]
     if not all(fine for fine, _ in checks):
         raise errors.Oops(next(why for fine, why in checks if not fine))
-    state['profile'] = {'name': name, 'email': email, **({'email2': email2} if email2 else {}), **({'alias_domain': alias_domain} if alias_domain else {}), 'city': ' '.join(str(city).split()), 'region': ' '.join(str(region).split()), 'country': ' '.join(str(country).split()), 'place': place, **({'reply_only': True} if reply_only else {})}
+    state['profile'] = {'name': name, 'email': email, **({'email2': email2} if email2 else {}), **({'alias_domain': alias_domain} if alias_domain else {}), 'city': ' '.join(str(city).split()), 'region': ' '.join(str(region).split()), 'country': ' '.join(str(country).split()), 'place': place, **({'reply_only': True} if reply_only else {}),
+                        **{key: value for key, value in extra.items() if value}, **({'uses': old['uses']} if old.get('uses') else {})}
     return state['profile']
+
+
+PHONE = r'\+?[0-9(][0-9 ().-]{5,22}[0-9](?: ?(?:x|ext\.?) ?[0-9]{1,6})?'
+POSTCODE = r'[A-Za-z0-9][A-Za-z0-9 -]{1,10}'
+
+# The details you can choose where to use. Your name and the address that sends the letters are always given: a
+# broker cannot find you or answer you without them.
+DETAILS = [('email2', 'Other email addresses'), ('street', 'Street address'), ('city', 'City'), ('region', 'State or region'),
+           ('postcode', 'ZIP or postal code'), ('country', 'Country'), ('phone', 'Phone number'), ('birthday', 'Date of birth')]
+IN_LETTERS = {'email2', 'city', 'region', 'country'}  # the rest is left out of letters unless you choose: a broker may not hold it yet
+PLACES_USED = ('letters', 'forms')
+
+
+def uses(profile, key, where):
+    """Whether one of your details goes into letters, or is filled into forms. Letters by default carry only what finds
+    you (emails and the place you live); forms get everything you saved."""
+    if key == 'email2' and where == 'letters' and profile.get('reply_only'):
+        return True  # a mailbox made only for these requests: brokers find you by the other addresses alone
+    chosen = (profile.get('uses') or {}).get(key) or {}
+    return chosen[where] if where in chosen else (key in IN_LETTERS if where == 'letters' else True)
+
+
+def used_in(profile, where):
+    """Your details with the ones you keep out of `where` (letters or forms) taken away."""
+    return {k: v for k, v in profile.items() if k not in dict(DETAILS) or uses(profile, k, where)}
+
+
+def set_use(state, key, where, on):
+    profile = need_profile(state)
+    if key not in dict(DETAILS) or where not in PLACES_USED:
+        raise errors.Oops('Choose one of ' + ', '.join(dict(DETAILS)) + ', and letters or forms.')
+    if key == 'email2' and where == 'letters' and profile.get('reply_only') and not on:
+        raise errors.Oops('Your sending address is used only for these requests, so letters must give your other addresses for brokers to find you by.')
+    profile.setdefault('uses', {}).setdefault(key, {})[where] = bool(on)
+    return dict(DETAILS)[key] + (' goes into ' if on else ' is kept out of ') + ('your letters' if where == 'letters' else 'the forms the browser button fills in') + '.'
+
+
+MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+
+
+def read_birthday(text):
+    """A date of birth as you type it: 1980-04-23, 04/23/1980 (month first), April 23 1980 or 23 April 1980. Kept
+    as 1980-04-23, so it is never read the wrong way round."""
+    text = ' '.join(str(text).replace(',', ' ').split()).lower()
+    month = lambda word: next((n + 1 for n, m in enumerate(MONTHS) if len(word) >= 3 and m.startswith(word.rstrip('.'))), 0)
+    found = re.fullmatch(r'(\d{4})-(\d{1,2})-(\d{1,2})', text)
+    parts = (found.group(1), found.group(2), found.group(3)) if found else None
+    found = None if parts else re.fullmatch(r'(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})', text)
+    parts = parts or ((found.group(3), found.group(1), found.group(2)) if found else None)
+    found = None if parts else re.fullmatch(r'([a-z.]+) (\d{1,2}) (\d{4})|(\d{1,2}) ([a-z.]+) (\d{4})', text)
+    if not parts and found:
+        word, day, year = (found.group(1), found.group(2), found.group(3)) if found.group(1) else (found.group(5), found.group(4), found.group(6))
+        parts = (year, month(word), day) if month(word) else None
+    try:
+        born = datetime.date(int(parts[0]), int(parts[1]), int(parts[2])) if parts else None
+    except ValueError:
+        born = None
+    if not born or born.year < 1900 or born.isoformat() > clock.day(clock.now()):
+        raise errors.Oops('That does not look like a date of birth. Type it like 04/23/1980 (month first), April 23 1980 or 1980-04-23.')
+    return born.isoformat()
+
+
+def birthday_as(profile, how='words'):
+    """Your date of birth written for a reader: 'words' (23 April 1980, for letters), 'iso' (1980-04-23), 'mdy' (04/23/1980)
+    or 'dmy' (23/04/1980). 'local' is month first in the US, day first elsewhere."""
+    if not profile.get('birthday'):
+        return ''
+    year, month, day = profile['birthday'].split('-')
+    how = ('mdy' if profile.get('place') in laws.US_PLACES else 'dmy') if how == 'local' else how
+    return {'iso': profile['birthday'], 'mdy': month + '/' + day + '/' + year, 'dmy': day + '/' + month + '/' + year,
+            'words': str(int(day)) + ' ' + MONTHS[int(month) - 1].title() + ' ' + year}[how]
 
 
 def own_emails(profile):

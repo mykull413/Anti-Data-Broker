@@ -1,8 +1,9 @@
 // Anti Data Broker add-on for Thunderbird.
 //
-// Thunderbird signs in to the addresses the tool cannot reach itself (Outlook.com, Hotmail, Yahoo and AOL without an
-// app password). This add-on hands the tool the mail in their Inbox and Junk folders, and sends the letters the tool
-// hands it from the address of your requests. It talks only to the tool's own program on this computer ("native
+// Thunderbird signs in to your addresses with each provider's own window: the ones the tool cannot reach itself
+// (Outlook.com, Hotmail, Yahoo and AOL without an app password), and any you chose to use through Thunderbird instead
+// of an app password, Gmail too. This add-on hands the tool the mail in their Inbox and Junk folders that is about your
+// requests, and sends the letters the tool hands it from the address of your requests. It talks only to the tool's own program on this computer ("native
 // messaging"): nothing goes anywhere else. It never moves, deletes, flags or marks a message.
 'use strict';
 
@@ -10,6 +11,7 @@ const HOST = 'anti_data_broker';
 const DAY = 86400000;
 const BATCH = 10;
 const PAUSE = 2000; // between letters, as when the tool sends through Gmail
+const LISTEN = 30000; // how often it asks the tool whether you pressed Check inbox or Send: on this computer only
 const ADDRESS = /^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$/;
 
 function makeBridge(api, timers) {
@@ -17,7 +19,7 @@ function makeBridge(api, timers) {
   timers = timers || {setTimeout: (f, ms) => setTimeout(f, ms), setInterval: (f, ms) => setInterval(f, ms),
                       clearInterval: (id) => clearInterval(id), clearTimeout: (id) => clearTimeout(id)};
   const said = (problem) => String((problem && problem.message) || problem) + (problem && problem.stack ? ' | ' + problem.stack : '');
-  let port = null, nextId = 1, setup = null, retry = 5000, busy = false, again = false, every = null, soon = null;
+  let port = null, nextId = 1, setup = null, retry = 5000, busy = false, again = false, every = null, soon = null, listen = null;
   const waiting = new Map();
 
   // A call into Thunderbird that never answers is reported by name, instead of stopping every round after it.
@@ -49,6 +51,7 @@ function makeBridge(api, timers) {
       for (const answer of waiting.values()) answer({error: 'disconnected'});
       waiting.clear();
       if (every) { timers.clearInterval(every); every = null; }
+      if (listen) { timers.clearInterval(listen); listen = null; }
       timers.setTimeout(start, retry);
       retry = Math.min(retry * 2, 30 * 60000);
     });
@@ -72,6 +75,7 @@ function makeBridge(api, timers) {
       if (answer.error) { console.warn('Anti Data Broker:', answer.error); return; }
       setup = answer; retry = 5000;
       every = timers.setInterval(cycle, (setup.minutes || 10) * 60000);
+      listen = timers.setInterval(wake, setup.listen || LISTEN);
       await cycle();
     } catch (problem) {
       console.warn('Anti Data Broker could not start:', problem);
@@ -79,7 +83,8 @@ function makeBridge(api, timers) {
     }
   }
 
-  // One round: read new mail, then send what the tool asks for. Never two rounds at once.
+  // One round: read new mail, then send what the tool asks for. Never two rounds at once. The tool is told when a
+  // round begins and ends, so a Check inbox or Send you pressed can wait for it and show what it did.
   async function cycle() {
     if (busy) { again = true; return; }
     busy = true;
@@ -87,8 +92,10 @@ function makeBridge(api, timers) {
       do {
         again = false;
         if (!setup) return;
+        await ask('begin');
         await readAll();
         await sendAll();
+        await ask('done');
       } while (again);
     } catch (problem) {
       console.warn('Anti Data Broker:', problem);
@@ -96,6 +103,13 @@ function makeBridge(api, timers) {
     } finally {
       busy = false;
     }
+  }
+
+  // You pressed Check inbox or Send: a round now, instead of at the next one in ten minutes.
+  async function wake() {
+    if (busy || !setup) return;
+    const answer = await ask('wake');
+    if (answer && answer.go) await cycle();
   }
 
   // --- Reading -------------------------------------------------------------------------------------------------------
@@ -139,22 +153,30 @@ function makeBridge(api, timers) {
     const since = new Date(Date.now() - setup.days * DAY);
     for (const address of setup.addresses) {
       await step(address.email + ': looking for its Inbox and Junk folders');
-      const fresh = [], folders = await foldersOf(address.accountId);
+      const fresh = [], listed = [], folders = await foldersOf(address.accountId);
       let seen = 0;
       for (const folder of folders) {
         await step(address.email + ': listing ' + (folder.path || folder.name || folder.id));
         for (const header of await headersIn(folder, since)) {
           seen++;
-          if (header.headerMessageId && !handed[header.headerMessageId]) fresh.push(header);
+          if (!header.headerMessageId) continue;
+          listed.push(header);
+          if (!handed[header.headerMessageId]) fresh.push(header);
         }
       }
       await ask('report', {account: address.email, folders: folders.map((f) => f.path || f.name || String(f.id)), messages: seen, fresh: fresh.length});
-      if (!fresh.length) { await ask('mail', {account: address.email, items: []}); continue; }
-      const known = await ask('known', {ids: fresh.map((h) => h.headerMessageId)});
+      if (!listed.length) { await ask('mail', {account: address.email, items: []}); continue; }
+      // Every message of the last days, by its sender and subject only: the tool picks the ones about your requests,
+      // as it does in Gmail. One handed over before is picked again only when it now looks like one (a sender you since
+      // said is a broker's, say); a new one is handed over once, since a reply to your letter is known by its headers.
+      const known = await ask('known', {account: address.email, items: listed.map((h) => ({
+        id: h.headerMessageId, from: String(h.author || ''), subject: String(h.subject || ''),
+        date: h.date ? new Date(h.date).getTime() : 0, fresh: !handed[h.headerMessageId]}))});
       if (known.error) return;
       const wanted = new Set(known['new'] || []);
       for (const header of fresh) if (!wanted.has(header.headerMessageId)) handed[header.headerMessageId] = Date.now();
-      const todo = fresh.filter((h) => wanted.has(h.headerMessageId));
+      const todo = listed.filter((h) => wanted.has(h.headerMessageId));
+      if (!todo.length) { await ask('mail', {account: address.email, items: []}); continue; } // says it was read
       for (let at = 0; at < todo.length; at += BATCH) {
         const items = [], ids = [];
         for (const header of todo.slice(at, at + BATCH)) {
@@ -213,7 +235,7 @@ function makeBridge(api, timers) {
     soon = timers.setTimeout(() => { soon = null; cycle(); }, 30000);
   }
 
-  return {start, cycle, newMail, ask, state: () => ({setup, busy, port})};
+  return {start, cycle, wake, newMail, ask, state: () => ({setup, busy, port})};
 }
 
 if (typeof module !== 'undefined') {

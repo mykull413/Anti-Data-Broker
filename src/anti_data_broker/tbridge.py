@@ -1,5 +1,6 @@
 """The bridge to Thunderbird, for the addresses the tool cannot sign in to itself (Outlook.com, Hotmail, and Yahoo or
-AOL accounts with no app password).
+AOL accounts with no app password), and for any address you chose to use through Thunderbird instead of an app
+password, Gmail too: then it reads and sends exactly as with Gmail, only through Thunderbird.
 
 Thunderbird signs in to those with the provider's own window. Our add-on for it hands their mail to the tool and sends
 the tool's letters from the address of your requests. They talk the way browsers let add-ons talk to a program on the
@@ -30,6 +31,9 @@ MAX_FRAME = 8 * 1024 * 1024  # one message from the add-on: a mail of up to 5 MB
 DAYS_BACK = 30
 STUCK = 30 * 60  # a letter handed out this long ago and never reported: it may or may not have gone
 QUIET_DAYS = 2
+LISTEN_MS = 30000  # how often the add-on asks whether a round is wanted now
+WAIT = 150  # seconds Check inbox or Send waits for Thunderbird's round, at most
+NEWS = 100  # what the add-on read and sent lately, kept for whoever is waiting on it
 
 
 def folder():
@@ -82,7 +86,7 @@ def hello(state, message):
                 accounts=sorted(a for a in wanted if a in have))
     info['problem'] = ('Thunderbird has no account for ' + ', '.join(missing) + '. Add it in Thunderbird (Account Settings, then Add Mail Account).') if missing else ''
     return {'addresses': [dict(have[a], email=a, main=a == main) for a in wanted if a in have], 'missing': missing,
-            'days': DAYS_BACK, 'minutes': 10, 'max_bytes': inbound.READ_FILE_LIMIT}
+            'days': DAYS_BACK, 'minutes': 10, 'listen': LISTEN_MS, 'max_bytes': inbound.READ_FILE_LIMIT}
 
 
 def same_id(ident):
@@ -90,9 +94,39 @@ def same_id(ident):
 
 
 def known(state, message):
-    """Of these messages (Thunderbird's IDs, without the angle brackets), the ones not read yet."""
+    """Of these messages, the ones to hand over. From an add-on before 1.4, Thunderbird's IDs only: those not read yet.
+    Now each comes with its sender and subject, and the choice is the one an inbox check makes in Gmail: only mail
+    whose sender and subject look like mail about your requests (a broker's domain, a reference, a privacy-form
+    service) is handed over, and asked for again each round until it is read, so a sender you later say is a broker's
+    is read next round. A reply ("Re: ...") seen for the first time is handed over once too: whether it answers one of
+    your letters shows only in headers Thunderbird does not list. The rest of your mail is never downloaded."""
     seen = set(state.get('read', []))
-    return {'new': [i for i in (message.get('ids') or [])[:2000] if same_id(i) not in seen]}
+    if message.get('items') is None:
+        return {'new': [i for i in (message.get('ids') or [])[:2000] if same_id(i) not in seen]}
+    address = str(message.get('account') or '').strip().lower()
+    lookup = address != str((state.get('profile') or {}).get('email', '')).strip().lower()
+    ctx, new = inbound.reading_context(state), []
+    for item in (message.get('items') or [])[:10000]:
+        ident = str(item.get('id') or '')
+        if not ident or same_id(ident) in seen:
+            continue
+        if item.get('fresh') and REPLY.match(str(item.get('subject') or '')) or about_requests(ctx, item, lookup):
+            new.append(ident)
+    return {'new': new}
+
+
+REPLY = re.compile(r'\s*(?:re|aw|sv|antw|r)\s*(?:\[\d+\])?\s*:', re.IGNORECASE)
+
+
+def about_requests(ctx, item, lookup):
+    """Whether a message's sender and subject alone make it worth reading, as an inbox check in Gmail decides."""
+    subject = str(item.get('subject') or '')
+    head = {'From': str(item.get('from') or ''), 'Subject': subject, 'Message-ID': same_id(item.get('id')), 'In-Reply-To': '', 'References': ''}
+    try:
+        arrived = float(item.get('date') or 0) / 1000 or None
+        return bool(inbound.choose(ctx, head, arrived, 'req-' in subject.lower(), lookup))
+    except (TypeError, ValueError):
+        return False
 
 
 def mail(state, message):
@@ -117,6 +151,8 @@ def mail(state, message):
     if found:
         log('Read from ' + address + ':\n  ' + '\n  '.join(found))
         bridge(state)['found'] = (bridge(state).get('found') or [])[-49:] + [clock.day(clock.now()) + ' ' + line for line in found][-50:]
+        for line in found:
+            news(state, line)
     return {'read': len(message.get('items') or []), 'found': len(found)}
 
 
@@ -183,6 +219,7 @@ def sent(state, message):
     bridge(state)['problem'] = ''
     bridge(state)['last_sent'] = int(clock.now())
     log('Sent through Thunderbird: ' + ', '.join(done))
+    news(state, 'Sent: ' + ', '.join(done), 'sent')
     return {'ok': True}
 
 
@@ -196,6 +233,7 @@ def send_failed(state, message):
     state.pop('tb_send', None)
     note_problem(state, 'Thunderbird could not send ' + key.split(':')[0] + ': ' + why + ' Nothing else was sent; it is tried again at the next send.')
     log('Not sent: ' + key + ': ' + why)
+    news(state, 'Thunderbird could not send ' + key.split(':')[0] + ': ' + why + ' Nothing else was sent.', 'problem')
     return {'ok': True}
 
 
@@ -212,8 +250,86 @@ def report(state, message):
     return {'ok': True}
 
 
-SAVES = ('report', 'hello', 'mail', 'outgoing', 'sent', 'send_failed')
-HANDLERS = {'hello': hello, 'known': known, 'mail': mail, 'outgoing': outgoing, 'sent': sent, 'send_failed': send_failed, 'report': report}
+def news(state, line, kind='read'):
+    info = bridge(state)
+    info['news'] = (info.get('news') or [])[-(NEWS - 1):] + [{'at': clock.now(), 'kind': kind, 'line': line}]
+
+
+# --- Rounds you asked for: Check inbox and Send act now, as with Gmail, and wait to show what Thunderbird did ----------
+
+ASKED = None  # when this run asked for a round, if it did: the command waits for it once it lets go of the state
+
+
+def wake_up(state, what):
+    """Ask the add-on for a round now (it asks every 30 seconds whether one is wanted). Returns when, or None when no
+    address goes through Thunderbird."""
+    global ASKED
+    if not mailboxes.via_thunderbird(state):
+        return None
+    asked = clock.now()
+    ask = state.get('tb_wake') or {}
+    state['tb_wake'] = {'at': asked, 'what': sorted(set(ask.get('what') or []) | {what})}
+    ASKED = asked
+    return asked
+
+
+def wake(state, message):
+    """The add-on asks whether a round is wanted now."""
+    return {'go': bool(state.get('tb_wake'))}
+
+
+def begin(state, message):
+    bridge(state)['round_started'] = clock.now()
+    return {'ok': True}
+
+
+def done(state, message):
+    """A round ended: what was asked before it began is answered."""
+    info = bridge(state)
+    started = info.get('round_started') or 0
+    if (state.get('tb_wake') or {}).get('at', 0) <= started:
+        state.pop('tb_wake', None)
+    info['round_done'] = clock.now()
+    return {'ok': True}
+
+
+def wait_for_round(asked, write=print, limit=WAIT, load=storage.load, sleep=time.sleep, start=None):
+    """After a command asked for a round and let go of the state: wait for Thunderbird to do it, and say what it read
+    and sent. Thunderbird is started, minimised, if it is not open. Never longer than `limit` seconds."""
+    note = (start or start_minimised)()
+    if note:
+        write(note)
+    write('Asked Thunderbird to read' + (' and send' if 'send' in ((load().get('tb_wake') or {}).get('what') or []) else '') + ' now. Waiting for it (up to ' + str(limit // 60) + ' minutes)...')
+    until = time.monotonic() + limit
+    while True:
+        try:
+            info = load().get('thunderbird') or {}
+        except errors.Oops:
+            info = {}
+        if (info.get('round_started') or 0) >= asked and (info.get('round_done') or 0) >= (info.get('round_started') or 0):
+            break
+        if time.monotonic() >= until:
+            write('Thunderbird has not finished yet. It carries on by itself; what it reads and sends shows on the dashboard.')
+            return False
+        sleep(2)
+    lines = [n['line'] for n in info.get('news') or [] if n.get('at', 0) >= asked]
+    write('Thunderbird: ' + ('\n\n'.join(lines) if lines else 'nothing new about your requests.'))
+    if info.get('problem'):
+        write(info['problem'])
+    return True
+
+
+def follow_up(write=print):
+    """Called by a command once it let go of the state: if it asked Thunderbird for a round, wait for it."""
+    global ASKED
+    asked, ASKED = ASKED, None
+    if asked is not None:
+        wait_for_round(asked, write)
+
+
+SAVES = ('report', 'hello', 'mail', 'outgoing', 'sent', 'send_failed', 'begin', 'done')
+HANDLERS = {'hello': hello, 'known': known, 'mail': mail, 'outgoing': outgoing, 'sent': sent, 'send_failed': send_failed, 'report': report,
+            'wake': wake, 'begin': begin, 'done': done}
 
 
 def handle(state, message):
@@ -265,8 +381,14 @@ def answer_all(stdin, stdout):
         if message is None:
             log('Thunderbird closed the bridge.')
             return 0
-        if message.get('type') not in ('known', 'report', 'mail', 'outgoing'):
+        if message.get('type') not in ('known', 'report', 'mail', 'outgoing', 'wake', 'begin', 'done'):
             log('Got ' + str(message.get('type'))[:20] + '.')
+        if message.get('type') == 'wake':  # every 30 seconds: a look, without the lock a command may be holding
+            try:
+                write_frame(stdout, handle(storage.load(), message))
+            except Exception as problem:
+                write_frame(stdout, {'id': message.get('id'), 'error': (str(problem) or type(problem).__name__)[:300]})
+            continue
         try:
             with storage.one_at_a_time(wait=60):
                 state = storage.load()
@@ -408,7 +530,8 @@ def ask_test(state):
     if not mailboxes.main_via_thunderbird(state):
         raise errors.Oops('Your address for requests is not sent through Thunderbird, so there is nothing to test.')
     state['tb_test'] = {'to': main, 'asked_at': int(clock.now())}
-    return 'A test letter to ' + main + ' waits for Thunderbird. With Thunderbird open it goes within 10 minutes; run this again to see if it went.'
+    wake_up(state, 'send')
+    return 'A test letter to ' + main + ' waits for Thunderbird. Run this again afterwards to see if it went.'
 
 
 def test_result(state):
