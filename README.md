@@ -73,7 +73,9 @@ Some brokers accept requests only through a form on their website. The **Form Su
 
 Everything it saves (your details, letters, replies, logs) is in the `data` folder inside the AntiDataBroker folder. Passwords are encrypted with Windows, so only your Windows account on that PC can read them. Nothing is uploaded anywhere. The only places it connects to are your own mailboxes, the official broker registries, brokers' own websites (to read a privacy page or form), and this repository's releases (for updates).
 
-Each copy of the folder is one person's. To help a family member, extract a second copy somewhere else and run its Setup.
+Each copy of the Anti Data Broker folder is for one user. To have multiple users on the same PC, extract a second copy of the Anti Data Broker folder, rename the folder if you need/want to and run its Setup.
+
+The program is not portable! Do not move the Anti Data Broker folder after you run Setup.cmd, it will break things. So move the folder to where you want it installed before running Setup.cmd.
 
 ## Where it works
 
