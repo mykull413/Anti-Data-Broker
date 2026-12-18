@@ -187,7 +187,11 @@ def run(command, given, runner=subprocess.run):
     try:
         done = runner(tool_command(line), cwd=str(PROJECT), env=child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                       stderr=subprocess.STDOUT, timeout=RUN_TIMEOUT, encoding='utf-8', errors='replace', creationflags=NO_WINDOW)
-        return {'command': ' '.join(line[:1] + [w for w in line[1:] if w != reply_file]), 'code': done.returncode, 'output': (done.stdout or '').strip() or '(nothing printed)'}
+        output = (done.stdout or '').strip() or '(nothing printed)'
+        if command == 'auto':  # Run the Daily Task Now does what the scheduled run does, the update check included
+            said = updater.after_run()
+            output += ('\n\n' + said) if said else ''
+        return {'command': ' '.join(line[:1] + [w for w in line[1:] if w != reply_file]), 'code': done.returncode, 'output': output}
     except subprocess.TimeoutExpired:
         return {'command': line[0], 'code': 1, 'output': 'It took longer than ' + str(RUN_TIMEOUT // 60) + ' minutes and was stopped. Whatever it finished is recorded.'}
     finally:

@@ -22,7 +22,7 @@ ZIP, SUM = 'AntiDataBroker.zip', 'AntiDataBroker.zip.sha256'
 TOP = 'AntiDataBroker/'
 BESIDE = ('Setup.cmd', 'Uninstall.cmd', 'README.txt', 'LICENSE')  # the files at the top of the folder that come with the program
 MOST = 150 * 1024 * 1024  # a release zip is about 15 MB: anything near this is not ours
-CHECK_EVERY = 20 * 3600  # the daily run looks once a day
+CHECK_EVERY = 20 * 3600  # however often the daily task runs, GitHub is asked at most about once a day
 
 
 def repo():
@@ -90,6 +90,31 @@ def check(state, fetcher=fetch):
         return None
     info.update(latest=found['version'], problem='')
     return found if version(found['version']) > version(VERSION) else None
+
+
+def after_run(fetcher=fetch):
+    """After a daily run, scheduled or from the dashboard: with Auto update on, install a newer version; off, only look,
+    so Status can say one is out. GitHub is asked at most once every CHECK_EVERY, so a task that runs several times a day
+    asks once; a check that failed is tried again on the next run. Check for updates is never held back by this.
+    Returns what happened, in words, or '' when nothing was asked."""
+    if not repo():
+        return ''
+    try:
+        with storage.one_at_a_time():
+            state = storage.load()
+            info = state.get('update') or {}
+            if not info.get('problem') and clock.now() - int(info.get('checked_at') or 0) < CHECK_EVERY:
+                return ''
+            if is_on(state):
+                said = install(state, fetcher)
+            else:
+                found = check(state, fetcher)
+                said = (state.get('update') or {}).get('problem') or ('Anti Data Broker ' + found['version'] + ' is out. Auto update is off: '
+                                                                       'press Check for updates in the dashboard.' if found else 'Up to date.')
+            storage.save(state)
+        return 'Update: ' + said
+    except Exception as problem:  # the run itself is done: an update that fails waits for the next one
+        return 'Update: ' + (str(problem) or type(problem).__name__)[:200]
 
 
 def program_folder():

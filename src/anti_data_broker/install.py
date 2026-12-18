@@ -339,22 +339,8 @@ LOG_DAYS = 60
 
 
 def look_for_update():
-    """After the daily run: with Auto update on, install a newer version; off, only look, so Status can say one is out."""
-    if not updater.repo():
-        return ''
-    try:
-        with storage.one_at_a_time():
-            state = storage.load()
-            if updater.is_on(state):
-                said = updater.install(state)
-            else:
-                found = updater.check(state)
-                said = (state.get('update') or {}).get('problem') or ('Anti Data Broker ' + found['version'] + ' is out. Auto update is off: '
-                                                                       'press Check for updates in the dashboard.' if found else 'Up to date.')
-            storage.save(state)
-        return 'Update: ' + said
-    except Exception as problem:  # the run itself is done: an update that fails waits for the next one
-        return 'Update: ' + (str(problem) or type(problem).__name__)[:200]
+    """After the daily run: see updater.after_run."""
+    return updater.after_run()
 
 
 def daily(limit=40):

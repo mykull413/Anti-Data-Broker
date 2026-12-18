@@ -115,6 +115,26 @@ class UpdateTests(FdbCase):
             updater.install(self.state, Releases(newer(), data=release_zip('0.0.1')), self.top)
         self.assertIn('not newer', str(said.exception))
 
+    def test_a_daily_run_asks_github_at_most_once_a_day(self):
+        github = Releases(newer())
+        storage.save(self.state)
+        self.assertIn('is out. Auto update is off', updater.after_run(github))
+        self.assertEqual(len(github.asked), 1, 'auto update off: it only looks')
+        self.assertEqual(updater.after_run(github), '', 'a second run the same day asks nobody')
+        self.assertEqual(len(github.asked), 1)
+        later = storage.load()
+        later['update']['checked_at'] -= updater.CHECK_EVERY
+        storage.save(later)
+        self.assertIn('is out', updater.after_run(github), 'a day later it asks again')
+        self.assertEqual(len(github.asked), 2)
+        # A check that failed is tried again on the next run.
+        broken = mock.Mock(side_effect=errors.Oops('GitHub did not answer'))
+        later = storage.load()
+        later['update']['checked_at'] -= updater.CHECK_EVERY
+        storage.save(later)
+        self.assertIn('GitHub did not answer', updater.after_run(broken))
+        self.assertIn('is out', updater.after_run(github))
+
     def test_auto_update_is_off_until_turned_on(self):
         self.assertFalse(updater.is_on(self.state))
         storage.save(self.state)

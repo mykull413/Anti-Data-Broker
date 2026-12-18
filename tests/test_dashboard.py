@@ -56,6 +56,13 @@ class RunTest(FdbCase):
         self.assertEqual([line[-3:] for line, _ in seen], [['auto', '--limit', '5'], ['send', '--limit', '5']])
         self.assertEqual(seen[0][1]['stdin'], dashboard.subprocess.DEVNULL)  # nothing can wait for typing
 
+    def test_run_the_daily_task_now_checks_for_updates_like_the_scheduled_run(self):
+        with mock.patch.object(dashboard.updater, 'after_run', return_value='Update: Up to date.') as after:
+            got = dashboard.run('auto', {'limit': 5}, runner=self.fake([]))
+            self.assertIn('Update: Up to date.', got['output'])
+            dashboard.run('status', {}, runner=self.fake([]))
+        self.assertEqual(after.call_count, 1, 'only the daily task looks')
+
     def test_a_pasted_reply_goes_through_a_file_that_is_removed(self):
         seen, files = [], []
 
