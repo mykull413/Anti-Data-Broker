@@ -237,7 +237,7 @@ def run(command, given, runner=subprocess.run):
         output = (done.stdout or '').strip() or '(nothing printed)'
         if command == 'schedule':
             look_up_daily()
-        if command == 'auto':  # Run the Daily Task Now does what the scheduled run does, the update check included
+        if command == 'auto':  # Run daily task now does what the scheduled run does, the update check included
             said = updater.after_run()
             output += ('\n\n' + said) if said else ''
             log_run(started, line, output, 'exit code ' + str(done.returncode))
@@ -257,7 +257,7 @@ def run(command, given, runner=subprocess.run):
 
 
 def log_run(started, line, output, ended):
-    """Run the Daily Task Now goes in the daily run's log, as the scheduled run does."""
+    """Run daily task now goes in the daily run's log, as the scheduled run does."""
     try:
         with open(storage.daily_log(), 'a', encoding='utf-8') as out:
             out.write('==== ' + started + '  ' + ' '.join(line) + '\n' + output + '\n==== ' + ended + '\n')
@@ -293,7 +293,7 @@ def open_page(name):  # no button for now: see pages.HAND_PAGES
         raise errors.Oops('Not a page of the tool: ' + str(name)[:40])
     page = storage.home() / 'outbox' / name
     if not page.exists():
-        raise errors.Oops('That page has not been written yet. Write letters first.')
+        raise errors.Oops('That page has not been written yet. Press Write new letters first.')
     webbrowser.open(page.resolve().as_uri())
     return {'command': 'open ' + name, 'code': 0, 'output': 'Opened ' + name + ' in your browser.'}
 
@@ -842,9 +842,13 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
   <div class="card"><h2>Output</h2><div class="busy" id="busy" role="status"><div class="busybar"></div><span id="busytext"></span></div><pre class="out" id="out">Press a button. What it prints shows up here.</pre></div>
   <div class="card">
     <div class="group"><h2>Tools</h2>
-      <div class="row"><button class="primary" onclick="go('auto',{limit:v('al'),send:true,inbox:true},'Write, send and read mail now: the same as the daily run?')">Run the Daily Task Now</button><label for="al">Max</label><input class="num" id="al" value="40"></div>
+      <div class="row"><button class="primary" onclick="go('auto',{limit:v('al'),send:true,inbox:true},'Write, send and read mail now: the same as the daily run?')">Run daily task now</button></div>
+      <div class="row"><label for="al">Max letters</label><input class="num" id="al" value="40"></div>
       <div class="row"><button onclick="go('inbox')">Check inbox for replies</button><button onclick="go('chase')">Chase late brokers</button><button onclick="go('status')">Status</button></div>
-      <div class="row"><button onclick="go('letters',{limit:v('ll')})">Write letters</button><label for="ll">Max</label><input class="num" id="ll" value="20"><button onclick="go('send',{limit:v('sl')},'Send the letters waiting to go?')">Send waiting letters</button><label for="sl">Max</label><input class="num" id="sl" value="40"></div>
+      <div class="row"><button onclick="go('letters',{limit:v('ll')})">Write new letters</button></div>
+      <div class="row"><label for="ll">Max letters</label><input class="num" id="ll" value="20"></div>
+      <div class="row"><button onclick="go('send',{limit:v('sl')},'Send the letters waiting to go?')">Send waiting letters</button></div>
+      <div class="row"><label for="sl">Max letters</label><input class="num" id="sl" value="40"></div>
     </div>
     <div class="group"><h2>Link Unknown Sender</h2>
       <div class="muted small">Possible broker replies from unrecognized addresses.<br>Check your inbox to verify who sent each one.</div>

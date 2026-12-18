@@ -160,7 +160,7 @@ def one_at_a_time(wait=None):
 
 
 def daily_log():
-    """Today's log of the daily run: the scheduled one, and Run the Daily Task Now on the dashboard."""
+    """Today's log of the daily run: the scheduled one, and Run daily task now on the dashboard."""
     folder = home() / 'logs'
     folder.mkdir(parents=True, exist_ok=True)
     return folder / ('auto-' + time.strftime('%Y-%m-%d') + '.log')
