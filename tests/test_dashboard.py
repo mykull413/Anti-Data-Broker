@@ -175,6 +175,23 @@ class ServerTest(FdbCase):
         self.assertEqual(self.ask('GET', '/', {'Host': 'evil.example:' + str(self.port)})[0], 403)
         self.assertEqual(self.ask('GET', '/api/state')[0], 403)
 
+    def test_the_page_can_ask_whether_anything_changed(self):
+        storage.save(self.state)
+        self.assertEqual(self.ask('GET', '/api/stamp')[0], 403, 'the key, as for everything else')
+        look = lambda path='/api/stamp': json.loads(self.ask('GET', path, {'X-Key': 'secret-key'})[1])['stamp']
+        with mock.patch.object(dashboard.clock, 'now', return_value=1_800_000_000):
+            first = look()
+            self.assertEqual(look(), first, 'nothing happened: nothing to draw')
+            self.assertEqual(look('/api/state'), first)
+            self.state['note'] = 'a reply came in'
+            storage.save(self.state)
+            second = look()
+            self.assertNotEqual(second, first)
+            (storage.home() / 'logs').mkdir(exist_ok=True)
+            (storage.home() / 'logs' / 'auto-2027-01-15.log').write_text('Running', encoding='utf-8')
+            self.assertNotEqual(look(), second, 'the daily run wrote to its log')
+        self.assertNotIn('setInterval(load', dashboard.PAGE)
+
     def test_another_website_cannot_press_buttons(self):
         body = json.dumps({'do': 'status'})
         self.assertEqual(self.ask('POST', '/api/run', {'Content-Type': 'application/json'}, body)[0], 403)  # no key
@@ -193,6 +210,25 @@ class ServerTest(FdbCase):
         for asked in ({'do': 'window', 'args': {'name': 'cmd'}}, {'do': 'page', 'args': {'name': '../state.json'}}):
             status, text = self.ask('POST', '/api/run', headers, json.dumps(asked))
             self.assertEqual(json.loads(text)['code'], 1)
+
+
+class ManageTest(FdbCase):
+
+    def test_the_manage_buttons_fit_where_the_request_stands(self):
+        base = {'ref': 'req-00000001', 'broker': 'me-1', 'log': []}
+        self.state['brokers']['me-1'] = {'name': 'Some Broker', 'email': '', 'website': '', 'rights_url': ''}
+        can = lambda state, queued=(), **more: dashboard.can_do(self.state, {**base, 'state': state, **more}, queued)
+        self.assertEqual(can('draft'), ['sent', 'notlisted', 'theirs'], 'a letter not gone yet is not written again')
+        self.assertEqual(can('sent'), ['notlisted', 'again', 'theirs'])
+        self.assertEqual(can('answered', ['answer-x'])[0], 'sent')
+        self.assertEqual(can('form', via='form', form_url='https://x.example/form'),
+                         ['submitted', 'broken', 'blocked', 'noid', 'notmine', 'notlisted', 'checkform', 'again', 'theirs'])
+        self.assertEqual(can('verify_email')[:2], ['confirmed', 'expired'])
+        self.assertEqual(can('done'), ['theirs'])
+        self.state['skip'] = ['me-1']
+        self.assertEqual(can('sent'), [], 'ignored: Unignore first')
+        self.assertNotIn('Selected request', dashboard.PAGE)
+        self.assertIn("textContent:'Manage'", dashboard.PAGE)
 
 
 class PageScriptTest(unittest.TestCase):

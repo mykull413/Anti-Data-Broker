@@ -264,7 +264,7 @@ def next_run():
     for name in TASK_NAMES:
         try:
             found = subprocess.run(['schtasks', '/Query', '/TN', name, '/FO', 'LIST'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
-                                   creationflags=NO_WINDOW)  # asked at every refresh: no console may flash up
+                                   creationflags=NO_WINDOW)  # no console may flash up
         except (OSError, subprocess.SubprocessError):
             return ''
         if found.returncode == 0:
@@ -347,6 +347,21 @@ def state_note(row):
     return STATE_NOTES['late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
 
 
+def can_do(state, request, queued):
+    """Which of the Manage buttons fit a request as it stands: the same rules the commands behind them check."""
+    if request['broker'] in state.get('skip', []):
+        return []
+    now, closed = request['state'], request['state'] in ('done', 'no_record')
+    waiting = records.form_waiting(request)
+    out = ['submitted'] if waiting else ['sent'] if now == 'draft' or queued else []
+    out += ['confirmed', 'expired'] if now == 'verify_email' else []
+    out += ['broken', 'blocked', 'noid', 'notmine'] if not closed and (waiting or request.get('via') == 'form') else []
+    out += ['notlisted'] if not closed else []
+    out += ['checkform'] if not closed and formcheck.request_form(state, request) else []
+    out += ['again'] if not closed and (now != 'draft' or waiting) else []
+    return out + ['theirs']
+
+
 def broker_statuses(state, latest):
     """Every broker on the list and where it stands for you. `latest` is the newest request row for each broker key."""
     profile = state.get('profile') or {}
@@ -404,9 +419,26 @@ def warned(state, ref):
             'better': request.get('better_address', '')}
 
 
+def stamp():
+    """Changes whenever something the page shows may have: your records, the daily run's log, the program itself, the
+    date. The page asks for this every few seconds and gathers everything only when it is different. It also changes
+    every ten minutes, so that "5 min ago" does not go stale."""
+    folder = storage.home() / 'logs'
+    logs = sorted(folder.glob('auto-*.log')) if folder.is_dir() else []
+    seen = [clock.day(clock.now()), int(clock.now() // 600), updater.running_old()]
+    for file in [storage.home() / 'state.json'] + logs[-1:]:
+        try:
+            found = file.stat()
+            seen += [file.name, found.st_mtime_ns, found.st_size]
+        except OSError:
+            seen.append('')
+    return '-'.join(str(part) for part in seen)
+
+
 def snapshot():
     """Everything the page shows, read from the saved state. Reading only: nothing is changed."""
     take_up_password()
+    as_of = stamp()  # before reading: a change made meanwhile shows at the next look
     state = storage.load()
     roster.leave_platforms(state)  # for this look only: the next run saves it
     profile = state.get('profile') or {}
@@ -418,7 +450,7 @@ def snapshot():
     for request in sorted(state['requests'].values(), key=lambda r: r.get('sent_at') or 0):
         broker = state['brokers'].get(request['broker']) or {}
         waiting_form = records.form_waiting(request)
-        rows.append({'ref': request['ref'], 'company': broker.get('name', request['broker']), 'state': request['state'],
+        rows.append({'ref': request['ref'], 'key': request['broker'], 'can': can_do(state, request, queued.get(request['ref'])), 'company': broker.get('name', request['broker']), 'state': request['state'],
                      'words': tracker.STATE_WORDS.get(request['state'], request['state']),
                      'sent': clock.day(request['sent_at']) if request.get('sent_at') else '', 'due': clock.day(request['due_at']) if request.get('due_at') else '',
                      'overdue': bool(request['state'] in ('sent', 'acknowledged', 'answered') and request.get('due_at') and request['due_at'] < now),
@@ -440,6 +472,7 @@ def snapshot():
         key = 'form' if row['form_waiting'] else row['state']
         counts[key] = counts.get(key, 0) + 1
     return {
+        'stamp': as_of,
         'profile': {'name': profile.get('name', ''), 'sender': profile.get('email', ''), 'lookup': person.lookup_emails(profile) if profile else [],
                     'location': ', '.join(profile[k] for k in ('city', 'region', 'country') if profile.get(k)),
                     'law': laws.LAW_NAME.get(profile.get('place'), '') if profile.get('place') else '', 'reply_only': bool(profile.get('reply_only'))},
@@ -463,7 +496,7 @@ def snapshot():
         'thunderbird': thunderbird_panel(state),
         'changes': history.recent(state),
         'update': {'auto': updater.is_on(state), 'source': bool(updater.repo()), 'restart': updater.running_old()},
-        'mail_on': bool(os.environ.get('FDB_SMTP_PASS')) or mailboxes.main_via_thunderbird(state), 'next_run': next_run(), 'log': latest_log(), 'today': clock.day(now),
+        'mail_on': bool(os.environ.get('FDB_SMTP_PASS')) or mailboxes.main_via_thunderbird(state), 'log': latest_log(), 'today': clock.day(now),
     }
 
 
@@ -539,7 +572,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 return self.answer(200, snapshot())
             except errors.Oops as problem:
-                return self.answer(200, {'error': str(problem)})
+                return self.answer(200, {'error': str(problem), 'stamp': stamp()})
+        if url.path == '/api/stamp':
+            return self.answer(200, {'stamp': stamp()})
         return self.answer(404, {'error': 'Not here.'})
 
     def do_POST(self):
@@ -703,6 +738,8 @@ pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:
 a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);border-color:var(--accent);color:#fff;cursor:grab}
 .fname{font-size:18px;font-weight:650}.badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--warn)}
 .chips{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}.chips button{font-size:10.5px;line-height:1.2;padding:1px 6px;min-height:0;border-radius:5px}
+.manage{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}.manage .row>.muted{flex:0 0 100px}
+td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size:12px}
 .fhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.fhead button.nav{padding:2px 10px;font-size:12px}
 </style></head><body>
 <header><h1>Anti Data Broker Dashboard</h1><div class="who" id="who">Loading...</div><button style="margin-left:auto" onclick="stopIt()" title="Close the dashboard program; open it again from its desktop shortcut">Stop the dashboard</button></header>
@@ -754,13 +791,6 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
       <div class="row"><input id="la" placeholder="Sender's email" style="width:190px"><input id="lb" list="lbs" placeholder="Broker" style="width:190px"><datalist id="lbs"></datalist><button onclick="linkIt()">Add</button></div>
       <div id="linked" class="small"></div>
     </div>
-    <div class="group"><h2>Selected request</h2>
-      <div class="muted small" id="sel">Click a request in the table.</div>
-      <div class="row"><button onclick="sel1('sent','Record this one as sent or submitted?')">Mark sent / submitted</button><button onclick="sel1('noid','Their form demands ID: carry on in writing instead?')">Form demands ID</button><button onclick="sel1('notmine','Their form is only for residents of somewhere you do not live: carry on in writing instead?')">Form not for my state</button><button onclick="sel1('broken','Their form would not submit: send your request by email instead, saying so?')">Form doesn't work</button><button onclick="sel1('notlisted','You searched their site and found nothing about you: close this request?')">Not listed</button><button onclick="sel1('checkform')">Check their form</button><button onclick="sel1('ignore','Ignore this broker? The tool sends it nothing more: no letters, reminders, answers or forms. You can unignore it later.')">Ignore this broker</button></div>
-      <div class="row"><input id="theirs" placeholder="Their own case number" style="width:190px"><button onclick="selTheirs()">Note their number</button></div>
-      <div class="row"><input id="againto" placeholder="New address (optional)" style="width:190px"><button onclick="selAgain()">Write again</button></div>
-      <div class="muted small">Write again: the deletion letter is written again, to the address you type (or the one on record), and goes out with the next send. For a letter that bounced or went to the wrong place.</div>
-    </div>
     <div class="group"><h2>User log</h2>
       <div class="muted small">Your last 5 actions. If possible an Undo button will show next to the action to undo.</div>
       <div id="changes" class="small"></div>
@@ -790,7 +820,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
 <script>
 const KEY=new URLSearchParams(location.search).get('t');history.replaceState(null,'','/');
 try{sessionStorage.setItem('adbKey',KEY)}catch(x){}  // this tab only: a reload finds it (see AGAIN)
-let data=null,filter='',selected=null,open=null,formAt=0,confirmRef='';
+let data=null,filter='',open=null,managing=null,typed={},formAt=0,confirmRef='';
 let seenSaid='';function sayButton(){const v=document.documentElement.dataset.adbButton;if(v&&v!==seenSaid){seenSaid=v;api('/api/run',{do:'seen',args:{version:v}}).catch(()=>{})}}
 document.addEventListener('adb-button',()=>{sayButton();if(data)queue()});setTimeout(sayButton,1500);  // the browser button said hello after the page was drawn
 const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms to Fill','warn'],['verify_email','Confirm Your Email','warn'],['id_wall','Form wants ID','bad'],
@@ -816,8 +846,44 @@ async function load(){
   f.value=filter;rows();queue();confirms();readersPanel();ignoredPanel();changesPanel();strangersPanel();linkedPanel();
   $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
 }
-const REQUEST_HEADS=['Company','Status','Sent','Due','Their no.','Ref'],OTHER_LINKS=['Opt out','Privacy requests','Delete your account','Download your data','Privacy policy'];
+const REQUEST_HEADS=['Company','Status','Sent','Due','Their no.','Ref',''],OTHER_LINKS=['Opt out','Privacy requests','Delete your account','Download your data','Privacy policy'];
+// Dragging over a row highlights its text to copy; only a plain click opens or closes it.
+let downAt=[0,0],markedAt=0;
+document.addEventListener('mousedown',e=>{downAt=[e.clientX,e.clientY]},true);
+document.addEventListener('selectionchange',()=>{markedAt=Date.now()});
+const highlighted=()=>{const s=getSelection();return !!s&&!s.isCollapsed&&!!s.toString().trim()};
+const dragged=e=>e.detail>0&&(Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5||highlighted());
+// The page redraws itself when something changed: what you are typing in a Manage box stays, and so does the cursor.
 function rows(){
+  const at=document.activeElement,what=at&&at.dataset&&at.dataset.typed,from=what&&at.selectionStart,to=what&&at.selectionEnd;
+  drawRows();
+  const again=what&&document.querySelector('[data-typed="'+what+'"]');if(again){again.focus();again.setSelectionRange(from,to)}
+}
+function manageCell(id){
+  const on=managing===id&&open===id,b=el('button',{textContent:'Manage',title:'Change its status, write again or ignore it'});b.setAttribute('aria-expanded',on);
+  b.onclick=e=>{e.stopPropagation();typed={};open=managing=on?null:id;rows()};return el('td',{className:'act'},b);
+}
+function manageBox(company,key,r,ignored){
+  const box=el('div',{className:'manage'}),can=(r&&r.can)||[],ref=r&&r.ref;
+  const button=(text,run)=>{const b=el('button',{textContent:text});b.onclick=run;return b};
+  const line=(label,...kids)=>{if(kids.length)box.append(el('div',{className:'row'},el('span',{className:'muted small',textContent:label}),...kids))};
+  const field=(name,hint,start)=>{const i=el('input',{placeholder:hint,value:name in typed?typed[name]:start||''});i.dataset.typed=name;i.setAttribute('aria-label',hint);i.style.width='230px';i.oninput=()=>{typed[name]=i.value};return i};
+  const run=(command,args,ask)=>go(command,args,ask&&company+': '+ask).then(done=>{if(done&&!done.code){typed={};rows()}});
+  const some=list=>list.filter(([k])=>can.includes(k)).map(([k,text,ask,command])=>button(text,()=>run(command||k,{ref},ask)));
+  if(ignored){line('Ignored',button('Unignore',()=>run('unignore',{text:key},'unignore it? The program carries on with it.')));return box}
+  line('Status',...some([['submitted','Form submitted','record its form as submitted?','sent'],['sent','Mark as sent','record what is waiting to go as already sent by you?'],
+    ['confirmed','I confirmed my email','you opened their link and confirmed your email?'],['expired',"Their link expired or doesn't work",'ask them again, so they send a new link?']]),
+    ...WRONG.filter(([k])=>k==='notlisted'&&can.includes(k)).map(([k,text,ask])=>button(text,()=>run(k,{ref},ask))));
+  line('Their form',...some([['checkform','Check what it asks for']]),
+    ...WRONG.filter(([k])=>k!=='notlisted'&&k!=='again'&&can.includes(k)).map(([k,text,ask])=>button(text,()=>run(k==='blocked'?'broken':k,k==='blocked'?{ref,blocked:true}:{ref},ask))));
+  if(can.includes('again')){const to=field('address','New privacy email (optional)',r.better);
+    line('Letter',to,button('Write again',()=>{const a=to.value.trim();run('again',{ref,address:a},'write the deletion letter again'+(a?', to '+a:'')+'? It goes out with the next send, and their time to answer starts again then.')}))}
+  if(can.includes('theirs')){const no=field('number','Their own case number',r.theirs);line('Case number',no,button('Save',()=>run('theirs',{ref,number:no.value.trim()})))}
+  if(!r)box.append(el('div',{className:'muted small',textContent:'Nothing has been written to this broker yet, so there is no status to change.'}));
+  line('Broker',button('Ignore',()=>run('ignore',{text:key},'ignore this broker? The program sends it nothing more and leaves its replies alone. You can unignore it later.')));
+  return box;
+}
+function drawRows(){
   const q=v('q').toLowerCase(),body=$('rows'),others=filter==='others';body.innerHTML='';let n=0;
   $('listname').textContent=others?'Non-Data Brokers':'Requests';$('othersnote').hidden=!others;$('q').placeholder=others?'Search company':'Search company or reference';
   $('heads').replaceChildren(...(others?['Company',...OTHER_LINKS]:REQUEST_HEADS).map(h=>el('th',{textContent:h})));
@@ -826,7 +892,7 @@ function rows(){
     for(const c of data.others){if(q&&!c.name.toLowerCase().includes(q))continue;n++;
       const id='o:'+c.name,tr=el('tr',{className:'req'},el('td',{textContent:c.name}));
       for(const label of OTHER_LINKS){const found=c.links.find(l=>l[0]===label&&safe(l[1]));tr.append(el('td',{},found?link(found[1],'Open'):'—'))}
-      tr.onclick=()=>{open=open===id?null:id;rows()};body.append(tr);
+      tr.onclick=e=>{if(dragged(e))return;open=open===id?null:id;rows()};body.append(tr);
       if(open===id){const td=el('td',{colSpan:6},el('div',{className:'small',textContent:c.email?'Privacy email: '+c.email:'No privacy email on record'}));
         for(const [label,url] of [['Website',c.website],...c.links])if(safe(url))td.append(el('div',{className:'small'},label+': ',link(url,url)));
         body.append(el('tr',{className:'detail'},td))}
@@ -834,17 +900,17 @@ function rows(){
     $('shown').textContent=n+' of '+data.others.length+' companies shown';return}
   if(filter==='brokers'||filter==='ignored'){
     for(const b of data.all_brokers){if(filter==='ignored'&&b.kind!=='ignored')continue;if(q&&!(b.company.toLowerCase().includes(q)||b.ref.includes(q)))continue;n++;
-      const id='b:'+b.company+':'+b.ref,req=b.request?data.requests.find(r=>r.ref===b.ref):null;
+      const id='b:'+b.key,req=b.request?data.requests.find(r=>r.ref===b.ref):null;
       const tr=el('tr',{className:'req'},el('td',{textContent:b.company}),el('td',{},el('span',{className:'pill '+b.kind,textContent:b.status})),
-        el('td',{textContent:b.sent||'—'}),el('td',{textContent:b.due||'—'}),el('td',{textContent:b.theirs||''}),el('td',{className:'ref',textContent:b.ref}));
-      tr.onclick=()=>{open=open===id?null:id;if(req){selected=req;$('sel').textContent=b.company+' · '+b.ref+' · '+b.status}rows()};
+        el('td',{textContent:b.sent||'—'}),el('td',{textContent:b.due||'—'}),el('td',{textContent:b.theirs||''}),el('td',{className:'ref',textContent:b.ref}),manageCell(id));
+      tr.onclick=e=>{if(dragged(e))return;open=open===id?null:id;managing=null;rows()};
       body.append(tr);
-      if(open===id){const td=el('td',{colSpan:6});
+      if(open===id){const td=el('td',{colSpan:7});
+        if(managing===id)td.append(manageBox(b.company,b.key,req,b.kind==='ignored'));
         if(b.note)td.append(el('div',{className:'small',textContent:b.note}));
         td.append(el('div',{className:'small',textContent:(b.to?'Email: '+b.to:'No email on record')+(b.queued.length?' · waiting to go: '+b.queued.join(', '):'')}));
         if(/^https?:\/\//i.test(b.site))td.append(el('div',{className:'small'},'Website: ',el('a',{href:b.site,target:'_blank',rel:'noopener noreferrer',textContent:b.site})));
         if(/^https:\/\//i.test(b.form))td.append(el('div',{className:'small'},'Form: ',el('a',{href:b.form,target:'_blank',rel:'noopener noreferrer',textContent:b.form})));
-        if(b.kind==='ignored'){const k=data.ignored.find(i=>i.name===b.company);if(k){const u=el('button',{textContent:'Unignore'});u.onclick=e=>{e.stopPropagation();go('unignore',{text:k.key})};td.append(el('div',{className:'row'},u))}}
         if(b.log.length)td.append(el('div',{className:'loghead',textContent:'Log'}),el('pre',{textContent:b.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
     }
     $('shown').textContent=n+' of '+data.all_brokers.length+' brokers shown';return}
@@ -854,11 +920,12 @@ function rows(){
     if(q&&!(r.company.toLowerCase().includes(q)||r.ref.includes(q)))continue;
     n++;
     const tr=el('tr',{className:'req'},el('td',{textContent:r.company}),el('td',{},el('span',{className:'pill '+(r.overdue?'late':key),textContent:r.status})),
-      el('td',{textContent:r.sent||'—'}),el('td',{textContent:r.due||'—'}),el('td',{textContent:r.theirs||''}),el('td',{className:'ref',textContent:r.ref}));
-    tr.onclick=()=>{selected=r;$('againto').value=r.better||'';open=open===r.ref?null:r.ref;$('sel').textContent=r.company+' · '+r.ref+' · '+r.status;rows();
+      el('td',{textContent:r.sent||'—'}),el('td',{textContent:r.due||'—'}),el('td',{textContent:r.theirs||''}),el('td',{className:'ref',textContent:r.ref}),manageCell(r.ref));
+    tr.onclick=e=>{if(dragged(e))return;open=open===r.ref?null:r.ref;managing=null;rows();
       if(filter==='verify_email'){skipped.delete(r.ref);confirmRef=r.ref;confirms()}};  // and that one comes up in the tool
     body.append(tr);
-    if(open===r.ref){const td=el('td',{colSpan:6});
+    if(open===r.ref){const td=el('td',{colSpan:7});
+      if(managing===r.ref)td.append(manageBox(r.company,r.key,r,r.state==='ignored'));
       if(r.note)td.append(el('div',{className:'small',textContent:r.note}));
       td.append(el('div',{className:'small',textContent:(r.to?'Email: '+r.to:'No email on record')+(r.queued.length?' · waiting to go: '+r.queued.join(', '):'')}));
       if(r.form){td.append(el('div',{className:'small'},'Form: ',el('a',{href:r.form,target:'_blank',rel:'noopener noreferrer',textContent:r.form})))}
@@ -1032,7 +1099,6 @@ function logLines(r){const box=el('div',{className:'log'});
   r.log.forEach((text,i)=>line(text,(r.views||[])[i]));
   (r.extra||[]).forEach(([text,name,day])=>line(day+'  '+text,name));return box}
 async function view(ref,name){const r=await api('/api/run',{do:'view',args:{ref,name}});$('out').textContent=r.output}
-function sel1(command,ask){if(!selected){$('out').textContent='Click a request in the table first.';return}go(command,{ref:selected.ref},ask&&selected.company+': '+ask)}
 const WRONG=[['broken',"The form doesn't work",'their form would not submit. Send your request by email instead, saying so?'],
   ['blocked','Their site blocks me','their website blocks you. Send your request by email instead, saying so?'],
   ['noid','It wants my ID','their form demands ID. Carry on in writing instead?'],
@@ -1058,9 +1124,20 @@ function infoBox(){
     t.append(el('tr',{},el('td',{className:'muted',textContent:d.label}),el('td',{textContent:d.value}),box('letters'),box('forms')))}
   $('infonote').textContent=missing.length?'Not saved: '+missing.join(', ')+'. Add any of them with Edit my details (each is optional; just your state is fine).':'';
 }
-function selAgain(){if(!selected){$('out').textContent='Click a request in the table first.';return}const to=v('againto');go('again',{ref:selected.ref,address:to},selected.company+': write the deletion letter again'+(to?', to '+to:'')+'? It goes out with the next send, and their time to answer starts again then.')}
-function selTheirs(){if(!selected){$('out').textContent='Click a request in the table first.';return}go('theirs',{ref:selected.ref,number:v('theirs')})}
 $('bm').onclick=e=>{e.preventDefault();$('out').textContent='Drag the Fill this form button to your bookmarks bar, then click it there when a broker form is open.'};
 $('q').oninput=()=>data&&rows();$('f').onchange=e=>{filter=e.target.value;load()};
-load();setInterval(load,60000);
+// The daily run and Thunderbird change things while the page is open. A small look every few seconds says whether
+// anything did, and only then is the page drawn again; not while the tab is hidden, or a button's work is running.
+let looking=false,lost=false;
+async function look(){
+  if(!$('who')){clearInterval(looker);return}  // stopped or restarting
+  if(document.hidden||looking||$('busy').classList.contains('on'))return;
+  if(highlighted()&&Date.now()-markedAt<120000)return;  // a redraw would wipe the highlight; one left behind holds it for two minutes
+  looking=true;
+  try{const now=await api('/api/stamp');if(lost||!data||now.stamp!==data.stamp){lost=false;await load()}}
+  catch(e){lost=true;if($('who'))$('who').textContent='The dashboard has stopped. Start it again from its shortcut.'}
+  finally{looking=false}
+}
+document.addEventListener('visibilitychange',look);
+load();const looker=setInterval(look,5000);
 </script></body></html>'''

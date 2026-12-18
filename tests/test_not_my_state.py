@@ -40,7 +40,7 @@ class NotMyStateTests(FdbCase):
         before = dict(wall)
         with self.assertRaises(errors.Oops) as said:
             tracker.form_not_for_me(self.state, wall['ref'])
-        self.assertIn('Ignore this broker', str(said.exception))
+        self.assertIn('press "Ignore"', str(said.exception))
         self.assertEqual(wall, before)
 
     def test_the_dashboard_has_the_command(self):

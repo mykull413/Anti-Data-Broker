@@ -236,7 +236,7 @@ def form_wall(state, ref, kind):
     line, why, said = WALLS[kind]
     if not broker.get('email'):
         raise errors.Oops(broker['name'] + ' has no email address on record, and ' + said + '. Find a privacy address on their website and '
-                          'use "Write again" with it, or press "Ignore this broker" if there is no other way to ask them. Nothing changed.')
+                          'use "Write again" with it, or press "Ignore" if there is no other way to ask them. Nothing changed.')
     if kind in request['answers']:
         raise errors.Oops('You already told ' + broker['name'] + ' ' + said + '. Their reply to that is read as usual.')
     profile = person.for_broker(profile, broker)
