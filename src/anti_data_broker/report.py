@@ -59,7 +59,6 @@ def kinds(to_send):
 
 
 FRESH_DAYS = 2  # the daily run refreshes the broker list: older than this, a run was missed
-SEEN_DAYS = 14  # a browser button version older than this may have been updated since
 
 
 def updates(state):

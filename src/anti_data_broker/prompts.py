@@ -159,15 +159,3 @@ def menu_number(text, maximum):
         if number > maximum:
             return None
     return number
-
-
-def windows_colour():
-    """A Windows console draws colour and moves the cursor once asked to (Windows 10 and later; VS Code's terminal too)."""
-    try:
-        import ctypes
-        import msvcrt
-        console, mode = ctypes.WinDLL('kernel32'), ctypes.c_ulong()
-        handle = msvcrt.get_osfhandle(sys.stdout.fileno())
-        return bool(console.GetConsoleMode(handle, ctypes.byref(mode)) and console.SetConsoleMode(handle, mode.value | 4))  # 4: ENABLE_VIRTUAL_TERMINAL_PROCESSING
-    except (ImportError, OSError, ValueError, AttributeError):
-        return False

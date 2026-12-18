@@ -184,10 +184,6 @@ def schtasks(*words):
     return subprocess.run(['schtasks.exe'] + list(words), capture_output=True, text=True, creationflags=NO_WINDOW)
 
 
-def task_exists(name):
-    return schtasks('/Query', '/TN', name).returncode == 0
-
-
 def folder_label():
     """The program folder's own name ("AntiDataBroker", "AntiDataBroker (1)"), to tell copies apart."""
     top = storage.install_folder() or launcher().parent

@@ -209,7 +209,7 @@ def open_window(name):
         raise errors.Oops('Not a dashboard window: ' + str(name)[:40])
     words = ' '.join(WINDOWS[name])
     if os.name != 'nt':
-        return {'command': name, 'code': 0, 'output': 'Run this in a terminal: anti-data-broker ' + words}
+        return {'command': name, 'code': 0, 'output': 'Run this in a terminal: python anti_data_broker.py ' + words}
     script = ('$env:PYTHONPATH = ' + ps_quote(str(PACKAGE_PARENT)) + '; Set-Location -LiteralPath ' + ps_quote(str(PROJECT)) + '; & '
               + ' '.join(ps_quote(part) for part in tool_command(WINDOWS[name], console=True)))
     subprocess.Popen(['powershell.exe', '-NoExit', '-NoProfile', '-Command', script], cwd=str(PROJECT), creationflags=subprocess.CREATE_NEW_CONSOLE)

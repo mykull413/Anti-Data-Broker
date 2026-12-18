@@ -1,9 +1,8 @@
 """The ways the tool is started from outside the package keep working: the launcher in the repository folder, which
-README commands, MCP settings and schedules name, and `anti_data_broker:main`, the entry point older packaging names."""
+README commands, MCP settings and schedules name, and `anti_data_broker:main`, the entry point the launcher calls."""
 
 import contextlib
 import io
-import os
 import shutil
 import subprocess
 import sys
@@ -50,11 +49,4 @@ class LauncherTests(FdbCase):
         code, said = launch(self.launcher_alone(), '--help', flags=('-S', '-E'))
         self.assertNotIn('Traceback', said, 'a person who downloaded one file gets a plain answer')
         self.assertNotEqual(code, 0)
-        self.assertIn('pip install anti-data-broker', said)
-
-    def test_the_launcher_alone_runs_a_copy_installed_with_pip(self):
-        installed = Path(tempfile.mkdtemp(dir=self.folder.name)) / 'anti_data_broker'
-        installed.mkdir()
-        (installed / '__init__.py').write_text("def main(argv=None):\n    print('the installed copy ran')\n", encoding='utf-8')
-        code, said = launch(self.launcher_alone(), '--help', flags=('-S',), env=dict(os.environ, PYTHONPATH=str(installed.parent)))
-        self.assertEqual((code, said.strip()), (0, 'the installed copy ran'))
+        self.assertIn('Download the whole repository', said)

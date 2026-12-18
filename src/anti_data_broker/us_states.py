@@ -196,7 +196,6 @@ def deletion_name(s):
 
 
 # For guess_place: each state by name and postal abbreviation.
-NAMES = {key: (s['state'].lower(),) for key, s in STATES.items()}
 ABBREVIATIONS = {'colorado': 'co', 'connecticut': 'ct', 'delaware': 'de', 'florida': 'fl', 'indiana': 'in', 'iowa': 'ia', 'kentucky': 'ky', 'louisiana': 'la',
                  'maryland': 'md', 'minnesota': 'mn', 'montana': 'mt', 'nebraska': 'ne', 'new_hampshire': 'nh', 'oklahoma': 'ok', 'oregon': 'or',
                  'rhode_island': 'ri', 'tennessee': 'tn', 'texas': 'tx', 'utah': 'ut', 'virginia': 'va'}

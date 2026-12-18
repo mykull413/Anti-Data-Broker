@@ -28,7 +28,7 @@ MARKER = 'Setup.cmd'  # the file at the top of an Anti Data Broker folder; the d
 
 def install_folder(start=None):
     """The AntiDataBroker folder this copy runs from: the nearest folder above the code that holds Setup.cmd. None for
-    a copy installed some other way (pip), which keeps its data in the user's home folder instead."""
+    a copy without it, which keeps its data in the user's home folder instead."""
     for folder in Path(start or __file__).resolve().parents:
         if (folder / MARKER).is_file():
             return folder

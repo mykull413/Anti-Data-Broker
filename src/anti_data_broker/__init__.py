@@ -5,12 +5,10 @@ strangers, and then act confused when you object. This tool makes them delete yo
 
 No dependencies. Everything stays on your computer.
 
-    anti-data-broker          manual mode: a menu, no AI needed
-    anti-data-broker mcp      let your AI drive it over MCP
-    anti-data-broker auto     the whole routine in one go; schedule it
-    anti-data-broker --help   every command
-
-From a download of the repository, `python anti_data_broker.py` runs the same thing.
+    python anti_data_broker.py          manual mode: a menu, no AI needed
+    python anti_data_broker.py mcp      let your AI drive it over MCP
+    python anti_data_broker.py auto     the whole routine in one go; schedule it
+    python anti_data_broker.py --help   every command
 
 What it does:
   1. Gets the list of registered data brokers from official public registries.
@@ -30,15 +28,13 @@ How the code is laid out, from the bottom up:
   formcheck, roster, replies        reading forms, your copy of the list, reading replies
   inbound, tracker                  reading your mailbox, each request from draft to done
   mcp_server, commands, menu, cli   the ways in: an AI, a menu, the command line
-  prompts, intro                    the console, and the agent on first launch
+  prompts                           the console
 """
 
 VERSION = '1.0.1'
-__version__ = VERSION
 
 
 def main(argv=None):
-    """The command line. Kept here so `anti_data_broker:main`, the entry point of every release before the package
-    was split up, still works for packagers and scripts that name it."""
+    """The command line. The launcher, anti_data_broker.py, calls this."""
     from .cli import main as run
     return run(argv)
