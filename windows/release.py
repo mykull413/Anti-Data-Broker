@@ -91,9 +91,10 @@ def main():
         return
     tag = 'v' + new
     run('git', 'commit', '-m', 'Release ' + new, '--', str(INIT.relative_to(ROOT)))
-    run('git', 'push', 'origin', 'HEAD')
+    where = 'https://github.com/' + repo + '.git'  # the repository updates come from, never whatever origin is
+    run('git', 'push', where, 'HEAD:refs/heads/main')
     run('git', 'tag', tag)
-    run('git', 'push', 'origin', tag)
+    run('git', 'push', where, 'refs/tags/' + tag)
     run('gh', 'release', 'create', tag, '--repo', repo, '--verify-tag', '--title', 'Anti Data Broker ' + new,
         '--notes', 'Installed copies update to this from the dashboard (Check for updates), or by themselves with Auto update on.',
         *[str(out / name) for name in (updater.ZIP, updater.SUM, tbridge.XPI, tbridge.UPDATES)])
