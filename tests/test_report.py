@@ -39,6 +39,19 @@ class ReportTests(FdbCase):
         for words in ('Emails to send: 3', 'letters: 1', 'replies: 1', 'final notices: 1'):
             self.assertIn(words, said)
 
+    def test_mail_logs_count_the_emails_saved_on_this_computer(self):
+        from anti_data_broker import storage
+        where = '\nMAIL LOGS\n(saved to "' + str(storage.home()) + '")\n'
+        self.assertIn(where + '  Inbox: 0\n  Outbox: 0\n', report.text(self.state))
+        for name in ('replies/a.eml', 'replies/b.txt', 'outbox/a.eml', 'outbox/b.eml', 'outbox/c.eml', 'outbox/send.html'):
+            file = storage.home() / name
+            file.parent.mkdir(exist_ok=True)
+            file.write_text('x', encoding='utf-8')
+        self.state['thunderbird'] = {'seen_at': 1}
+        said = report.text(self.state)
+        self.assertIn(where + '  Inbox: 2\n  Outbox: 3\n', said)
+        self.assertNotIn('Thunderbird add-on: seen', said)
+
     def test_update_status_compares_each_part_with_the_newest(self):
         from anti_data_broker import extension, mailboxes, tbridge
         from unittest import mock

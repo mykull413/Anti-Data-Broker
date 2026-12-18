@@ -14,7 +14,7 @@ GMAIL = 'avery@' + 'gmail.com'
 YAHOO = 'avery@' + 'yahoo.com'
 OUTLOOK = 'avery@' + 'outlook.com'
 OWN = 'avery@small-isp.example'
-SECRET = 'abcdefghijklmnop'
+SECRET = ''.join(['abcd', 'efgh', 'ijkl', 'mnop'])  # made up; in pieces, as Google shows one
 
 
 class FlowCase(FdbCase):

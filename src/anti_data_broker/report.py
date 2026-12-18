@@ -1,6 +1,6 @@
 """The Status report: where things stand, in sections a person can read at a glance."""
 
-from . import VERSION, clock, extension, formfill, laws, mailboxes, records, roster, tbridge, tracker, updater
+from . import VERSION, clock, extension, formfill, keep, laws, mailboxes, records, roster, storage, tbridge, tracker, updater
 
 DONE = ('done', 'no_record')
 WAITING = ('sent', 'acknowledged', 'answered')
@@ -96,6 +96,16 @@ def updates(state):
     return rows
 
 
+def mail_logs():
+    """The emails saved on this computer, counted from the files themselves: brokers' replies, and what the tool wrote."""
+    def saved(folder, *kinds):
+        place = storage.home() / folder
+        return sum(1 for file in place.iterdir() if file.suffix.lower() in kinds) if place.is_dir() else 0
+    return ['(saved to "' + str(storage.home()) + '")',
+            line('Inbox', saved(keep.FOLDER, '.eml', '.txt')),  # a reply you pasted is kept as .txt
+            line('Outbox', saved('outbox', '.eml'))]  # not the send and forms pages, which are kept there too
+
+
 def section(title, rows):
     rows = [row for row in rows if row]
     return ['', title.upper()] + rows if rows else []
@@ -155,24 +165,7 @@ def text(state, next_run=''):
     ]
     out += section('For you to do', todo) or ['', 'FOR YOU TO DO', '  Nothing right now.']
 
-    mail = []
-    for reader, info in sorted((state.get('readers') or {}).items()):
-        if mailboxes.route(state, reader) == 'direct':
-            mail.append(line(reader, ('read ' + clock.day(info['last_read'])) if info.get('last_read') else 'not read yet'))
-            if info.get('problem'):
-                mail.append('    Problem: ' + info['problem'])
-    bridge = tbridge.status(state)
-    if bridge:
-        mail.append(line('Thunderbird add-on', 'seen ' + clock.day(bridge['seen_at']) if bridge['seen_at'] else 'never connected'))
-        for found in bridge['addresses']:
-            mail.append(line(found['email'], 'read ' + clock.day(found['last_read']) if found['last_read'] else 'not read yet', 4))
-        if bridge['waiting']:
-            mail.append(line('Waiting for Thunderbird to send', bridge['waiting'], 4))
-        if bridge['problem']:
-            mail.append('    Problem: ' + bridge['problem'])
-    replies = sum(len(r.get('replies') or ()) for r in state['requests'].values())
-    mail.append(line('Replies saved', replies))
-    out += section('Mail', mail)
+    out += section('Mail logs', mail_logs())
 
     out += section('Update status', updates(state))
     out += section('Daily task', [line('Next run', next_run) if next_run else ''])
