@@ -34,6 +34,9 @@ class ExtensionTest(FdbCase):
         self.assertEqual([c['matches'] for c in manifest['content_scripts']], [['http://127.0.0.1/*']])
         hello = (extension.folder() / 'hello.js').read_text(encoding='utf-8')
         self.assertIn('meta[name="anti-data-broker-dashboard"]', hello)
+        # It tells its own background one fixed word (look for a newer copy in the folder), and passes on nothing of the page.
+        self.assertEqual(hello.count('sendMessage'), 1)
+        hello = hello.replace("chrome.runtime.sendMessage('check-for-update')", '')
         for word in ('fetch', 'sendMessage', 'XMLHttpRequest', 'innerText', 'value'):
             self.assertNotIn(word, hello)
         for name in ('background.js', 'fill.js', 'data.json'):

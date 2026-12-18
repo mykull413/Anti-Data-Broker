@@ -1,6 +1,6 @@
 """The form helper: what it fills in, what it leaves for you, and how it records a form you submitted. No browser."""
 
-from anti_data_broker import formfill, records
+from anti_data_broker import formfill, records, tracker
 
 from .support import FdbCase
 
@@ -134,100 +134,6 @@ class NameTest(FdbCase):
         self.assertEqual((steps, left), ([], []))
 
 
-class FakeWindow:
-    """A window whose page has one email field; it records what it was asked to do."""
-    pages = []
-
-    def __init__(self, show=False, profile=None):
-        self.applied = []
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *problem):
-        return False
-
-    def open(self, url):
-        FakeWindow.pages.append(url)
-        return True
-
-    def read_fields(self, settle=0):
-        return {'url': FakeWindow.pages[-1], 'fields': [field(0, 'Email', type='email')], 'captcha': FakeWindow.captcha, 'frames': 0, 'text': ''}
-
-    captcha = ''
-
-    def run(self, expression, wait=15):
-        if expression.startswith(formfill.APPLY):
-            self.applied.append(expression)
-            return 1
-        return '{"text": "Thank you, your request has been received."}'
-
-
-class FillFormsTest(FdbCase):
-    def form_broker(self, state, website):
-        state['brokers']['formonly'] = {'name': 'Form Only Data', 'email': '', 'website': website, 'rights_url': website.rstrip('/') + '/privacy'}
-
-    def test_submitted_form_is_recorded_and_its_clock_starts(self):
-        self.person()
-        state = self.state
-        self.form_broker(state, 'https://formonly.example')
-        answers = iter(['d'])
-        done = formfill.fill_forms(state, 5, 'Form Only', ask=lambda prompt: next(answers), window_class=FakeWindow)
-        self.assertEqual(len(done), 1)
-        request = state['requests'][done[0]]
-        self.assertEqual(request['state'], 'sent')
-        self.assertTrue(request['due_at'])
-
-    def test_skip_and_quit_record_nothing(self):
-        self.person()
-        state = self.state
-        self.form_broker(state, 'https://formonly.example')
-        for answer in ('s', 'q'):
-            answers = iter([answer])
-            self.assertEqual(formfill.fill_forms(state, 5, 'Form Only', ask=lambda prompt: next(answers), window_class=FakeWindow), [])
-        self.assertTrue(state['requests'] and all(records.form_waiting(r) for r in state['requests'].values()))
-
-    def test_details_are_not_filled_on_a_strangers_site_unless_you_say_so(self):
-        self.person()
-        state = self.state
-        self.form_broker(state, 'https://formonly.example')
-        asked = []
-        window = FakeWindow()
-        window.pages.append('https://elsewhere.example/form')
-        lines = formfill.fill_page(window, state, {'broker': 'formonly', 'body': 'x', 'form_url': ''}, ask=lambda prompt: asked.append(prompt) or 'n')
-        self.assertTrue(asked)
-        self.assertEqual(window.applied, [])
-        self.assertIn('Nothing was filled in', lines[0])
-
-
-class RobotCheckTest(FdbCase):
-    def setUp(self):
-        super().setUp()
-        self.person()
-        self.state['brokers']['formonly'] = {'name': 'Form Only Data', 'email': '', 'website': 'https://formonly.example', 'rights_url': 'https://formonly.example/privacy'}
-        FakeWindow.captcha = 'Cloudflare'
-        self.addCleanup(setattr, FakeWindow, 'captcha', '')
-
-    def test_a_form_with_a_robot_check_is_left_for_your_own_browser(self):
-        answers = iter([''])
-        self.assertEqual(formfill.fill_forms(self.state, 5, 'Form Only', ask=lambda prompt: next(answers), window_class=FakeWindow), [])
-        request = next(iter(self.state['requests'].values()))
-        self.assertEqual(request['own_browser'], 'Cloudflare')
-        self.assertTrue(records.form_waiting(request))
-        self.assertIn('own browser', request['log'][-1])
-        # the next run does not open it again, and the queue puts it first
-        self.assertEqual(formfill.fill_forms(self.state, 5, 'Form Only', ask=lambda prompt: 1 / 0, window_class=FakeWindow), [])
-        self.assertEqual(formfill.own_browser_queue(self.state)[0]['own_browser'], 'Cloudflare')
-
-    def test_you_can_still_try_it_in_the_helper(self):
-        answers = iter(['t', 'd'])
-        self.assertEqual(len(formfill.fill_forms(self.state, 5, 'Form Only', ask=lambda prompt: next(answers), window_class=FakeWindow)), 1)
-
-    def test_a_challenge_page_counts_too(self):
-        self.assertEqual(formfill.anti_bot({'captcha': '', 'text': 'Just a moment... Verify you are human by completing the action below.'}), 'robot check')
-        self.assertEqual(formfill.anti_bot({'captcha': '', 'text': 'Request to delete your data'}), '')
-
-
 class AddressTest(FdbCase):
     """Replies to a form go to the mailbox the tool reads; the addresses brokers know you by go in the request text."""
 
@@ -262,7 +168,7 @@ class AddressTest(FdbCase):
     def test_the_form_opened_from_the_dashboard_is_the_one_the_button_fills(self):
         self.person()
         self.state['brokers']['formonly'] = {'name': 'Form Only Data', 'email': '', 'website': 'https://formonly.example'}
-        sheet = formfill.tracker.prepare_forms(self.state, 5, 'Form Only')[0]
+        sheet = tracker.prepare_forms(self.state, 5, 'Form Only')[0]
         formfill.form_opened(self.state, sheet['ref'])
         data = formfill.fill_data(self.state)
         self.assertEqual(data['opened']['ref'], sheet['ref'])
@@ -325,7 +231,7 @@ class BookmarkTest(FdbCase):
         import urllib.parse
         self.person()
         self.state['brokers']['formonly'] = {'name': 'Form Only Data', 'email': '', 'website': 'https://formonly.example'}
-        formfill.tracker.prepare_forms(self.state, 5, 'Form Only')
+        tracker.prepare_forms(self.state, 5, 'Form Only')
         link = formfill.bookmarklet(self.state)
         self.assertTrue(link.startswith('javascript:'))
         self.assertNotIn(' ', link)

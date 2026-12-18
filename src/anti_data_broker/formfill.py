@@ -9,10 +9,9 @@ form service, unless you say otherwise for that page."""
 
 import json
 import re
-import time
 import urllib.parse
 
-from . import addresses, browser, clock, errors, formcheck, person, prompts, records, storage, tracker
+from . import clock, errors, formcheck, person, records
 
 
 # Read every visible field on the page, number it, and say what it seems to ask. Runs inside the page.
@@ -164,9 +163,6 @@ LAST = r'last|sur.?name|family|lname'
 # A name split into boxes labelled only "First", "Middle" and "Last" (under a heading the box does not carry).
 NAME_PART = r'^\W*(first|middle|last)\W*$'
 COMPANY = r'company|business|employer|organi[sz]ation|agent'
-# A whole page that checks for robots before it shows the site (Cloudflare's "Just a moment...", and the like).
-CHALLENGE = r'verify (?:that )?you are (?:a )?human|just a moment\.\.\.|checking if the site connection is secure|needs to review the security of your connection|press (?:&|and) hold|are you a robot'
-DONE_WORDS = r'\b(?:thank you|thanks)\b.{0,80}\b(?:request|submission)\b|\b(?:request|submission) (?:has been|was|is) (?:received|submitted|sent)\b|\bwe have received\b|\bconfirmation (?:number|id|code)\b'
 
 
 # A state or province by its name and its code, so "Ohio" also picks "OH" from a list and the other way round.
@@ -637,145 +633,3 @@ def bookmarklet(state):
     count = len(own_browser_queue(state))
     data = fill_data(state, 'This bookmark holds ' + str(count) + ' form(s). A broker missing from the list? Drag a fresh bookmark from the dashboard.')
     return 'javascript:' + urllib.parse.quote(fill_code(json.dumps(data)), safe="()[]{};:,=!<>+*/'?&|.-_~$@")
-
-
-def anti_bot(page):
-    """Which robot check a page has, if any: those refuse a browser that a program drives, whoever clicks them."""
-    if page.get('captcha'):
-        return page['captcha']
-    return 'robot check' if re.search(CHALLENGE, page.get('text') or '', re.IGNORECASE) else ''
-
-
-def leave_for_own_browser(state, request, reason):
-    request['own_browser'] = reason
-    records.log(request, 'Its form has a ' + reason + ' check, which refuses the helper\'s browser: left for your own browser (dashboard, Form Submission Tool).')
-
-
-class FormBrowser(browser.Browser):
-    """A visible browser window that you work in. A page's own pop-up questions are left for you to answer."""
-
-    def heard(self, event):
-        if 'method' in event:
-            self.events.append(event['method'])
-
-    def run(self, expression, wait=15):
-        got = self.call('Runtime.evaluate', {'expression': expression, 'returnByValue': True, 'awaitPromise': True}, tab=True, wait=wait)
-        if 'exceptionDetails' in got:
-            raise errors.Oops('The page would not let the helper read it.')
-        return (got.get('result') or {}).get('value')
-
-    def open(self, url):
-        self.events = []
-        if self.call('Page.navigate', {'url': url}, tab=True).get('errorText'):
-            return False
-        self.listen(browser.LOAD_WAIT, 'Page.loadEventFired')
-        return True
-
-    def read_fields(self, settle=8):
-        """The page's fields. Many forms are built by scripts after the page loads, so it looks again for a few seconds."""
-        until = time.monotonic() + settle
-        while True:
-            page = json.loads(self.run(COLLECT) or '{}')
-            if page.get('fields') or time.monotonic() > until:
-                return page
-            self.listen(1)
-
-
-def fill_page(window, state, request, ask=prompts.read_prompt, page=None):
-    """Fill in the page the window shows now. Returns a few lines to tell you what happened."""
-    broker, profile = state['brokers'][request['broker']], state['profile']
-    page = page or window.read_fields()
-    url = page.get('url', '')
-    host = (urllib.parse.urlsplit(url).hostname or '')
-    if not page.get('fields'):
-        hint = ' The form may be inside a box from another site; fill that part in by hand.' if page.get('frames') else ''
-        return ['No form fields on this page yet. If it is their privacy page, click through to the request form, then press Enter.' + hint]
-    if not formcheck.form_host_allowed(url, broker, request.get('form_url', '')):
-        if not ask('This page is on ' + host + ', which is not ' + broker['name'] + '\'s own site or a known privacy form service. Fill in your details here anyway? [y/N] ').strip().lower().startswith('y'):
-            return ['Nothing was filled in on ' + host + '.']
-    steps, left = plan(page['fields'], profile, form_body(profile, request['body']))
-    filled = window.run(APPLY + '(' + json.dumps(steps) + ')', wait=60) or 0
-    missed = window.run('window.__fdbMissed || []')
-    left += ['Pick one yourself: "' + str(label) + '" (its list would not open for the helper)' for label in (missed if isinstance(missed, list) else [])]
-    lines = ['Filled in ' + str(filled) + ' field' + 's' * (filled != 1) + ' (outlined green).']
-    lines += ['  - ' + note for note in left]
-    if page.get('captcha'):
-        lines.append('  - There is a CAPTCHA (outlined orange): that one is yours.')
-    if page.get('frames'):
-        lines.append('  - Part of this page is a box from another site; the helper cannot fill that in. Check it.')
-    return lines
-
-
-CHOICES = ('\n  [d] I submitted it      [Enter] fill this page again (after "Next", or once you reach the form)'
-           '\n  [s] skip for now       [n] it demands ID: carry on without the form       [q] stop'
-           '\n  [r] it is only for residents of somewhere you do not live: carry on without the form\n> ')
-
-
-def fill_forms(state, limit=10, match='', ask=prompts.read_prompt, window_class=FormBrowser):
-    """Go through the forms waiting for you, one at a time. Returns the references you submitted."""
-    person.need_profile(state)
-    tracker.prepare_forms(state, limit, match)
-    matching = [r for r in state['requests'].values() if records.form_waiting(r)
-                and (not match or match.lower() in state['brokers'][r['broker']]['name'].lower())]
-    waiting = [r for r in matching if not r.get('own_browser')][:max(0, limit)]
-    yours = len([r for r in matching if r.get('own_browser')])
-    if yours:
-        print(str(yours) + ' form' + 's' * (yours != 1) + ' with a robot check wait for your own browser: open the dashboard, "Form Submission Tool".')
-    if not waiting:
-        print('No forms are waiting for the helper.' + ('' if yours else ' Brokers that only take a form show up here after "letters", "forms" or "auto".'))
-        return []
-    print(str(len(waiting)) + ' form' + 's' * (len(waiting) != 1) + ' to go. A browser window will open; it has its own profile, apart from your everyday browser.\n'
-          'For each form: the helper fills in what your letter already gives them. You check it, do the CAPTCHA, press their submit button, then come back here.')
-    submitted = []
-    with window_class(show=True, profile=storage.home() / 'form-browser') as window:
-        for number, request in enumerate(waiting, 1):
-            broker = state['brokers'][request['broker']]
-            url = formcheck.request_form(state, request)
-            print('\n[' + str(number) + '/' + str(len(waiting)) + '] ' + addresses.printable(broker['name']) + '  ' + request['ref'] + '\n' + url)
-            if not url or not url.lower().startswith('https://') or not window.open(url):
-                print('Their form page would not open. It stays on your forms page (outbox/forms.html).')
-                continue
-            tried = False
-            while True:
-                page = window.read_fields()
-                reason = '' if tried else anti_bot(page)
-                if reason:
-                    print('This page has a ' + reason + ' check. Those refuse a browser that a program drives, however you click them,\n'
-                          'so this one is for your own browser: the dashboard lists it under "Form Submission Tool".')
-                    choice = ask('  [Enter] leave it for your own browser      [t] try here anyway      [q] stop\n> ').strip().lower()
-                    if choice == 'q':
-                        return submitted
-                    if choice != 't':
-                        leave_for_own_browser(state, request, reason)
-                        storage.save(state)
-                        break
-                    tried = True
-                print('\n'.join(fill_page(window, state, request, ask, page)))
-                page_text = (json.loads(window.run(COLLECT) or '{}').get('text') or '')
-                if re.search(DONE_WORDS, page_text, re.IGNORECASE):
-                    print('  (The page reads like a confirmation. If you submitted it, press d.)')
-                choice = ask(CHOICES).strip().lower()
-                if choice == 'd':
-                    submitted += tracker.mark_sent(state, [request['ref']])
-                    storage.save(state)
-                    print('Recorded as submitted. ' + broker['name'] + ' has until ' + clock.day(request['due_at']) + ' to act.')
-                    break
-                if choice == 'n':
-                    result = tracker.form_demands_id(state, request['ref'])
-                    storage.save(state)
-                    print(result['meaning'])
-                    break
-                if choice == 'r':
-                    try:
-                        result = tracker.form_not_for_me(state, request['ref'])
-                    except errors.Oops as said:
-                        print(str(said))
-                        break
-                    storage.save(state)
-                    print(result['meaning'])
-                    break
-                if choice == 's':
-                    break
-                if choice == 'q':
-                    return submitted
-    return submitted

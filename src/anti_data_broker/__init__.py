@@ -29,7 +29,6 @@ How the code is laid out, from the bottom up:
   outbound, records, pages          sending, each request's record, the send and forms pages
   formcheck, roster, replies        reading forms, your copy of the list, reading replies
   inbound, tracker                  reading your mailbox, each request from draft to done
-  browser, persona                  driving a browser on your computer, and the made-up people it reads as
   mcp_server, commands, menu, cli   the ways in: an AI, a menu, the command line
   prompts, intro                    the console, and the agent on first launch
 """

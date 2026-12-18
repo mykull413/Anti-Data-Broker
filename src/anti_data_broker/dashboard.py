@@ -20,7 +20,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, person, records, roster, storage, tbridge, tracker
+from . import addresses, clock, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, person, records, roster, storage, tbridge, tracker, updater, winsys
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -31,7 +31,7 @@ RUN_TIMEOUT = 900  # seconds; a long send can take a while, at two seconds an em
 # What the buttons may run, and what each one takes. Nothing else is ever run.
 INT, TEXT, REF, FLAG = 'int', 'text', 'ref', 'flag'
 COMMANDS = {
-    'status': {}, 'extension': {}, 'inbox': {}, 'saved': {}, 'chase': {}, 'brokers': {}, 'more': {}, 'update': {},
+    'status': {}, 'extension': {}, 'inbox': {}, 'saved': {}, 'chase': {}, 'brokers': {}, 'more': {},
     'letters': {'limit': INT, 'match': TEXT},
     'send': {'limit': INT},
     'auto': {'limit': INT, 'send': FLAG, 'inbox': FLAG},
@@ -39,7 +39,7 @@ COMMANDS = {
     'sent': {'ref': REF}, 'noid': {'ref': REF}, 'notmine': {'ref': REF}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'opened': {'ref': REF},
     'ignore': {'ref': REF}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT},
     'skip': {'text': TEXT, 'undo': FLAG},
-    'business': {'switch': TEXT},
+    'business': {'switch': TEXT}, 'update': {'switch': TEXT},
     'add': {'name': TEXT, 'email': TEXT, 'website': TEXT},
     'theirs': {'ref': REF, 'number': TEXT},
     'reply': {'ref': REF, 'text': TEXT},
@@ -47,7 +47,7 @@ COMMANDS = {
     'broken': {'ref': REF, 'blocked': FLAG}, 'notlisted': {'ref': REF},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
 }
-WINDOWS = {'setup': ['setup'], 'fill': ['fill'], 'menu': []}  # these need you at the keyboard
+WINDOWS = {'setup': ['setup'], 'menu': []}  # these need you at the keyboard
 
 
 def arguments(command, given):
@@ -84,6 +84,10 @@ def arguments(command, given):
         if value.get('detail') not in dict(person.DETAILS) or value.get('where') not in person.PLACES_USED or value.get('on') not in ('on', 'off'):
             raise errors.Oops('Choose a detail, letters or forms, and on or off.')
         return ['use', value['detail'], value['where'], value['on']]
+    if command == 'update':
+        if value.get('switch', '') not in ('', 'check', 'on', 'off'):
+            raise errors.Oops('Update: check, on or off.')
+        return ['update'] + ([value['switch']] if value.get('switch') else [])
     if command == 'business':
         if value.get('switch') not in ('on', 'off'):
             raise errors.Oops('Work-contact sellers: on or off.')
@@ -410,6 +414,7 @@ def snapshot():
         'thunderbird': thunderbird_panel(state),
         'changes': history.recent(state),
         'main_mail': {'address': profile.get('email', ''), 'way': mailboxes.way(state, profile['email'])} if profile.get('email') else None,
+        'update': {'auto': updater.is_on(state), 'source': bool(updater.repo()), 'restart': updater.running_old()},
         'password': bool(os.environ.get('FDB_SMTP_PASS')), 'next_run': next_run(), 'log': latest_log(), 'today': clock.day(now),
     }
 
@@ -434,6 +439,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     server_version = 'fdb-dashboard'
     key = ''
     origin = ''
+    restart = False
 
     def log_message(self, *args):  # quiet: the console shows only the address
         pass
@@ -481,6 +487,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             length = int(self.headers.get('Content-Length') or 0)
             asked = json.loads(self.rfile.read(min(length, 400000)) or b'{}')
             what, given = str(asked.get('do', '')), asked.get('args') or {}
+            if what == 'restart':  # the program was updated: a new dashboard starts with it, in a new tab
+                Handler.restart = True
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return self.answer(200, {'command': 'restart', 'code': 0, 'output': 'The dashboard is restarting.'})
             if what == 'stop':  # after this answer: the page shows it has stopped, and the program ends
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return self.answer(200, {'command': 'stop', 'code': 0, 'output': 'The dashboard has stopped.'})
@@ -488,6 +498,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.answer(200, open_window(str(given.get('name', ''))))
             if what == 'page':
                 return self.answer(200, open_page(str(given.get('name', ''))))
+            if what == 'seen':  # the browser button said hello: remember its version, for Status
+                return self.answer(200, {'command': 'seen', 'code': 0, 'output': extension_seen(str(given.get('version', '')))})
             if what == 'view':  # a saved letter or reply, in the program Windows opens it with
                 return self.answer(200, {'command': 'view', 'code': 0, 'output': keep.open_saved(storage.load(), given.get('ref', ''), str(given.get('name', '')))})
             return self.answer(200, run(what, given))
@@ -503,6 +515,35 @@ class Handler(http.server.BaseHTTPRequestHandler):
 GONE = ('<!DOCTYPE html><meta charset="utf-8"><title>Anti Data Broker Dashboard</title>'
         '<p style="font:16px system-ui;margin:40px">This dashboard page has expired. Open the dashboard again from its desktop shortcut.</p>')
 AGAIN = GONE.replace('<p ', '<script>try{const k=sessionStorage.getItem("adbKey");if(k)location.replace("/?t="+encodeURIComponent(k))}catch(x){}</script><p ', 1)
+
+
+def stop_running():
+    """Stop this data folder's dashboard if it is running (uninstalling). True when one was stopped."""
+    try:
+        known = json.loads((storage.home() / 'dashboard.json').read_text(encoding='utf-8'))
+        origin = 'http://127.0.0.1:' + str(int(known['port']))
+        asked = urllib.request.Request(origin + '/api/run', data=json.dumps({'do': 'stop'}).encode('utf-8'), method='POST',
+                                       headers={'X-Key': str(known['key']), 'Content-Type': 'application/json'})
+        with urllib.request.urlopen(asked, timeout=5) as answer:  # nosec B310: this computer only
+            return answer.status == 200
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def extension_seen(version):
+    """Remember which version of the browser button the dashboard last saw loaded. Busy (a run holds the records): skip it, the next look will do."""
+    version = ''.join(c for c in version if c.isdigit() or c == '.')[:20]
+    if not version:
+        return ''
+    try:
+        with storage.one_at_a_time(wait=0):
+            state = storage.load()
+            if (state.get('extension_seen') or {}).get('version') != version:
+                state['extension_seen'] = {'version': version, 'at': int(clock.now())}
+                storage.save(state)
+    except errors.Oops:
+        pass
+    return version
 
 
 def running_already():
@@ -551,6 +592,10 @@ def serve(port=0, open_browser=True):
                 known.unlink()
         except (OSError, ValueError):
             pass
+        if Handler.restart:  # the updated program, in a process of its own: it opens its own tab
+            subprocess.Popen(winsys.program('dashboard', windowless=True), cwd=str(winsys.launcher().parent), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
+                             creationflags=(0x00000008 | NO_WINDOW) if os.name == 'nt' else 0)  # DETACHED_PROCESS
 
 
 PAGE = r'''<!doctype html>
@@ -570,6 +615,7 @@ details[open] .hint{display:none}.card{background:var(--card);border:1px solid v
 .tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer}
 .tile .n{font-size:26px;font-weight:650;font-variant-numeric:tabular-nums}.tile .l{color:var(--muted);font-size:13px}
 .tile.on{outline:2px solid var(--accent)}
+.tile:hover{border-color:var(--accent)}
 .good .n{color:var(--good)}.warn .n{color:var(--warn)}.bad .n{color:var(--bad)}
 button,.btn{font:inherit;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:7px;padding:6px 11px;cursor:pointer}
 button:hover{border-color:var(--accent)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
@@ -599,6 +645,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
 <header><h1>Anti Data Broker Dashboard</h1><div class="who" id="who">Loading...</div><button style="margin-left:auto" onclick="stopIt()" title="Close the dashboard program; open it again from its desktop shortcut">Stop the dashboard</button></header>
 <main>
 <section style="display:grid;gap:18px;align-content:start">
+  <div class="card" id="updated" hidden><b>Anti Data Broker was updated.</b> Restart the dashboard to use the new version. <button class="primary" onclick="restartIt()">Restart the dashboard</button></div>
   <details class="card" id="infobox"><summary style="cursor:pointer"><h2 style="margin:0;display:inline">Your info and data</h2> <span class="muted small hint">(click to show)</span></summary>
     <div class="bar" style="margin-top:8px"><span style="flex:1"></span><button onclick="win('setup')">Edit my details</button></div>
     <div class="muted small" style="margin:4px 0 8px">Saved on this computer only. Tick where each detail is used: in the letters brokers are sent, and in the forms the browser button fills in. Your name and sending address always go: brokers need them to find and answer you.</div>
@@ -625,15 +672,14 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
 <aside style="display:grid;gap:18px;align-content:start">
   <div class="card"><h2>Output</h2><div class="busy" id="busy" role="status"><div class="busybar"></div><span id="busytext"></span></div><pre class="out" id="out">Press a button. What it prints shows up here.</pre></div>
   <div class="card">
-    <div class="group"><h2>Every day</h2>
-      <div class="muted small" id="sched"></div>
-      <div class="row"><button class="primary" onclick="go('auto',{limit:v('al'),send:true,inbox:true},'Write, send and read mail now: the same as the daily run?')">Run the daily routine now</button> new letters <input class="num" id="al" value="40"></div>
+    <div class="group"><h2>Tools</h2>
+      <div class="row"><button class="primary" onclick="go('auto',{limit:v('al'),send:true,inbox:true},'Write, send and read mail now: the same as the daily run?')">Run the Daily Task Now</button><label for="al">Max</label><input class="num" id="al" value="40"></div>
       <div class="row"><button onclick="go('inbox')">Check inbox for replies</button><button onclick="go('chase')">Chase late brokers</button></div>
-      <div class="row"><button onclick="go('letters',{limit:v('ll')})">Write letters</button><input class="num" id="ll" value="20"><button onclick="go('send',{limit:v('sl')},'Send the letters waiting to go?')">Send waiting letters</button><input class="num" id="sl" value="40"></div>
+      <div class="row"><button onclick="go('letters',{limit:v('ll')})">Write letters</button><label for="ll">Max</label><input class="num" id="ll" value="20"><button onclick="go('send',{limit:v('sl')},'Send the letters waiting to go?')">Send waiting letters</button><label for="sl">Max</label><input class="num" id="sl" value="40"></div>
       <div class="row"><button onclick="go('brokers')">Refresh the broker list</button><button onclick="go('status')">Status</button></div>
     </div>
     <div class="group"><h2>Forms</h2>
-      <div class="row"><button class="primary" onclick="win('fill')">Fill in forms</button><button onclick="page('forms.html')">Open forms page</button><button onclick="page('send.html')">Open send page</button></div>
+      <div class="row"><button onclick="page('forms.html')">Open forms page</button><button onclick="page('send.html')">Open send page</button></div>
       <div class="row"><button onclick="go('forms',{limit:v('fl')})">Add form-only brokers</button><input class="num" id="fl" value="10"></div>
     </div>
     <div class="group"><h2>A broker answered</h2>
@@ -673,7 +719,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
     </div>
     <div class="group"><h2>You and the tool</h2>
       <div class="row"><button onclick="win('setup')">Edit my details</button></div>
-      <div class="row"><button onclick="go('more')">Free official steps</button><button onclick="go('update')">Check for updates</button></div>
+      <div class="row"><button onclick="go('more')">Free official steps</button><button onclick="go('update',{},'Look for a newer version and install it if there is one?')">Check for updates</button><button id="autobtn" onclick="go('update',{switch:data.update.auto?'off':'on'})">Auto update: Off</button></div>
     </div>
   </div>
 </aside>
@@ -682,21 +728,23 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
 const KEY=new URLSearchParams(location.search).get('t');history.replaceState(null,'','/');
 try{sessionStorage.setItem('adbKey',KEY)}catch(x){}  // this tab only: a reload finds it (see AGAIN)
 let data=null,filter='',selected=null,open=null,formAt=0;
-document.addEventListener('adb-button',()=>{if(data)queue()});  // the browser button said hello after the page was drawn
+let seenSaid='';function sayButton(){const v=document.documentElement.dataset.adbButton;if(v&&v!==seenSaid){seenSaid=v;api('/api/run',{do:'seen',args:{version:v}}).catch(()=>{})}}
+document.addEventListener('adb-button',()=>{sayButton();if(data)queue()});setTimeout(sayButton,1500);  // the browser button said hello after the page was drawn
 const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms to Fill','warn'],['verify_email','Confirm Your Email','warn'],['id_wall','Form wants ID','bad'],
   ['acknowledged','Answered; "Received"',''],['answered','Answered; Gave Excuse',''],['done','Answered; "Data Deleted"','good'],['no_record','Answered; "No Data"','good'],['refused','Refused Twice','bad'],['bounced','Dead Address','bad'],['ignored','Ignored','']];
 const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
 const el=(tag,props,...kids)=>{const e=document.createElement(tag);Object.assign(e,props||{});for(const k of kids)e.append(k);return e};
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:Object.assign({'X-Key':KEY},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});return r.json()}
+async function restartIt(){try{await api('/api/run',{do:'restart'})}catch(e){}document.body.innerHTML='<p style="padding:28px">The dashboard is restarting with the new version. It opens in a new tab in a few seconds; you can close this one.</p>'}
 async function stopIt(){if(!confirm('Stop the dashboard? The daily run carries on. Open it again from the "Anti Data Broker" shortcut on your desktop.'))return;try{await api('/api/run',{do:'stop'})}catch(e){}document.body.innerHTML='<p style="padding:28px">The dashboard has stopped. You can close this tab, and open it again from the &quot;Anti Data Broker&quot; shortcut on your desktop.</p>'}
 async function load(){
   try{data=await api('/api/state')}catch(e){$('who').textContent='The dashboard has stopped. Start it again from its shortcut.';return}
+  if(data.update){$('autobtn').textContent='Auto update: '+(data.update.auto?'On':'Off');$('updated').hidden=!data.update.restart}
   if(data.error){$('who').textContent=data.error;return}
   const p=data.profile;$('who').innerHTML='';
   infoBox();
   $('who').append((p.law?p.law:''),
     el('span',{className:data.password?'':'err',textContent:data.password?' · mail on':' · no app password: sending and inbox off'}));
-  $('sched').textContent=(data.next_run?'Next daily run: '+data.next_run+'. ':'')+data.to_send+' email(s) waiting to go. '+data.brokers.known+' brokers known, '+data.brokers.with_email+' by email.';
   const t=$('tiles');t.innerHTML='';
   const tile=(key,label,cls,n)=>{const d=el('div',{className:'tile '+cls+(filter===key?' on':'')},el('div',{className:'n',textContent:n}),el('div',{className:'l',textContent:label}));d.onclick=()=>{filter=filter===key?'':key;$('f').value=filter;load()};t.append(d)};
   const total={brokers:data.all_brokers.length,'':data.requests.length,late:data.overdue,ignored:data.ignored.length};

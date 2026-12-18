@@ -17,7 +17,7 @@ from . import formfill, storage
 
 NAME = 'Anti Data Broker form filler'
 MANIFEST = {
-    'manifest_version': 3, 'name': NAME, 'version': '1.1',
+    'manifest_version': 3, 'name': NAME, 'version': '1.2',
     'description': 'Fills in the data broker opt-out form you have open, from your Anti Data Broker details. Acts only when you click it.',
     'permissions': ['activeTab', 'scripting'],
     'action': {'default_title': 'Fill in this data broker form'},
@@ -32,13 +32,24 @@ HELLO = r'''(() => {
   if (!document.querySelector('meta[name="anti-data-broker-dashboard"]')) return;
   document.documentElement.setAttribute('data-adb-button', chrome.runtime.getManifest().version);
   document.dispatchEvent(new CustomEvent('adb-button'));
+  try { chrome.runtime.sendMessage('check-for-update'); } catch (problem) {}  // a newer copy in its folder: it reloads
 })();
 '''
 
 # Read the details fresh at every click, hand them to the page's private extension side (which the page's own scripts
 # cannot see), then run the filler there. A red "!" on the button means the page refused (a browser settings page,
 # say, or the web store).
-BACKGROUND = r'''chrome.action.onClicked.addListener(async (tab) => {
+BACKGROUND = r'''// Setup writes a newer copy into this folder when the tool is updated. Asked from the dashboard, the button reads its
+// own folder and, if the copy there is newer than the one running, reloads itself from it.
+const parts = (v) => String(v).split('.').map((n) => parseInt(n, 10) || 0);
+const newer = (a, b) => { const x = parts(a), y = parts(b); for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+chrome.runtime.onMessage.addListener((message) => {
+  if (message !== 'check-for-update') return;
+  fetch(chrome.runtime.getURL('manifest.json') + '?' + Date.now(), {cache: 'no-store'}).then((r) => r.json())
+    .then((there) => { if (newer(there.version, chrome.runtime.getManifest().version)) chrome.runtime.reload(); }).catch(() => {});
+});
+
+chrome.action.onClicked.addListener(async (tab) => {
   try {
     const data = await (await fetch(chrome.runtime.getURL('data.json') + '?' + Date.now(), {cache: 'no-store'})).json();
     await chrome.scripting.executeScript({target: {tabId: tab.id}, func: (d) => { self.__fdbFill = d; }, args: [data]});
@@ -66,6 +77,14 @@ def files(state):
 
 def version(text):
     return tuple(int(part) for part in str(text).split('.') if part.isdigit())
+
+
+def older_there(where):
+    try:
+        there = json.loads((where / 'manifest.json').read_text(encoding='utf-8')).get('version', '')
+    except (OSError, ValueError, AttributeError):
+        return True
+    return version(there) < version(MANIFEST['version'])
 
 
 def newer_there(where):
@@ -112,8 +131,9 @@ def to_clipboard(text):
 
 
 def ready(state):
-    """Write the folder if it is missing (a setup from before Setup wrote it), so there is always one to load."""
-    if state.get('profile') and not folder().is_dir():
+    """Write the folder if it is missing (a setup from before Setup wrote it), so there is always one to load, or if it
+    holds an older version than this copy comes with, so the button finds the newer one there and reloads itself."""
+    if state.get('profile') and (not folder().is_dir() or older_there(folder())):
         try:
             write(state)
         except OSError:

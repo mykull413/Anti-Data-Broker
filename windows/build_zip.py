@@ -2,6 +2,7 @@
 
     AntiDataBroker/
       Setup.cmd       double-click to set up
+      Uninstall.cmd   double-click to undo the setup (asks first)
       README.txt
       LICENSE
       app/            the program: anti_data_broker.py and src/anti_data_broker
@@ -41,7 +42,7 @@ BUILD = ROOT / 'build'
 TOP = 'AntiDataBroker'
 
 # What goes in, from the repository (path in git, path in the zip). Folders take everything git has under them.
-PICK = [('Setup.cmd', 'Setup.cmd'), ('windows/README.md', 'README.txt'), ('LICENSE', 'LICENSE'),
+PICK = [('Setup.cmd', 'Setup.cmd'), ('Uninstall.cmd', 'Uninstall.cmd'), ('windows/README.md', 'README.txt'), ('LICENSE', 'LICENSE'),
         ('anti_data_broker.py', 'app/anti_data_broker.py'), ('src/anti_data_broker/', 'app/src/anti_data_broker/')]
 CRLF = ('.cmd', '.txt')  # cmd.exe misreads labels in a batch file with bare LF line ends; Notepad prefers CRLF too
 NEVER = ('state.json', '.dpapi', '.eml', '.lock', 'send.html', 'forms.html', 'dashboard.json')
@@ -316,6 +317,13 @@ def main():
     wanted = sys.argv[1:]
     if wanted and wanted[0] not in ('--install',) or len(wanted) > 2:
         sys.exit('Usage: py windows\\build_zip.py [--install ["C:\\path\\AntiDataBroker"]]')
+    files = build()
+    if wanted:
+        install(files, wanted[1] if len(wanted) > 1 else None)
+
+
+def build():
+    """Write build\\AntiDataBroker.zip and return its files."""
     dirty = bool(git('status', '--porcelain', '--', *[source for source, _ in PICK]).strip())
     if dirty:
         print('Note: some program files have changes that are not committed yet. The zip has them as they are now.')
@@ -337,8 +345,7 @@ def main():
           'from commit ' + commit + (' plus changes not committed yet' if dirty else '') + ', with Python ' + PYTHON_VERSION + '.')
     print('Checked: no data folder, saved password or letters inside' + (', and none of your ' + str(checked) +
           ' profile details appear in any file.' if checked else '. (No profile here to check for your details.)'))
-    if wanted:
-        install(files, wanted[1] if len(wanted) > 1 else None)
+    return files
 
 
 if __name__ == '__main__':

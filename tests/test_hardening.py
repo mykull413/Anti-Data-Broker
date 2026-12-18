@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import addresses, commands, errors, formcheck, inbound, mcp_server, pages, person, persona, records, replies, roster, storage, tracker
+from anti_data_broker import addresses, commands, errors, formcheck, inbound, mcp_server, pages, person, publicnet, records, replies, roster, storage, tracker
 
 from .support import FdbCase
 
@@ -69,7 +69,7 @@ class HardeningTests(FdbCase):
         listener = socket.create_server(('127.0.0.1', 0))
         listener.setblocking(False)
         here = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('127.0.0.1', listener.getsockname()[1]))]
-        with listener, mock.patch.object(persona.socket, 'getaddrinfo', return_value=here):
+        with listener, mock.patch.object(publicnet.socket, 'getaddrinfo', return_value=here):
             with self.assertRaises(OSError):  # their name points to this computer
                 formcheck.read_page('https://broker1.example.com/privacy', broker)
             with self.assertRaises(BlockingIOError, msg='nothing connected to this computer'):

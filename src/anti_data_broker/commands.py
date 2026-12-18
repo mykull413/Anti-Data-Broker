@@ -2,7 +2,6 @@
 
 import hashlib
 import http.client
-import json
 import os
 import re
 import smtplib
@@ -10,7 +9,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, outbound, pages, person, persona, prompts, records, registry, replies, roster, storage, tbridge, tracker
+from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbridge, tracker
 
 
 def pick_place(default, guess=''):
@@ -339,12 +338,24 @@ def version_line():
     return 'Anti Data Broker ' + VERSION
 
 
-def do_update(state=None):
-    """Which version this is. Anti Data Broker is a personal edition handed out as a folder: it never asks the internet
-    for a newer copy (a package with a similar name on PyPI would not be this one), and never changes its own files."""
-    print('This is Anti Data Broker ' + VERSION + ', a personal edition of the open-source fuck_data_brokers project.\n'
-          'It does not check online for updates. A newer copy comes from whoever gave you this one: replace the program\n'
-          'files with the new ones. Your details, letters and replies stay where they are, in ' + str(storage.home()) + '.')
+def do_update(state, switch=''):
+    """Check for updates (and install one), only look, or turn Auto update on or off. Updates come from the project's
+    GitHub releases, named in data/update.json; a copy with none set says so and changes nothing."""
+    from . import updater  # only here: nothing else needs it
+    if switch in ('on', 'off'):
+        print(updater.set_auto(state, switch == 'on'))
+        return
+    if not updater.repo():
+        print('This is Anti Data Broker ' + VERSION + '. No update source is set for this copy, so it cannot look for a newer one.\n'
+              'A newer copy comes from whoever gave you this one.')
+        return
+    if switch == 'check':
+        found = updater.check(state)
+        info = state.get('update') or {}
+        print(info.get('problem') or ('Anti Data Broker ' + found['version'] + ' is out (this is ' + VERSION + '). Press Check for updates to install it.'
+                                      if found else 'Anti Data Broker ' + VERSION + ' is up to date.'))
+        return
+    print(updater.install(state))
 
 
 PWNED_RANGE = 'https://api.pwnedpasswords.com/range/'
@@ -617,66 +628,3 @@ def do_auto(state, limit, send, read):
     if done['complaints_ready']:
         print('Brokers to complain about: ' + str(done['complaints_ready']) + '   run "chase" to see where')
     print('\n'.join(done['notes']), end='\n' if done['notes'] else '')
-
-
-def persona_list():
-    print('\nBe someone else for the trackers. Data brokers love a profile; give them the wrong one.\n')
-    people = list(persona.everyone().values())
-    for number, who in enumerate(people, 1):
-        print('  {}. {} ({}){}\n       {}'.format(number, who['name'], who['key'], '  [yours]' * who['yours'], who['about']))
-    return people
-
-
-def persona_wear(name, minutes=5, show=False):
-    """One session. The state is read and saved around it, never held while the browser reads: a session takes
-    minutes, and a scheduled "auto" must not be kept waiting for it."""
-    with storage.one_at_a_time():
-        runs = (storage.load().get('persona') or {}).get('runs', [])
-    if not name and not runs:
-        raise errors.Oops('Which persona? Run "persona" to see them, then "persona run NAME".')
-    who = persona.get(name or runs[-1]['persona'])
-    if not 1 <= minutes <= 60:
-        raise errors.Oops('A session lasts 1 to 60 minutes.')
-    if not runs:
-        print('\n' + persona.WHAT_IT_IS)
-    print('\nFor up to ' + str(minutes) + ' minute' + 's' * (minutes != 1) + ' you are: ' + who['name'] + '. Ctrl+C stops it.')
-    done = persona.session(who, minutes, show)
-    with storage.one_at_a_time():
-        state = storage.load()
-        persona.record(state, done)
-        storage.save(state)
-    print('Read ' + str(len(done['read'])) + ' page' + 's' * (len(done['read']) != 1) + ' as ' + who['name'] + '.' + (' ' + str(len(done['failed'])) + ' would not open.') * bool(done['failed'])
-          + ' Once is a blip: put "persona run ' + who['key'] + '" on a schedule and let it pile up.')
-
-
-def do_persona(action='list', name='', minutes=5, show=False):
-    if action == 'list':
-        persona_list()
-        print('\nWear one:  persona run NAME      Add your own:  persona template, then persona add FILE\n\n' + persona.WHAT_IT_IS)
-    elif action == 'template':
-        print(json.dumps(persona.STARTER, indent=1))
-    elif action == 'status':
-        with storage.one_at_a_time():
-            rows = persona.history(storage.load())
-        print(''.join('  {persona}: {sessions} sessions, {pages_read} pages read, {first} to {last}\n'.format(**row) for row in rows) or 'No persona worn yet. Run "persona" to pick one.')
-    elif action == 'run':
-        persona_wear(name, minutes, show)
-    elif not name:
-        raise errors.Oops('Say which one: persona ' + action + (' FILE' if action == 'add' else ' NAME'))
-    elif action == 'show':
-        who = persona.get(name)
-        print(who['name'] + '\n' + who['about'] + ''.join('\n  ' + url for url in who['sites']) + ('\nPages last checked ' + who['checked']) * ('checked' in who))
-    elif action == 'add':
-        who = persona.add(name)
-        print('Added ' + who['name'] + ' with ' + str(len(who['sites'])) + ' pages. Wear it: persona run ' + who['key']
-              + '\nWorth sharing? Open a pull request that puts the file in the tool\'s personas folder.')
-    elif action == 'remove':
-        print('Removed ' + persona.remove(name)['name'] + '.')
-
-
-def persona_menu(state=None):
-    people = persona_list()
-    print('\n' + persona.WHAT_IT_IS)
-    number = prompts.menu_number(prompts.ask('\nWear which one for 5 minutes? (number, or Enter to go back)'), len(people))
-    if number:
-        persona_wear(people[number - 1]['key'], show=True)

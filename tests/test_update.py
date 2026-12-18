@@ -1,42 +1,130 @@
-"""update and --version: say which copy this is, never ask the internet, and never change the tool's own files."""
+"""update: GitHub releases, checked against their checksum, installed over the program only; Auto update on or off."""
 
 import contextlib
+import hashlib
 import io
+import json
+import zipfile
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import VERSION, cli, commands, menu, prompts
+from anti_data_broker import VERSION, cli, errors, storage, updater
 
 from .support import FdbCase
 
+REPO = 'someone/anti-data-broker'
+
+
+def release_zip(version, extra=None):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w') as z:
+        z.writestr('AntiDataBroker/app/anti_data_broker.py', 'print(1)\n')
+        z.writestr('AntiDataBroker/app/src/anti_data_broker/__init__.py', "VERSION = '" + version + "'\n")
+        z.writestr('AntiDataBroker/README.txt', 'read me\n')
+        z.writestr('AntiDataBroker/python/python.exe', 'not touched')
+        z.writestr('AntiDataBroker/data/state.json', '{}')
+        for name, text in (extra or {}).items():
+            z.writestr(name, text)
+    return out.getvalue()
+
+
+class Releases:
+    """GitHub, as the updater sees it: the latest release and its two files."""
+
+    def __init__(self, version, data=None, digest=None):
+        self.data = data or release_zip(version)
+        self.digest = digest or hashlib.sha256(self.data).hexdigest()
+        base = 'https://github.com/' + REPO + '/releases/download/v' + version + '/'
+        self.release = {'tag_name': 'v' + version, 'html_url': 'https://github.com/' + REPO + '/releases/tag/v' + version,
+                        'assets': [{'name': updater.ZIP, 'browser_download_url': base + updater.ZIP},
+                                   {'name': updater.SUM, 'browser_download_url': base + updater.SUM}]}
+        self.asked = []
+
+    def __call__(self, url, accept='', most=0):
+        self.asked.append(url)
+        if url.endswith('/releases/latest'):
+            return json.dumps(self.release).encode()
+        return self.data if url.endswith(updater.ZIP) else (self.digest + '  AntiDataBroker.zip\n').encode()
+
+
+def newer():
+    parts = list(updater.version(VERSION)) + [0, 0, 0]
+    return '.'.join(str(n) for n in parts[:2] + [parts[2] + 1])
+
 
 class UpdateTests(FdbCase):
-    def run_update(self):
-        with mock.patch('urllib.request.urlopen') as asked, contextlib.redirect_stdout(io.StringIO()) as shown:
-            code = cli.main(['update'])
-        return code, shown.getvalue(), asked
 
-    def test_update_names_the_edition_and_asks_nobody(self):
-        code, shown, asked = self.run_update()
-        self.assertEqual(code, 0)
+    def setUp(self):
+        super().setUp()
+        self.top = Path(self.folder.name) / 'AntiDataBroker'
+        (self.top / 'app' / 'src' / 'anti_data_broker').mkdir(parents=True)
+        (self.top / 'app' / 'anti_data_broker.py').write_text('print(0)\n')
+        (self.top / 'app' / 'src' / 'anti_data_broker' / '__init__.py').write_text("VERSION = '" + VERSION + "'\n")
+        (self.top / 'app' / 'src' / 'anti_data_broker' / 'gone.py').write_text('old\n')
+        (self.top / 'python').mkdir()
+        (self.top / 'python' / 'python.exe').write_text('the real one')
+        patcher = mock.patch.object(updater, 'repo', return_value=REPO)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_no_update_source_asks_nobody(self):
+        with mock.patch.object(updater, 'repo', return_value=''), mock.patch('urllib.request.urlopen') as asked, \
+                contextlib.redirect_stdout(io.StringIO()) as shown:
+            self.assertEqual(cli.main(['update']), 0)
         asked.assert_not_called()
-        self.assertIn('Anti Data Broker ' + VERSION, shown)
-        self.assertIn('does not check online for updates', shown)
-        self.assertIn(str(commands.storage.home()), shown)
+        self.assertIn('No update source', shown.getvalue())
 
-    def test_update_never_writes_anything(self):
-        before = sorted(Path(self.folder.name).rglob('*'))
-        self.run_update()
-        self.assertEqual(sorted(Path(self.folder.name).rglob('*')), before, 'no state file, no folder, nothing')
+    def test_up_to_date_changes_nothing(self):
+        github = Releases(VERSION)
+        self.assertIn('is up to date', updater.install(self.state, github, self.top))
+        self.assertEqual(len(github.asked), 1)
+        self.assertTrue((self.top / 'app' / 'src' / 'anti_data_broker' / 'gone.py').exists())
 
-    def test_version_flag_and_menu_item(self):
+    def test_a_newer_release_replaces_the_program_only(self):
+        said = updater.install(self.state, Releases(newer()), self.top)
+        self.assertIn('to ' + newer(), said)
+        self.assertEqual((self.top / 'app' / 'anti_data_broker.py').read_text(), 'print(1)\n')
+        self.assertEqual((self.top / 'README.txt').read_text(), 'read me\n')
+        self.assertFalse((self.top / 'app' / 'src' / 'anti_data_broker' / 'gone.py').exists())
+        self.assertEqual((self.top / 'python' / 'python.exe').read_text(), 'the real one')
+        self.assertFalse((self.top / 'data' / 'state.json').exists())
+        self.assertEqual(self.state['update']['installed'], newer())
+        self.assertTrue((storage.home() / 'updates' / ('app-' + VERSION) / 'anti_data_broker.py').is_file(), 'the old program is kept')
+
+    def test_a_download_that_does_not_match_its_checksum_is_refused(self):
+        with self.assertRaises(errors.Oops) as said:
+            updater.install(self.state, Releases(newer(), digest='0' * 64), self.top)
+        self.assertIn('checksum', str(said.exception))
+        self.assertEqual((self.top / 'app' / 'anti_data_broker.py').read_text(), 'print(0)\n')
+
+    def test_a_file_outside_the_folder_is_refused(self):
+        data = release_zip(newer(), {'AntiDataBroker/app/../../evil.py': 'x'})
+        with self.assertRaises(errors.Oops):
+            updater.install(self.state, Releases(newer(), data=data), self.top)
+        self.assertFalse((Path(self.folder.name) / 'evil.py').exists())
+
+    def test_a_release_pointing_elsewhere_is_refused(self):
+        github = Releases(newer())
+        github.release['assets'][0]['browser_download_url'] = 'https://example.org/AntiDataBroker.zip'
+        self.assertIn('somewhere other than its own GitHub page', updater.install(self.state, github, self.top))
+        self.assertEqual(len(github.asked), 1, 'nothing was downloaded')
+        self.assertEqual((self.top / 'app' / 'anti_data_broker.py').read_text(), 'print(0)\n')
+
+    def test_an_older_version_inside_is_refused(self):
+        with self.assertRaises(errors.Oops) as said:
+            updater.install(self.state, Releases(newer(), data=release_zip('0.0.1')), self.top)
+        self.assertIn('not newer', str(said.exception))
+
+    def test_auto_update_is_off_until_turned_on(self):
+        self.assertFalse(updater.is_on(self.state))
+        storage.save(self.state)
+        with contextlib.redirect_stdout(io.StringIO()) as shown:
+            cli.main(['update', 'on'])
+        self.assertIn('Auto update: On', shown.getvalue())
+        self.assertTrue(updater.is_on(storage.load()))
+
+    def test_version_flag(self):
         with contextlib.redirect_stdout(io.StringIO()) as shown, self.assertRaises(SystemExit) as ended:
             cli.main(['--version'])
         self.assertEqual(ended.exception.code, 0)
         self.assertEqual(shown.getvalue().strip(), 'Anti Data Broker ' + VERSION)
-        number = str([key for key, _, _ in menu.MENU].index('update') + 1)
-        with mock.patch.object(prompts, 'read_prompt', side_effect=[number, EOFError]), \
-                mock.patch.object(commands.storage, 'load') as load, contextlib.redirect_stdout(io.StringIO()) as shown:
-            menu.menu()
-        load.assert_not_called()
-        self.assertIn('does not check online for updates', shown.getvalue())

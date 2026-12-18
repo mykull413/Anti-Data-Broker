@@ -21,7 +21,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import clock, errors, inbound, keep, mailboxes, person, records, storage, tracker
+from . import clock, errors, inbound, keep, mailboxes, person, records, storage, tracker, updater
 
 HOST_NAME = 'anti_data_broker'
 ADDON_ID = 'thunderbird-bridge@anti-data-broker.invalid'
@@ -389,6 +389,9 @@ def answer_all(stdin, stdout):
             return 0
         if message.get('type') not in ('known', 'report', 'mail', 'outgoing', 'wake', 'begin', 'done'):
             log('Got ' + str(message.get('type'))[:20] + '.')
+        if message.get('type') == 'wake' and updater.running_old():  # the program was updated: end, and the add-on starts the new one
+            log('The program was updated: the bridge restarts with it.')
+            return 0
         if message.get('type') == 'wake':  # every 30 seconds: a look, without the lock a command may be holding
             try:
                 write_frame(stdout, handle(storage.load(), message))
@@ -409,16 +412,41 @@ def answer_all(stdin, stdout):
 
 # --- Installing: the add-on file, and telling Thunderbird where this program is ------------------------------------------
 
+def addon_version():
+    """The add-on version this copy comes with: the newest there is."""
+    return json.loads((SOURCE / 'manifest.json').read_text(encoding='utf-8'))['version']
+
+
 def build_xpi():
     """The add-on as Thunderbird installs it from a file."""
     where = folder()
     where.mkdir(parents=True, exist_ok=True)
-    version = json.loads((SOURCE / 'manifest.json').read_text(encoding='utf-8'))['version']
+    version = addon_version()
     target = where / ('anti-data-broker-' + version + '.xpi')  # Thunderbird may hold an earlier one open
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as out:
-        for name in ('manifest.json', 'background.js'):
-            out.write(SOURCE / name, name)
+        out.writestr('manifest.json', json.dumps(addon_manifest(), indent=2) + '\n')
+        out.write(SOURCE / 'background.js', 'background.js')
     return target
+
+
+XPI = 'anti-data-broker.xpi'  # the add-on's file in every GitHub release
+UPDATES = 'thunderbird-updates.json'  # what Thunderbird reads to find a newer add-on
+
+
+def addon_manifest():
+    """The add-on's manifest. With an update source set, it names where Thunderbird looks for a newer add-on (the
+    latest GitHub release), and Thunderbird installs one from there by itself, about once a day."""
+    manifest = json.loads((SOURCE / 'manifest.json').read_text(encoding='utf-8'))
+    if updater.repo():
+        manifest['browser_specific_settings']['gecko']['update_url'] = 'https://github.com/' + updater.repo() + '/releases/latest/download/' + UPDATES
+    return manifest
+
+
+def updates_file(tag):
+    """thunderbird-updates.json for the release `tag`: the add-on's version there, and the file to install."""
+    manifest = addon_manifest()
+    return {'addons': {manifest['browser_specific_settings']['gecko']['id']: {'updates': [
+        {'version': manifest['version'], 'update_link': 'https://github.com/' + updater.repo() + '/releases/download/' + tag + '/' + XPI}]}}}
 
 
 def host_script():
@@ -451,11 +479,19 @@ def register(reg=None):
 
 
 def unregister(reg=None):
+    """Stop Thunderbird starting this copy. Another copy's registration (it names its own folder) stays."""
     if reg is None:
         try:
             import winreg as reg
         except ImportError:
             return False
+    try:
+        with reg.OpenKey(reg.HKEY_CURRENT_USER, REGISTRY_KEY) as key:
+            named = str(reg.QueryValueEx(key, '')[0])
+    except OSError:
+        return False
+    if os.path.normcase(os.path.abspath(named)) != os.path.normcase(os.path.abspath(str(folder() / (HOST_NAME + '.json')))):
+        return False
     try:
         reg.DeleteKey(reg.HKEY_CURRENT_USER, REGISTRY_KEY)
         return True

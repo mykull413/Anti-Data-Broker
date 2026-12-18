@@ -31,12 +31,12 @@ class LauncherTests(FdbCase):
         self.assertIn('usage: anti_data_broker', said)
         code, said = launch(LAUNCHER, 'status')
         self.assertEqual(code, 0, said)
-        self.assertIn('brokers_known', said)
+        self.assertIn('BROKERS', said)
 
     def test_the_old_entry_point_still_runs_the_command_line(self):
         with contextlib.redirect_stdout(io.StringIO()) as shown:
             self.assertEqual(anti_data_broker.main(['status']), 0)
-        self.assertIn('brokers_known', shown.getvalue())
+        self.assertIn('BROKERS', shown.getvalue())
 
     def test_importing_it_in_the_repository_folder_gives_the_package(self):
         code, said = launch('-c', 'import anti_data_broker as f; from anti_data_broker import registry; print(f.VERSION, registry.BUNDLED_LIST.exists())', flags=(), cwd=LAUNCHER.parent)

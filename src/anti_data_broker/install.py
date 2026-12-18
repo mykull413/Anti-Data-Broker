@@ -6,12 +6,13 @@ it, the daily task and a desktop shortcut."""
 
 import getpass
 import os
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from . import errors, mailboxes, moving, storage, tbridge, winsys
+from . import errors, mailboxes, moving, storage, tbridge, updater, winsys
 
 
 def ask(question, default=True):
@@ -281,8 +282,19 @@ def other_addresses(read_line=input, read_secret=None):
         typed = None
 
 
-def remove():
-    """Stop the daily run, take away the shortcut and forget the app password. The records stay."""
+def remove(ask_first=False):
+    """Undo the setup of this copy: the daily run, the shortcut, the saved passwords, Thunderbird's link to it, and a
+    dashboard still running. Another copy on the same PC keeps its own. The records stay, unless you ask to delete
+    them too (Uninstall.cmd asks)."""
+    from . import dashboard  # it imports a good deal: only now
+    top, data = storage.install_folder() or winsys.launcher().parent, storage.home()
+    if ask_first:
+        print('\n  Uninstall ' + winsys.APP_NAME + ' from ' + str(top) + '\n')
+        if not ask('Stop the daily run and remove the shortcut and saved passwords of this copy?', False):
+            print('Nothing was changed.')
+            return 1
+    if dashboard.stop_running():
+        print('Stopped the dashboard.')
     removed = winsys.remove_tasks()
     print('Removed the task "' + '", "'.join(removed) + '".' if removed else 'No daily task to remove.')
     print('Removed the desktop shortcut.' if winsys.remove_shortcut() else 'No desktop shortcut to remove.')
@@ -292,15 +304,58 @@ def remove():
     else:
         print('No saved app password.')
     if tbridge.unregister():
-        print('Thunderbird no longer starts this program. Remove the Anti Data Broker add-on in Thunderbird\'s Add-ons too.')
+        print('Thunderbird no longer starts this program. Remove the Anti Data Broker add-on in Thunderbird\'s Add-ons and Themes too.')
     readers = mailboxes.forget_all()
     if readers:
         print('Deleted the ' + str(readers) + ' saved password(s) for reading your other addresses. Revoke those in their account settings too.')
-    print('Your requests and letters are still in ' + str(storage.home()) + '. Delete the folder to remove them too.')
+    if (data / 'browser-extension').is_dir():
+        print('Remove the "Anti Data Broker form filler" button from your browser too: its extensions page, then Remove.')
+    if ask_first and data.is_dir():
+        print('\nYour details, requests, letters and the brokers\' replies are in ' + str(data) + '.')
+        if ask('Delete them too? This cannot be undone.', False):
+            print(delete_data(data))
+            print('\nTo remove the program too, close this window and delete the folder ' + str(top) + '.')
+            return 0
+    print('Your details, requests, letters and replies are still in ' + str(data) + '. Delete the folder to remove them too.')
+    if ask_first:
+        print('To remove the program too, close this window and delete the folder ' + str(top) + '.')
     return 0
 
 
+def delete_data(data):
+    """Delete the data folder. A file Windows holds open (Thunderbird's helper writing, say) is left and named."""
+    left = []
+    note = lambda function, path, problem: left.append(path)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(data, onexc=note)
+    else:
+        shutil.rmtree(data, onerror=note)
+    if not left:
+        return 'Deleted ' + str(data) + '.'
+    return ('Deleted all but ' + str(len(left)) + ' file(s) in use (close Thunderbird and the dashboard, then delete ' + str(data) +
+            ' yourself), for example ' + str(left[0]) + '.')
+
+
 LOG_DAYS = 60
+
+
+def look_for_update():
+    """After the daily run: with Auto update on, install a newer version; off, only look, so Status can say one is out."""
+    if not updater.repo():
+        return ''
+    try:
+        with storage.one_at_a_time():
+            state = storage.load()
+            if updater.is_on(state):
+                said = updater.install(state)
+            else:
+                found = updater.check(state)
+                said = (state.get('update') or {}).get('problem') or ('Anti Data Broker ' + found['version'] + ' is out. Auto update is off: '
+                                                                       'press Check for updates in the dashboard.' if found else 'Up to date.')
+            storage.save(state)
+        return 'Update: ' + said
+    except Exception as problem:  # the run itself is done: an update that fails waits for the next one
+        return 'Update: ' + (str(problem) or type(problem).__name__)[:200]
 
 
 def daily(limit=40):
@@ -332,6 +387,9 @@ def daily(limit=40):
     finally:
         os.environ.pop('FDB_SMTP_PASS', None)
     write('==== exit code ' + str(code))
+    said = look_for_update()
+    if said:
+        write(time.strftime('%Y-%m-%dT%H:%M:%S') + '  ' + said)
     if mailboxes.via_thunderbird(storage.load()):  # it reads your mail and sends the letters asked for above
         note = tbridge.start_minimised()
         if note:

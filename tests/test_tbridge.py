@@ -1,6 +1,7 @@
 """The Thunderbird bridge: which addresses go through it, and how the tool answers its add-on."""
 
 import base64
+import contextlib
 import io
 import json
 import shutil
@@ -383,3 +384,32 @@ class SetupWaitTests(BridgeCase):
                 mock.patch.object(tbridge, 'build_xpi', return_value=Path('a.xpi')), mock.patch('sys.stdout', io.StringIO()) as out:
             self.assertFalse(install.thunderbird_step(wait=300))
         self.assertIn('has not said hello yet', out.getvalue())
+
+
+class FakeRegistry:
+    HKEY_CURRENT_USER = 'HKCU'
+
+    def __init__(self, named):
+        self.named, self.deleted = named, False
+
+    def OpenKey(self, root, path):
+        if self.named is None:
+            raise OSError('no key')
+        return contextlib.nullcontext(path)
+
+    def QueryValueEx(self, key, name):
+        return (self.named, 1)
+
+    def DeleteKey(self, root, path):
+        self.deleted = True
+
+
+class UnregisterTests(FdbCase):
+
+    def test_only_this_copys_registration_is_removed(self):
+        mine = str(tbridge.folder() / (tbridge.HOST_NAME + '.json'))
+        for named, removed in ((mine, True), (mine.upper(), True), ('C:\\Other\\data\\thunderbird\\' + tbridge.HOST_NAME + '.json', False), (None, False)):
+            with self.subTest(named=named):
+                reg = FakeRegistry(named)
+                self.assertEqual(tbridge.unregister(reg), removed)
+                self.assertEqual(reg.deleted, removed)

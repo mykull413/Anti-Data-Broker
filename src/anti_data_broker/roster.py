@@ -45,6 +45,7 @@ def load_brokers(state):
     live = [source for source in registry.SOURCES if source['url']]
     where = 'the live registry and the list shipped with this tool' if len(problems) < len(live) else 'the list shipped with this tool'
     taken = take(state, found)
+    state['brokers_at'] = int(clock.now())
     gone = {key: broker.get('same_as', '') for key, broker in data['brokers'].items() if broker.get('same_as')}
     gone.update({key: '' for key in registry.corrections().get('left_out', {}) if key not in gone})
     dropped = forget(state, gone)

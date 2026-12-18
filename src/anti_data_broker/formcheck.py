@@ -303,10 +303,9 @@ def read_page(url, broker, vouched=''):
     if not form_host_allowed(url, broker, vouched):
         raise errors.Oops('That page is not on ' + broker['name'] + '\'s own website or a privacy form service, so it is not read.')
     asked = urllib.request.Request(url, headers={'User-Agent': 'anti_data_broker/' + VERSION + ' (reads what a privacy form asks for)', 'Accept': 'text/html,*/*'})
-    # Only from public addresses, as a persona's robots file is read: a broker's name, or a broker added by hand, could
-    # point at this computer or your own network.
-    from . import persona  # here, not at the top: persona needs storage, which needs the pages, which need this module
-    with urllib.request.build_opener(StayOnTheirSite(broker), persona.PublicHTTPS).open(asked, timeout=30) as response:  # nosec B310
+    # Only from public addresses: a broker's name, or a broker added by hand, could point at this computer or your own network.
+    from . import publicnet
+    with urllib.request.build_opener(StayOnTheirSite(broker), publicnet.PublicHTTPS).open(asked, timeout=30) as response:  # nosec B310
         return response.read(8 * 1024 * 1024).decode('utf-8', 'replace')
 
 

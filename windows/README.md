@@ -47,7 +47,7 @@ Double-click **Anti Data Broker** on your desktop. A page opens in your browser.
 - totals at the top. Click one to show only those requests.
 - the daily run's log
 
-It has a button for every command. Commands that need typing (fill, setup) open in a console window of their own.
+It has a button for every command. Commands that need typing (setup) open in a console window of their own.
 
 ### Your info and data
 
@@ -147,16 +147,36 @@ Setup also offers Thunderbird for any address whose app password does not work, 
 .\Setup.cmd mailbox ADDRESS thunderbird
 ```
 
-## Stop everything
+## Uninstall
 
-From a command prompt in this folder:
+Double-click **Uninstall.cmd** in this folder. It asks first, then:
 
-```powershell
-.\Setup.cmd remove
-```
+- stops the dashboard if it is open
+- removes this copy's daily task and desktop shortcut (another copy of Anti Data Broker on this PC keeps its own)
+- deletes the saved app password and the passwords for reading your other addresses
+- stops Thunderbird starting this program
 
-This removes the daily task, the desktop shortcut and the saved passwords, including those for reading your other addresses. Your request history stays in the `data` folder; delete the whole folder to remove it too. Also revoke the app password in your email account's settings.
+It then offers to delete the `data` folder: your details, requests, letters and the brokers' replies. That cannot be undone; say no to keep them.
+
+Three things it cannot do for you:
+
+- remove the Anti Data Broker add-on in Thunderbird (Add-ons and Themes) and the browser button (your browser's extensions page)
+- revoke the app passwords in your email accounts' security settings
+- delete the program itself: close the window, then delete this folder
+
+`Setup.cmd remove` does the same without asking, and always keeps the `data` folder.
 
 ## Where it comes from
 
-Anti Data Broker is a personal edition of the open-source project https://github.com/gary23w/f-ck_data_brokers (MIT license; see LICENSE). It does not update itself: a newer copy comes from whoever gave you this one.
+Anti Data Broker is a personal edition of the open-source project https://github.com/gary23w/f-ck_data_brokers (MIT license; see LICENSE).
+
+## Updates
+
+New versions come from the project's GitHub releases. In the dashboard, under You and the tool:
+
+- **Check for updates** looks for a newer version and installs it. Only the program changes: your details, letters and replies in the `data` folder are never touched, and the old program is kept in `data\updates` in case it is needed.
+- **Auto update: On / Off** sets what the daily run does. On, it installs a newer version by itself. Off (the start), it only looks, and Status shows "Out of date!" when one is out.
+
+Every download is checked against the checksum published with it and refused if it does not match. After an update the dashboard shows **Restart the dashboard**; the daily run and Thunderbird's helper pick up the new version by themselves.
+
+The Thunderbird add-on updates itself through Thunderbird, about once a day. The browser button reloads itself from its folder when you open the dashboard. Status shows each one under UPDATE STATUS.
