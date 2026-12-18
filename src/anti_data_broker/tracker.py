@@ -6,7 +6,7 @@ import smtplib
 from . import addresses, clock, errors, formcheck, formwatch, inbound, laws, mailboxes, outbound, pages, person, records, replies, roster, storage, templates
 
 
-def prepare(state, limit=20, match='', forms=False, everything=False):
+def prepare(state, limit=20, match='', forms=False):
     """Write first letters for brokers that have an email address and no request yet. `match` keeps it to
     brokers whose name contains that text. With `forms`, it is the brokers with no email address instead."""
     profile, law = person.need_profile(state), person.law_of(state)
@@ -17,11 +17,11 @@ def prepare(state, limit=20, match='', forms=False, everything=False):
     for key, broker in sorted(state['brokers'].items(), key=lambda item: item[1]['name'].lower()):
         if len(made) >= limit:
             break
-        if key in asked or key in skipped or broker.get('same_as') or want not in broker['name'].lower() or key.startswith('app-') and not want or not laws.covers(broker.get('only'), profile['place']) or not business_ok(state, broker, want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):
+        if key in asked or key in skipped or broker.get('same_as') or want not in broker['name'].lower() or key.startswith('app-') or not laws.covers(broker.get('only'), profile['place']) or not business_ok(state, broker, want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):
             continue
         ref = records.new_ref()
         mine = person.for_broker(profile, broker)
-        subject, body = write_letter(mine, broker, key, law, ref, forms, everything)
+        subject, body = write_letter(mine, broker, law, ref, forms)
         request = {'ref': ref, 'broker': key, 'law': law, 'state': 'draft', 'subject': subject, 'body': body, 'sent_at': 0, 'due_at': 0, 'answers': []}
         request.update({'via': 'form'} if forms else {'draft': outbound.write_draft(mine, broker['email'], subject, body, ref, 'request')})
         records.log(request, 'Form sheet written.' if forms else 'Letter written.')
@@ -38,11 +38,11 @@ def business_ok(state, broker, want):
     return not broker.get('business') or roster.work_contacts_on(state) or want == broker['name'].lower()
 
 
-def write_letter(profile, broker, key, law, ref, forms, everything=False):
-    """A first letter, or the text for the broker's own form. A platform letter asks for everything only when told to."""
+def write_letter(profile, broker, law, ref, forms):
+    """A first letter, or the text for the broker's own form."""
     if forms:
         return laws.LAW_NAME[law] + ' [' + ref + ']', templates.form_text(profile, law, ref)
-    return templates.first_letter(profile, broker, law, ref, everything if key.startswith('app-') else None)
+    return templates.first_letter(profile, broker, law, ref)
 
 
 def not_gone_out(request):
@@ -64,7 +64,7 @@ def redraft(state):
                 del state['requests'][ref]
             continue
         mine = person.for_broker(profile, broker)
-        subject, body = write_letter(mine, broker, request['broker'], law, ref, forms, templates.APP_ALL in request['body'])
+        subject, body = write_letter(mine, broker, law, ref, forms)
         for why in (templates.ID_WALL, templates.NOT_RESIDENT):
             if not forms and why in request['body']:  # it goes by email because of their form, and still says why
                 body = templates.with_id_wall(body, ref, why)
@@ -396,7 +396,7 @@ def write_again(state, ref, address=''):
     if not broker.get('email'):
         raise errors.Oops(broker['name'] + ' has no email address on record. Type the address to write to.')
     profile = person.for_broker(person.need_profile(state), broker)
-    subject, body = write_letter(profile, broker, request['broker'], request['law'], request['ref'], False, templates.APP_ALL in request['body'])
+    subject, body = write_letter(profile, broker, request['law'], request['ref'], False)
     for kind, why in (('wants_id', templates.ID_WALL), ('not_resident', templates.NOT_RESIDENT), ('form_broken', templates.FORM_BROKEN), ('site_blocked', templates.SITE_BLOCKED)):
         if kind in request['answers'] or why in request['body']:
             body = templates.with_id_wall(body, request['ref'], why)

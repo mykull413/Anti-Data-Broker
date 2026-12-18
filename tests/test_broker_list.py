@@ -7,7 +7,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import addresses, cli, clock, commands, errors, laws, mcp_server, pages, person, records, registry, roster, storage, templates, tracker
+from anti_data_broker import addresses, cli, clock, commands, errors, laws, mcp_server, pages, person, records, registry, roster, storage, tracker
 
 from .support import FdbCase, REGISTRY
 
@@ -53,57 +53,46 @@ class BrokerListTests(FdbCase):
             commands.do_letters(self.state, 3, '')
         load.assert_not_called()
 
-    def test_a_platform_is_never_written_to_unless_named_and_its_account_is_left_alone_unless_asked(self):
-        shipped = json.loads(self.platforms.read_text(encoding='utf-8'))
-        self.assertGreater(len(shipped['platforms']), 10)
-        for entry in shipped['platforms']:
-            self.assertEqual(sorted(set(entry) - {'name', 'email', 'website', 'rights_url', 'delete_url', 'export_url', 'evidence', 'checked'}), [], entry['name'])
+    def test_companies_that_are_not_brokers_have_a_list_of_their_own_and_are_never_written_to(self):
+        shipped = json.loads(self.platforms.read_text(encoding='utf-8'))['platforms']
+        self.assertGreater(len(shipped), 10)
+        for entry in shipped:
+            self.assertEqual(sorted(set(entry) - {'name', 'email', 'website', 'evidence', 'checked'} - {key for key, _ in registry.PLATFORM_LINKS}), [], entry['name'])
             self.assertRegex(entry['evidence'], r'^https://', entry['name'] + ' says where it was read')
             self.assertRegex(entry['checked'], r'^\d{4}-\d\d-\d\d$')
             self.assertTrue(all(str(value).startswith('https://') for key, value in entry.items() if key.endswith('_url')), entry['name'])
         registry.APPS_LIST = self.platforms
-        found = registry.read_more()
-        self.assertEqual(len(found), len(shipped['platforms']), 'every shipped platform has a name, a way to reach it and evidence')
-        self.assertTrue(all(key.startswith('app-') and broker['source'] == 'platform, read on its own pages' for key, broker in found.items()))
-        self.person('eu')
-        roster.take(self.state, found)
-        named = next(broker for broker in found.values() if broker['email'])
-        # The routine, plain letters and the forms page never touch a platform.
-        everyone = tracker.prepare(self.state, 9999) + tracker.prepare_forms(self.state, 9999)
-        self.assertGreater(len(everyone), 5)
-        self.assertFalse([r for r in everyone if r['broker'].startswith('app-')])
-        self.assertEqual(tracker.prepare(self.state, 9999), [], 'a second pass, as the routine makes, still writes to no platform')
-        self.assertFalse([r for r in self.state['requests'].values() if r['broker'].startswith('app-')])
-        # Named, it gets a letter that leaves the account alone.
-        kept = tracker.prepare(self.state, 5, named['name'])
-        self.assertEqual(len(kept), 1)
-        self.assertIn('I am not asking you to close it', kept[0]['body'])
-        self.assertIn('Article 17', kept[0]['body'], 'the law of the place the person lives is still the one quoted')
-        self.assertNotIn('closes the account', kept[0]['body'])
-        self.assertNotIn('This request covers all records you hold about me, not just a single listing.', kept[0]['body'])
-        # Asked for everything, the letter says so in words nobody can misread. An AI cannot ask for that.
-        del self.state['requests'][kept[0]['ref']]
-        everything = tracker.prepare(self.state, 5, named['name'], everything=True)
-        self.assertIn('this closes the account and cannot be undone', everything[0]['body'])
-        self.assertNotIn('I am not asking you to close it', everything[0]['body'])
-        del self.state['requests'][everything[0]['ref']]
-        storage.save(self.state)
-        written = mcp_server.call_tool('fdb_write_letters', {'match': named['name'], 'everything': 'yes'})
-        self.assertEqual(written['written'], 1)
-        self.assertIn('I am not asking you to close it', Path(written['letters'][0]['draft']).read_text(encoding='utf-8'))
-        # "everything" changes nothing for a broker: its letter is the same one as before.
-        broker = next(b for key, b in self.state['brokers'].items() if key.startswith('ca-'))
-        profile = self.state['profile']
-        self.assertEqual(templates.first_letter(profile, broker, 'gdpr', 'req-00000000'), templates.first_letter(profile, broker, 'gdpr', 'req-00000000', None))
-        # The company's own pages are shown, and the list reports a platform as what it is.
-        listed = roster.apps(self.state, named['name'])
-        self.assertEqual([item['name'] for item in listed], [named['name']])
-        self.assertEqual(len(mcp_server.call_tool('fdb_apps', {})['platforms']), len(found))
-        self.assertTrue(all(item['their_privacy_page'].startswith('https://') or item['letter'].startswith('letters') for item in roster.apps(self.state)))
-        target = Path(self.folder.name, 'list.json')
-        with mock.patch.object(registry, 'SOURCES', [dict(source, least=1, url='') for source in registry.SOURCES]):
-            report = registry.write_list(target)
-        self.assertTrue(report['new'] and all(name.endswith('(a platform, not a broker)') for name in report['new']))
+        found = roster.apps()
+        self.assertEqual(len(found), len(shipped), 'every shipped one has a name of its own and a link')
+        self.assertTrue(all(company['links'] for company in found))
+        self.assertEqual([c['name'] for c in roster.apps('facebook')], ['Facebook'])
+        self.assertFalse([key for key in registry.read_more() if key.startswith('app-')], 'none of them is on the broker list')
+        self.assertEqual(len(mcp_server.call_tool('fdb_apps', {})['companies']), len(found))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            commands.do_apps('facebook')
+        self.assertIn('Delete your account:', out.getvalue())
+
+    def test_a_bad_entry_among_the_companies_that_are_not_brokers_is_left_out(self):
+        registry.APPS_LIST = Path(self.folder.name, 'others.json')
+        registry.APPS_LIST.write_text(json.dumps({'platforms': ['words', {'name': 'No Links Example'}, {'policy_url': 'https://nameless.example.com'},
+            {'name': 'Script Example', 'policy_url': 'javascript:alert(1)'}, {'name': 'Plain Example', 'policy_url': 'http://plain.example.com'},
+            {'name': 'Good Example', 'opt_out_url': 'https://good.example.com/out', 'delete_url': 'http://good.example.com/delete'}]}), encoding='utf-8')
+        self.assertEqual([(c['name'], c['links']) for c in roster.apps()], [('Good Example', [['Opt out', 'https://good.example.com/out']])])
+
+    def test_an_older_copy_lets_go_of_the_companies_that_are_not_brokers(self):
+        self.person()
+        for key in ('app-unasked', 'app-drafted', 'app-written'):
+            self.state['brokers'][key] = {'name': key + ' Example', 'email': key + '@' + 'shop.example.com', 'website': '', 'rights_url': '', 'source': ''}
+        one, two = tracker.prepare(self.state, 2)
+        one['broker'], two['broker'] = 'app-drafted', 'app-written'
+        tracker.mark_sent(self.state, [two['ref']])
+        self.state['skip'] = ['app-gone', 'ca-1']
+        roster.keep_current(self.state)
+        self.assertEqual([key for key in self.state['brokers'] if key.startswith('app-')], ['app-written'], 'only one already written to keeps its record')
+        self.assertNotIn(one['ref'], self.state['requests'], 'a letter never sent is thrown away')
+        self.assertIn(two['ref'], self.state['requests'])
+        self.assertEqual(self.state['skip'], ['app-written', 'ca-1'], 'and it gets nothing more')
+        self.assertFalse([r for r in tracker.prepare(self.state, 9999) + tracker.prepare(self.state, 9999, 'app-written') if r['broker'].startswith('app-')])
 
     def test_a_reported_broker_of_one_place_is_only_written_to_by_people_who_live_there(self):
         registry.MORE_LIST = self.more
@@ -281,8 +270,8 @@ class BrokerListTests(FdbCase):
                 self.assertRegex(bundled['sources'][source['key']]['captured'], r'^\d{4}-\d\d-\d\d$', 'a hand-refreshed registry says when it was taken')
         self.assertGreater(len(registry.usable(bundled['brokers'])), 100)
         for key, broker in bundled['brokers'].items():
-            self.assertRegex(key, r'^(ca-\d+|or-[a-z]+-\d+|tx-\d+|more-[a-z0-9-]+|app-[a-z0-9-]+)$')
-            self.assertEqual(sorted(k for k in broker if k not in ('same_as', 'delete_url', 'export_url', 'only', 'business')), ['email', 'name', 'rights_url', 'source', 'website'])
+            self.assertRegex(key, r'^(ca-\d+|or-[a-z]+-\d+|tx-\d+|more-[a-z0-9-]+)$')
+            self.assertEqual(sorted(k for k in broker if k not in ('same_as', 'only', 'business')), ['email', 'name', 'rights_url', 'source', 'website'])
             if 'business' in broker:
                 self.assertIs(broker['business'], True)
                 self.assertTrue(key.startswith('more-'), 'only a hand-added entry is marked as a seller of work contacts; registry entries are unchanged')

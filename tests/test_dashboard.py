@@ -12,7 +12,7 @@ import threading
 import unittest
 from unittest import mock
 
-from anti_data_broker import dashboard, errors, tracker
+from anti_data_broker import dashboard, errors, registry, storage, tracker
 
 from .support import FdbCase
 
@@ -77,6 +77,16 @@ class RunTest(FdbCase):
         self.assertEqual(got['command'], 'reply req-1a2b3c4d')
         with self.assertRaises(errors.Oops):
             dashboard.run('reply', {'text': '  '}, runner=runner)
+
+    def test_companies_that_are_not_brokers_are_shown_apart_with_their_links(self):
+        self.person()
+        self.state['brokers']['app-old'] = {'name': 'Old Copy Example', 'email': '', 'website': 'https://old.example.com', 'rights_url': '', 'source': ''}
+        storage.save(self.state)
+        registry.APPS_LIST = self.platforms
+        got = dashboard.snapshot()
+        self.assertIn('Facebook', [c['name'] for c in got['others']])
+        self.assertFalse({'Facebook', 'Old Copy Example'} & {b['company'] for b in got['all_brokers']})
+        self.assertEqual(got['brokers']['known'], len(got['all_brokers']))
 
     def test_ignore_unignore_and_stranger_buttons_become_command_lines(self):
         self.assertEqual(dashboard.arguments('ignore', {'ref': 'req-1a2b3c4d'}), ['ignore', 'req-1a2b3c4d'])

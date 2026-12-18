@@ -321,7 +321,7 @@ def our_letters(state, request):
     """Everything this tool writes on a request, in its current words, the way a broker would quote it back."""
     profile, broker, law, ref = person.for_broker(state['profile'], state['brokers'][request['broker']]), state['brokers'][request['broker']], request['law'], request['ref']
     letters = [request['subject'], request['body'], templates.form_text(profile, law, ref), templates.ID_WALL]
-    letters += [templates.first_letter(profile, broker, law, ref, everything)[1] for everything in (None, True, False)]
+    letters += [templates.first_letter(profile, broker, law, ref)[1]]
     if request.get('sent_at'):
         letters += [templates.reminder_letter(profile, broker, law, request)[1]] + [templates.answer_letter(profile, broker, law, request, kind)[1] for kind in templates.ANSWERS]
         letters += [templates.final_notice(profile, broker, law, request)[1]] if laws.REGULATOR[law][0] else []
@@ -434,7 +434,7 @@ def read_reply(state, ref, text, links=None):
         mine = person.for_broker(profile, broker)
         if request.get('via') == 'form':
             request.pop('via', None)
-            subject, body = tracker.write_letter(mine, broker, request['broker'], request['law'], ref, False, templates.APP_ALL in request['body'])
+            subject, body = tracker.write_letter(mine, broker, request['law'], ref, False)
             request.update(subject=subject, body=body)
         request.update(state='draft', draft=outbound.write_draft(mine, moved, request['subject'], request['body'], ref, 'request'))
         result['meaning'] += ' The letter now goes to ' + moved + '. It is on your send page.'

@@ -11,7 +11,6 @@ class RegionTests(unittest.TestCase):
         state = {"brokers": {
             "more-eu": {"name": "Example Europe", "only": ["eu"]},
             "ca-example": {"name": "Example unspecified"},
-            "app-demo": {"name": "Example platform", "only": ["eu"]},
             "dup": {"name": "Duplicate", "only": ["eu"], "same_as": "more-eu"},
         }}
         for choice, expected in (("3", "Example Europe"), ("7", "Example unspecified")):
@@ -20,7 +19,6 @@ class RegionTests(unittest.TestCase):
                 commands.browse_brokers(state)
             self.assertIn("1. " + expected, output.getvalue())
             self.assertNotIn("2. Example", output.getvalue())
-            self.assertNotIn("Example platform", output.getvalue())
             self.assertNotIn("Duplicate", output.getvalue())
 
     def test_every_place_with_a_law_sits_in_a_region(self):

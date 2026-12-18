@@ -53,7 +53,7 @@ def load_brokers(state):
     state['brokers_at'] = int(clock.now())
     gone = {key: broker.get('same_as', '') for key, broker in data['brokers'].items() if broker.get('same_as')}
     gone.update({key: '' for key in registry.corrections().get('left_out', {}) if key not in gone})
-    dropped = forget(state, gone)
+    dropped = forget(state, gone) + leave_platforms(state)
     unwanted_business(state)  # a company the list now marks as a seller of work contacts: its unsent first letter goes, unless turned on
     return {**taken, 'dropped': dropped, 'from': where, 'pulled': pulled}
 
@@ -62,6 +62,7 @@ def keep_current(state):
     """Issue 104: your copy of the list is what letters are written from and sent to, and only "brokers" and "auto" used
     to bring it up to date. Someone who updated the tool and went on with "letters" and "send" kept writing to addresses
     the new lists had found dead. Now the copy is brought up to date first, whenever outdated() says so."""
+    leave_platforms(state)
     if outdated(state):
         try:
             load_brokers(state)
@@ -79,6 +80,17 @@ def outdated(state):
     # After a change of lists only, never on a timer: corrections (a dead address and its replacement, a company left out)
     # live in more_brokers.json and arrive only with the tool, and "brokers" or "auto" fetch California's registry whenever asked.
     return any(not key.startswith('me-') for key in state['brokers']) and state.get('lists') != registry.shipped()
+
+
+def leave_platforms(state):
+    """Copies made before social media, shops and big tech got a list of their own hold them among the brokers (keys
+    starting "app-"). They leave, with any letter not yet sent. One a letter already went to keeps its record and is
+    ignored, so the tool sends it nothing more. Returns how many left."""
+    dropped = forget(state, {key: '' for key in state['brokers'] if key.startswith('app-')})
+    skip = {key for key in state.get('skip', []) if not key.startswith('app-')} | {key for key in state['brokers'] if key.startswith('app-')}
+    if skip or state.get('skip'):
+        state['skip'] = sorted(skip)
+    return dropped
 
 
 def forget(state, gone):
@@ -117,12 +129,9 @@ def add_broker(state, name, email, website='', by_assistant=False):
     return key
 
 
-def apps(state, text=''):
-    """Social media, shops and big tech. Nothing is ever written to one of these unless you name it: letters --match NAME.
-    That letter leaves your account alone. With --everything it asks for all of it, account included; download your data first."""
-    return [{'name': b['name'], 'letter': 'letters --match "' + b['name'] + '"' if b.get('email') else 'they publish no privacy email; use their page', 'their_privacy_page': addresses.form_url(b),
-             'download_your_data_first': b.get('export_url', ''), 'close_your_account_yourself': b.get('delete_url', '')}
-            for key, b in sorted(state['brokers'].items(), key=lambda item: item[1]['name'].lower()) if key.startswith('app-') and str(text).strip().lower() in b['name'].lower()]
+def apps(text=''):
+    """Companies that are not data brokers but may hold your data, and their own privacy pages. Nothing is ever written to them."""
+    return [company for company in registry.read_platforms() if str(text).strip().lower() in company['name'].lower()]
 
 
 def find_brokers(state, text='', limit=50):

@@ -46,6 +46,7 @@ Double-click **Anti Data Broker** on your desktop. A page opens in your browser.
 - every request: where it stands, its dates, its history, and the broker's form link
 - totals at the top. Click one to show only those requests.
 - the daily run's log
+- **Other companies that may hold your data**: social media, shops and big tech, with links to opt out, download your data or delete your account. Click it to open the list. They are not data brokers, so the program never writes to them.
 
 It has a button for every command. Commands that need typing (setup) open in a console window of their own.
 

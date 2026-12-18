@@ -154,7 +154,7 @@ def do_setup(state):
 
 
 def do_import(state):
-    print('\nLoading brokers and platforms from public registries and reviewed sources...')
+    print('\nLoading brokers from public registries and reviewed sources...')
     result = roster.load_brokers(state)
     print('Loaded {in_registry:,} entries from {from}.'.format(**result))
     print('New to your list: {new:,} | With an email address: {with_email:,} | Removed: {dropped:,}'.format(**result))
@@ -190,8 +190,8 @@ def browse_brokers(state):
     roster.load_brokers(state)
     known_places = set().union(*BROKER_REGIONS.values())
     matches = []
-    for key, broker in state['brokers'].items():
-        if key.startswith('app-') or broker.get('same_as'):
+    for broker in state['brokers'].values():
+        if broker.get('same_as'):
             continue
         places = set(broker.get('only') or ())
         if (label == 'All brokers' or places.intersection(BROKER_REGIONS.get(label, ()))
@@ -205,17 +205,15 @@ def browse_brokers(state):
         print('Based on recorded coverage. Brokers without a known region are under Region unspecified.')
 
 
-def do_letters(state, limit=20, match=None, everything=False):
+def do_letters(state, limit=20, match=None):
     if person.need_profile(state) and not state['brokers']:  # no list yet (the region menu can be left without one): get it now
         print('\nGetting the list of data brokers first...')
         roster.load_brokers(state)
     if match is None:
         match = prompts.ask('\nWrite to every broker, or only names containing a word? (Enter for every broker)')
-    made = tracker.prepare(state, limit, match, everything=everything)
-    if everything and made:
-        print('\nYou asked for everything. A platform that gets one of these letters is asked to close your account and delete all of it. Download your data first: run "apps".')
+    made = tracker.prepare(state, limit, match)
     if not made:
-        print('\nNo new letters to write. Everyone ' + ('matching "' + match + '" ' if match else '') + 'has been asked, publishes no email address (see "forms", or "apps" for a platform), or you have no brokers yet (run "brokers").')
+        print('\nNo new letters to write. Everyone ' + ('matching "' + match + '" ' if match else '') + 'has been asked, publishes no email address (see "forms"), or you have no brokers yet (run "brokers").')
         return
     print('\nEach letter includes your name and email address, plus any second email, locality, region and country or territory you supplied.')
     print('\nWrote ' + str(len(made)) + ' letters. Drafts are in ' + str(storage.home() / 'outbox') + '\n')
@@ -430,6 +428,14 @@ def do_index_lists():
     changed, stamp = brokerlists.write_index()
     print(('index.json written: version ' + stamp + '. Commit and push the lists with it.') if changed else 'No list changed: index.json stays at version ' + stamp + '.')
     return 0
+
+
+def do_apps(text=''):
+    """Companies that are not data brokers but may hold your data: their own pages, to open yourself."""
+    found = roster.apps(text)
+    for company in found:
+        print('\n' + company['name'] + '\n' + '\n'.join('  ' + (label + ':').ljust(21) + url for label, url in company['links'] + [['Privacy email', company['email']]] if url))
+    print('\n' + 'Companies shown: ' + str(len(found)) + '. They are not data brokers, so nothing is written to them: open their pages yourself.')
 
 
 def do_find(state, text):

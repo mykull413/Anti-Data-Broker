@@ -1,4 +1,4 @@
-"""The broker lists: shipped with the program, and kept up to date from the project's GitHub repository between releases.
+"""The lists: shipped with the program, and kept up to date from the project's GitHub repository between releases.
 
 The lists live in the repository's src/anti_data_broker/data folder, beside an index.json that names each list, says
 what kind it is, and holds its SHA-256 checksum and a version stamp:
@@ -6,7 +6,8 @@ what kind it is, and holds its SHA-256 checksum and a version stamp:
   registries  brokers.json: the official registries, rebuilt with the update-list command
   reported    more_brokers.json, and any other list of companies in the same format: companies on no registry, each
               with evidence, and in more_brokers.json the corrections ("dead", "found", "same", "left_out")
-  platforms   platforms.json: big platforms you may hold an account with
+  platforms   platforms.json: companies that are not data brokers but may hold your data, with links to
+              their own privacy pages. Only shown, never written to
 
 To change a list, edit it in the repository and run the index-lists command (or update-list, which runs it), which
 writes the new checksums and version. To add a list, put the file beside the others, add it to index.json with its kind,

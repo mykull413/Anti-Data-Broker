@@ -3,7 +3,7 @@
 import json
 from unittest import mock
 
-from anti_data_broker import brokerlists, errors, registry, storage
+from anti_data_broker import brokerlists, errors, registry, roster, storage
 
 from .support import FdbCase
 
@@ -56,6 +56,16 @@ class BrokerListTests(FdbCase):
         asked = len(github.asked)
         self.assertEqual(brokerlists.pull(github, registry.check_lists), '', 'the same version again: only the index is asked for')
         self.assertEqual(len(github.asked), asked + 1)
+
+    def test_a_company_added_on_github_to_the_list_of_non_brokers_shows_up_with_its_links(self):
+        files = shipped()
+        companies = json.loads(files['platforms.json'])
+        companies['platforms'].append({'name': 'Newly Added Example', 'delete_url': 'https://newly.example.org/delete'})
+        files['platforms.json'] = json.dumps(companies).encode()
+        before = registry.shipped()
+        brokerlists.pull(GitHub(files), registry.check_lists)
+        self.assertEqual([c['links'] for c in roster.apps('newly added')], [[['Delete your account', 'https://newly.example.org/delete']]])
+        self.assertEqual(registry.shipped(), before, 'the broker lists did not change, so no copy needs bringing up to date')
 
     def test_a_list_that_does_not_match_its_checksum_changes_nothing(self):
         github = GitHub(shipped())

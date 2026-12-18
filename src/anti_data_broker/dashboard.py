@@ -352,8 +352,6 @@ def broker_statuses(state, latest):
             status, kind = row['status'], 'late' if row['overdue'] else 'form' if row['form_waiting'] else row['state']
         elif broker.get('same_as'):
             status, kind, note = 'Covered by Another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
-        elif key.startswith('app-'):
-            status, kind, note = 'Big Tech or App', 'skip', 'Social media, a shop or big tech: written to only if you name it.'
         elif broker.get('business') and not roster.work_contacts_on(state):
             status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; Brokers: Write to them turns them back on.'
         elif profile.get('place') and not laws.covers(broker.get('only'), profile['place']):
@@ -385,6 +383,7 @@ def snapshot():
     """Everything the page shows, read from the saved state. Reading only: nothing is changed."""
     take_up_password()
     state = storage.load()
+    roster.leave_platforms(state)  # for this look only: the next run saves it
     profile = state.get('profile') or {}
     now = clock.now()
     queued = {}
@@ -432,6 +431,7 @@ def snapshot():
         'strangers': [{'key': s['key'], 'ref': s['ref'], 'company': (state['brokers'].get((state['requests'].get(s['ref']) or {}).get('broker')) or {}).get('name', s['ref']),
                        'sender': s.get('sender', ''), 'subject': s.get('subject', ''), 'day': clock.day(s['at']) if s.get('at') else ''}
                       for s in state.get('strangers', []) if s['ref'] in state['requests']],
+        'others': roster.apps(),
         'mail': mail_panel(state),
         'thunderbird': thunderbird_panel(state),
         'changes': history.recent(state),
@@ -674,6 +674,7 @@ pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:
 @media (prefers-reduced-motion:reduce){.busybar::after{animation:none;left:0;width:100%;opacity:.5}}
 .err{color:var(--bad)}a{color:var(--accent)}
 a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);border-color:var(--accent);color:#fff;cursor:grab}
+.others{max-height:460px;overflow:auto}.others td:first-child{font-weight:600}.others a{margin-right:14px;white-space:nowrap}
 .fname{font-size:18px;font-weight:650}.badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--warn)}
 .chips{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}.chips button{font-size:10.5px;line-height:1.2;padding:1px 6px;min-height:0;border-radius:5px}
 .fhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.fhead button.nav{padding:2px 10px;font-size:12px}
@@ -686,6 +687,10 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
     <div class="bar" style="margin-top:8px"><span style="flex:1"></span><button onclick="win('setup')">Edit my details</button></div>
     <div class="muted small" style="margin:4px 0 8px">Saved on this computer only. Tick where each detail is used: in the letters brokers are sent, and in the forms the browser button fills in. Your name and sending address always go: brokers need them to find and answer you.</div>
     <table id="info"></table><div class="muted small" id="infonote"></div></details>
+  <details class="card" id="othersbox"><summary style="cursor:pointer"><h2 style="margin:0;display:inline">Other companies that may hold your data</h2> <span class="muted small" id="ocount"></span></summary>
+    <div class="muted small" style="margin:8px 0">Social media, shops and big tech. They are not data brokers, so the program never writes to them. Use these links to opt out, download your data or delete your account yourself. Some ask you to sign in first. Download anything you want to keep before you delete an account.</div>
+    <div class="bar"><input id="oq" placeholder="Search company" aria-label="Search company" style="min-width:220px"><span class="muted small" id="oshown"></span></div>
+    <div class="others"><table><tbody id="others"></tbody></table></div></details>
   <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><pre class="out" id="log"></pre></div>
   <div class="tiles" id="tiles"></div>
   <div class="card" id="formsbox" hidden>
@@ -786,7 +791,7 @@ async function load(){
   const total={brokers:data.all_brokers.length,'':data.requests.length,late:data.overdue,ignored:data.ignored.length};
   for(const [k,l,c] of TILES)tile(k,l,k==='late'&&!data.overdue?'':c,k in total?total[k]:data.counts[k]||0);
   const f=$('f');if(f.options.length<2){for(const [k,l] of TILES)if(k)f.append(el('option',{value:k,textContent:l}))}
-  f.value=filter;$('savedf').textContent=data.saved_folder;rows();queue();readersPanel();ignoredPanel();changesPanel();strangersPanel();
+  f.value=filter;$('savedf').textContent=data.saved_folder;rows();queue();othersPanel();readersPanel();ignoredPanel();changesPanel();strangersPanel();
   $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
 }
 function rows(){
@@ -843,6 +848,14 @@ function changesPanel(){
     if(c.can_undo){const u=el('button',{textContent:'Undo'});u.onclick=()=>go('undo',{text:c.id},c.name+': undo "'+c.what+'"? The request goes back to how it was before.');row.append(u)}
     else row.append(el('span',{className:'muted',textContent:c.undone?' (undone)':' (changed since)'}));
     box.append(row)}
+}
+function othersPanel(){
+  const q=v('oq').toLowerCase(),body=$('others'),all=data.others||[],found=all.filter(c=>c.name.toLowerCase().includes(q));body.innerHTML='';
+  $('ocount').textContent='('+all.length+')';$('oshown').textContent=found.length+' of '+all.length+' shown';
+  for(const c of found){const td=el('td');
+    for(const [label,url] of c.links.concat(c.website?[['Website',c.website]]:[]))if(/^https:\/\//i.test(url))td.append(el('a',{href:url,target:'_blank',rel:'noopener noreferrer',textContent:label,title:url}),' ');
+    if(c.email)td.append(el('div',{className:'muted small',textContent:'Privacy email: '+c.email}));
+    body.append(el('tr',{},el('td',{textContent:c.name}),td))}
 }
 function strangersPanel(){
   const box=$('strangers');box.innerHTML='';
@@ -963,6 +976,6 @@ function infoBox(){
 function selAgain(){if(!selected){$('out').textContent='Click a request in the table first.';return}const to=v('againto');go('again',{ref:selected.ref,address:to},selected.company+': put the deletion letter on your send page again'+(to?', to '+to:'')+'? It goes when you press Send, and their time to answer starts again then.')}
 function selTheirs(){if(!selected){$('out').textContent='Click a request in the table first.';return}go('theirs',{ref:selected.ref,number:v('theirs')})}
 $('bm').onclick=e=>{e.preventDefault();$('out').textContent='Drag the Fill this form button to your bookmarks bar, then click it there when a broker form is open.'};
-$('q').oninput=()=>data&&rows();$('f').onchange=e=>{filter=e.target.value;load()};
+$('q').oninput=()=>data&&rows();$('oq').oninput=()=>data&&othersPanel();$('f').onchange=e=>{filter=e.target.value;load()};
 load();setInterval(load,60000);
 </script></body></html>'''

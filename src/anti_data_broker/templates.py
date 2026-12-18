@@ -21,18 +21,15 @@ def where(profile):
 
 
 BROKER_ASK = 'This request covers all records you hold about me, not just a single listing. Please locate only records matching me and the details below; do not affect people who share my name. Delete matching personal information, opt me out of its sale or sharing, and keep only the minimum suppression record needed to prevent re-listing. If you hold no matching record, please confirm that.'
-# A platform is not a broker: you probably hold an account there. By default the letter leaves the account alone.
-APP_KEEP = 'I am limiting this request. I hold or may hold an account with you, and I am not asking you to close it or to delete what I keep in it. Please apply the request above to the personal information you hold about me outside that account, such as information obtained from other companies, from other websites and apps, or from other people, and to any sale, sharing or use of my personal information for targeted advertising. If you hold nothing of that kind, please confirm that.'
-APP_ALL = 'This request covers everything: any account registered to the email address below, everything in it, and any other personal information you hold about me. I understand that this closes the account and cannot be undone. If you need me to confirm it from inside the account, tell me how.'
 
 
-def first_letter(profile, broker, law, ref, everything=None):
+def first_letter(profile, broker, law, ref):
     subject = laws.LAW_NAME[law] + ' from ' + profile['name'] + ' [' + ref + ']'
     body = '\n\n'.join([
         'To the privacy contact at ' + broker['name'] + ',',
         'I am ' + profile['name'] + '. This is my own request about my own personal information.',
         laws.LAW_TEXT[law],
-        BROKER_ASK if everything is None else APP_ALL if everything else APP_KEEP,
+        BROKER_ASK,
         'Details, provided only so that you can locate my records:\n' + '\n'.join(details(profile)),
         *filter(None, [person.reply_only_note(profile)]),
         'Please reply to this address with confirmation of the action taken and the date it was completed, or the specific reason any part of this request is declined. Please do not use these details for any purpose other than processing this request.',

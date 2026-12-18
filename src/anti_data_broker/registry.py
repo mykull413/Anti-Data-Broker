@@ -1,4 +1,5 @@
-"""The broker list: official registries, reviewed reports and platforms, merged into one entry per company."""
+"""The broker list: official registries and reviewed reports, merged into one entry per company. Beside it, never in it:
+the companies that are not data brokers (read_platforms)."""
 
 import csv
 import hashlib
@@ -70,15 +71,15 @@ SOURCES = [
     {'key': 'tx', 'name': 'Texas Secretary of State data broker registry', 'page': 'https://texas-sos.appianportalsgov.com/data-broker-registry', 'url': '', 'read': read_texas, 'least': 50},
 ]
 REGISTRY_CREDIT = ('Official registries: ' + '; '.join(source['name'] for source in SOURCES) + '.\n'
-                   'Additional sources: reviewed international broker reports and platforms checked against their own pages.')
+                   'Additional sources: reviewed international broker reports.')
 BUNDLED_LIST = storage.DATA / 'brokers.json'
 MORE_LIST, APPS_LIST = storage.DATA / 'more_brokers.json', storage.DATA / 'platforms.json'
 
 
 def shipped():
-    """A fingerprint of the lists in use: the ones shipped with this copy, or newer ones downloaded from GitHub. An update,
+    """A fingerprint of the broker lists in use: the ones shipped with this copy, or newer ones downloaded from GitHub. An update,
     or a newer list pulled, changes it."""
-    files = [brokerlists.path(file) for file in (BUNDLED_LIST, MORE_LIST, APPS_LIST)] + brokerlists.extra('reported') + brokerlists.extra('platforms')
+    files = [brokerlists.path(file) for file in (BUNDLED_LIST, MORE_LIST)] + brokerlists.extra('reported')
     return hashlib.sha256(b'\0'.join(file.read_bytes() if file.exists() else b'' for file in files)).hexdigest()[:16]
 
 
@@ -147,19 +148,17 @@ def fetch(url, known=None):
 
 
 def read_more(problems=None):
-    """Companies on no registry. A reported broker needs a name, a way to reach it, and evidence. A platform (its key
-    starts with "app-") is a company you may hold an account with; what is listed was read on its own pages, linked as evidence. One that holds people of one place says so in "only"; nobody living elsewhere writes to it.
+    """Companies on no registry. A reported broker needs a name, a way to reach it, and evidence. One that holds people of one place says so in "only"; nobody living elsewhere writes to it.
     One that sells the contact details of people at work says so with "business": nobody writes to it unless they turn that on (issue #94).
     An entry that is left out is named in `problems`, when one is given, so a bad line in the list is seen instead of vanishing silently."""
     brokers = {}
     lists = [(brokerlists.path(MORE_LIST), 'brokers', 'more-', 'reported, with evidence')] + [(file, 'brokers', 'more-', 'reported, with evidence') for file in brokerlists.extra('reported')]
-    lists += [(brokerlists.path(APPS_LIST), 'platforms', 'app-', 'platform, read on its own pages')] + [(file, 'platforms', 'app-', 'platform, read on its own pages') for file in brokerlists.extra('platforms')]
     for file, group, prefix, source in lists:
         for entry in json.loads(file.read_text(encoding='utf-8')).get(group, []) if file.exists() else []:
             name, email = ' '.join(addresses.printable(entry.get('name', '')).split()), addresses.clean_email(entry.get('email'))
             if name_key(name) and (email or addresses.web_address(entry.get('rights_url')) or addresses.web_address(entry.get('website'))) and addresses.web_address(entry.get('evidence')):
                 brokers[prefix + name_key(name).replace(' ', '-')] = {'name': name[:200], 'email': email, 'website': str(entry.get('website') or '')[:300], 'rights_url': str(entry.get('rights_url') or '')[:300], 'source': source,
-                                                                    **{k: addresses.web_address(entry.get(k)) for k in ('delete_url', 'export_url') if addresses.web_address(entry.get(k))}, **({'only': sorted(set(entry['only']) & set(laws.PLACES))} if entry.get('only') else {}), **({'business': True} if entry.get('business') is True else {})}
+                                                                    **({'only': sorted(set(entry['only']) & set(laws.PLACES))} if entry.get('only') else {}), **({'business': True} if entry.get('business') is True else {})}
             elif problems is not None:
                 if not name_key(name):
                     reason = 'it has no name'
@@ -169,6 +168,27 @@ def read_more(problems=None):
                     reason = 'its evidence is not a web address'
                 problems.append(source + ': left out ' + (name or 'an unnamed entry') + ' because ' + reason)
     return brokers
+
+
+# The links a company that is not a data broker can have, in the order they are shown: its key in the list, and the words on the link.
+PLATFORM_LINKS = (('policy_url', 'Privacy policy'), ('rights_url', 'Privacy requests'), ('opt_out_url', 'Opt out'), ('export_url', 'Download your data'), ('delete_url', 'Delete your account'))
+
+
+def read_platforms():
+    """Companies that are not data brokers but may hold your data: social media, shops and big tech. Their own privacy
+    pages are shown, and that is all: they are never on the broker list, so nothing is ever written to them. Read from
+    the list in use at every look. An entry with no name or no https:// link is left out."""
+    found = {}
+    for file in [brokerlists.path(APPS_LIST)] + brokerlists.extra('platforms'):
+        for entry in json.loads(file.read_text(encoding='utf-8')).get('platforms', []) if file.exists() else []:
+            if not isinstance(entry, dict):
+                continue
+            https = lambda key: url if (url := addresses.web_address(entry.get(key))).lower().startswith('https://') else ''
+            name = ' '.join(addresses.printable(entry.get('name', '')).split())[:200]
+            links = [[label, https(key)] for key, label in PLATFORM_LINKS if https(key)]
+            if name_key(name) and links:
+                found[name_key(name)] = {'name': name, 'website': https('website'), 'email': addresses.clean_email(entry.get('email')), 'links': links}
+    return sorted(found.values(), key=lambda company: company['name'].lower())
 
 
 def gather(old=None, fetcher=None, conditional=True, files=None):
@@ -281,7 +301,7 @@ def write_list(file, files=None):
     if not new['brokers']:
         raise errors.Oops('No source could be reached and there is no earlier list. Nothing was written.')
     before, after = usable(old.get('brokers') or {}), usable(new['brokers'])
-    added, gone = (sorted(b[key]['name'] + ' (a platform, not a broker)' * key.startswith('app-') for key in b if key not in a) for a, b in ((before, after), (after, before)))
+    added, gone = (sorted(b[key]['name'] for key in b if key not in a) for a, b in ((before, after), (after, before)))
     with open(target, 'w', encoding='utf-8', newline='\n') as out:  # the same bytes on every system, so the file only changes when a registry does
         out.write(json.dumps({'credit': REGISTRY_CREDIT, **new}, indent=1, ensure_ascii=False, sort_keys=True) + '\n')
     if target.parent == brokerlists.shipped_dir():
