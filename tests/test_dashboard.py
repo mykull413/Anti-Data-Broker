@@ -87,6 +87,7 @@ class RunTest(FdbCase):
         self.assertIn('Facebook', [c['name'] for c in got['others']])
         self.assertFalse({'Facebook', 'Old Copy Example'} & {b['company'] for b in got['all_brokers']})
         self.assertEqual(got['brokers']['known'], len(got['all_brokers']))
+        self.assertIn("['others','Non-Data Brokers','']", dashboard.PAGE, 'a total of their own at the top, in the plain color')
 
     def test_ignore_unignore_and_stranger_buttons_become_command_lines(self):
         self.assertEqual(dashboard.arguments('ignore', {'ref': 'req-1a2b3c4d'}), ['ignore', 'req-1a2b3c4d'])

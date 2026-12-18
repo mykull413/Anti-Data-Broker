@@ -14,7 +14,7 @@ from . import clock, errors, records
 
 KEEP = 30  # clicks remembered, newest kept
 WHAT = {'sent': 'marked it sent / submitted', 'noid': 'said their form demands ID', 'notmine': 'said their form is not for your state',
-        'confirmed': 'said you confirmed your email', 'ignore': 'ignored the broker', 'unignore': 'unignored the broker',
+        'confirmed': 'said you confirmed your email', 'expired': 'said their confirm link did not work', 'ignore': 'ignored the broker', 'unignore': 'unignored the broker',
         'again': 'wrote the letter again', 'broken': "said their form doesn't work", 'notlisted': 'said you are not listed', 'theirs': 'noted their number'}
 
 

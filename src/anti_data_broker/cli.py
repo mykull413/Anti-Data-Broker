@@ -33,6 +33,7 @@ COMMANDS = [
      [('detail', dict(choices=[key for key, _ in person.DETAILS])), ('where', dict(choices=list(person.PLACES_USED))), ('on', dict(choices=['on', 'off']))]),
     ('changes', 'what you pressed lately, newest first, and which can still be undone', []),
     ('undo', 'take back one of your recent changes (its number from "changes")', [('which', {})]),
+    ('expired', 'their "confirm your email" link expired or does not work: ask them again for a new one', [('ref', {})]),
     ('confirmed', 'you clicked their "confirm your email" link: the request goes back to waiting on them', [('ref', {})]),
     ('readers', 'your other addresses, which brokers know you by: read their replies too (read only)', [('action', dict(nargs='?', default='list', choices=['list', 'add', 'remove'])),
                                                                                                          ('address', dict(nargs='?', default='')), ('--server', dict(default='', help='the reading (IMAP) server, if it is not found by itself'))]),
@@ -131,7 +132,7 @@ def run_cli(argv=None):
 
 
 # Your own clicks on one request: a copy of that broker's records is kept first, so "undo" can put it back.
-UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'ignore', 'again', 'list', 'broken', 'notlisted'}
+UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'expired', 'ignore', 'again', 'list', 'broken', 'notlisted'}
 
 
 def clicked_on(args):
@@ -157,6 +158,7 @@ def run_command(args):
         'business': lambda: commands.do_business(state, args.switch), 'update': lambda: commands.do_update(state, args.switch), 'noid': lambda: commands.do_noid(state, args.ref), 'notmine': lambda: commands.do_notmine(state, args.ref), 'checkform': lambda: commands.do_checkform(state, args.ref, args.url), 'send': lambda: commands.do_send(state, args.limit), 'forms': lambda: commands.do_forms(state, args.limit, args.match),
         'extension': lambda: print(extension.install(state)),
         'confirmed': lambda: print(tracker.email_confirmed(state, args.ref)),
+        'expired': lambda: print(tracker.link_expired(state, args.ref)),
         'again': lambda: commands.do_again(state, args.ref, args.address),
         'use': lambda: commands.do_use(state, args.detail, args.where, args.on == 'on'),
         'broken': lambda: commands.do_wall(state, args.ref, 'site_blocked' if args.blocked else 'form_broken'),

@@ -468,7 +468,7 @@ def read_reply(state, ref, text, links=None):
         if links is None:
             links = [(url.rstrip('.,;:)]>\''), '') for url in re.findall(r'https://[^\s<>"]+', str(text))]
         link, elsewhere = verify_link(broker, links)
-        if not link and request.get('verify_link'):  # a later mail with no usable link keeps the one you have
+        if not link and request['state'] == 'verify_email' and request.get('verify_link'):  # a later mail with no usable link keeps the one you have
             link, elsewhere = request['verify_link'], ''
         if request['state'] != 'verify_email':  # what it goes back to once you confirm
             request['before_verify'] = request['state']

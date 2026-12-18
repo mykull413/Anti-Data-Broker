@@ -372,6 +372,26 @@ def email_confirmed(state, ref):
     return state['brokers'][request['broker']]['name'] + ': recorded. It waits on them again; their reply is read as usual.'
 
 
+def link_expired(state, ref):
+    """The "confirm your email" link expired or does not work, so ask again: the form goes back on your list if that is
+    how you asked, else the letter is written again. Either way they send a new link."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    if request['state'] != 'verify_email':
+        raise errors.Oops('That request is not waiting for you to confirm your email (it is: ' + STATE_WORDS.get(request['state'], request['state']) + ').')
+    name, by_form = state['brokers'][request['broker']]['name'], request.get('via') == 'form' or request.get('before_verify') == 'form'
+    if by_form and formcheck.request_form(state, request):
+        request.update(state='form', via='form')
+        said = name + ': its form is ' + pages.forms_place() + ' again. Submit it once more, and they send a new link.'
+    else:
+        said = write_again(state, ref) + ' They should then send a new link.'
+    request.pop('verify_link', None)
+    request.pop('before_verify', None)
+    records.log(request, 'Their confirm link expired or did not work: asking again.')
+    return said
+
+
 def write_again(state, ref, address=''):
     """Write a request's deletion letter again, to go out with the next send, to ADDRESS if you give one (it becomes the broker's
     address from now on, so their replies are known too). For a letter that bounced or went to the wrong address.

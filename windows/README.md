@@ -46,7 +46,7 @@ Double-click **Anti Data Broker** on your desktop. A page opens in your browser.
 - every request: where it stands, its dates, its history, and the broker's form link
 - totals at the top. Click one to show only those requests.
 - the daily run's log
-- **Other companies that may hold your data**: social media, shops and big tech, with links to opt out, download your data or delete your account. Click it to open the list. They are not data brokers, so the program never writes to them.
+- **Non-Data Brokers**, one of the totals at the top: social media, shops and big tech, with links to opt out, download your data or delete your account. Click it to list them, and click a company for its website and privacy email. They are not data brokers, so the program never writes to them.
 
 It has a button for every command. Commands that need typing (setup) open in a console window of their own.
 
@@ -80,6 +80,21 @@ Some brokers only take requests through a form on their website. The **Form Subm
 
 The bookmark holds your name, emails, place and the request texts, and sends them nowhere. If browser sync is on, your bookmarks (this one included) are copied to your account like any other bookmark.
 
+### Email Confirmation Tool
+
+Some brokers email you a link to **confirm your email** before they act. The **Email Confirmation Tool** (press the Confirm Your Email tile) takes you through them one at a time, newest first, as these links can expire:
+
+1. It shows who the email came from, its subject and which website its link goes to. Press **Open Confirmation Link**; it opens in your own browser. The program never clicks these links itself.
+2. Finish on their page. Some have one more button to press.
+3. Come back and press **I Confirmed It**. The next one comes up.
+
+**View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, the tool shows no link: open the email and check it yourself.
+
+**Something's wrong...** has:
+- **The link expired or doesn't work**: asks them again. A request you made by form goes back to Forms to Fill; a letter is written again and goes with the next send.
+- **It wants my ID** (requests made by form): carries on in writing instead.
+- **Send it by email instead**: type their privacy address.
+
 ### When a form or address doesn't work
 
 - **Found for you.** Each inbox check reads a few pages on brokers' own websites, each page once:
@@ -101,7 +116,7 @@ The bookmark holds your name, emails, place and the request texts, and sends the
 
 Some brokers answer from an address nothing ties to them. If you find such a reply in your mailbox:
 
-1. On the dashboard, go to **Replies from senders it doesn't know**.
+1. On the dashboard, go to **Link Unknown Sender**.
 2. Type the address the email came from, pick the broker, and press **Add**.
 
 Mail from that one address then counts as that broker's, and your inbox is checked for it right away. Only mail that came after your letter, in a mailbox the program reads, can be found (through Thunderbird, the last 30 days). For a broker with a web form, it looks back to the day the form was put on your list, so a reply is found even if you press **Submitted** late or not at all. If that reply shows they got your form, it is marked submitted for you.
@@ -155,7 +170,7 @@ Forms give brokers the address they already know you by, so their replies often 
 
 Setup can read those addresses too, each with its own app password or through Thunderbird. It only looks: nothing is ever sent from those addresses, and nothing in them is moved, deleted or marked as read. It reads the inbox and the spam folder.
 
-- A **"confirm your email"** reply shows as **Confirm Your Email**. Click the request to see where its link goes. Press **Open link**, confirm on their site, then press **I confirmed it**. The tool never clicks links itself. A link that goes somewhere other than the broker's own site, or the privacy-form service it uses, is not kept.
+- A **"confirm your email"** reply shows as **Confirm Your Email**. The [Email Confirmation Tool](#email-confirmation-tool) takes you through them. The program never clicks links itself. A link that goes somewhere other than the broker's own site, or the privacy-form service it uses, is not kept.
 - A **"your data is deleted"** or **"we have nothing on you"** reply updates the request, as with letters.
 - **Your email addresses** on the dashboard shows when each was last read, or what went wrong.
 

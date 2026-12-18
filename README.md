@@ -58,7 +58,7 @@ Some brokers accept requests only through a form on their website. The **Form Su
 | "We received your request" | Keeps the clock running |
 | "Please send your ID" | Writes a refusal, and asks them to verify you from what they already hold |
 | "Use our form" | Puts it in the Form Submission Tool |
-| "Click this link to confirm" | Shows you where the link goes; you decide. It never clicks links |
+| "Click this link to confirm" | Puts it in the Email Confirmation Tool, which shows you where the link goes. You open it; the program never clicks links |
 | "We cannot process this" | Writes one answer, then a final notice |
 
 ## What it will never do
@@ -146,7 +146,7 @@ To change a list, edit it, run `py anti_data_broker.py index-lists` to update `i
 
 ### Companies that are not data brokers
 
-`platforms.json` lists social media, shops and big tech. They may hold your data, but they are not data brokers, so nothing is ever written to them. The dashboard shows links to their own pages under **Other companies that may hold your data**: privacy policy, privacy requests, opting out, downloading your data and deleting your account.
+`platforms.json` lists social media, shops and big tech. They may hold your data, but they are not data brokers, so nothing is ever written to them. The dashboard shows links to their own pages under **Non-Data Brokers**: privacy policy, privacy requests, opting out, downloading your data and deleting your account.
 
 To add or correct one, edit `platforms.json`, run `py anti_data_broker.py index-lists`, and push both files. It reaches everyone with the next daily run, like the broker lists. An entry looks like this; leave out any link the company does not publish:
 

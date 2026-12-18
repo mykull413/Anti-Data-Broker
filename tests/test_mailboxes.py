@@ -7,7 +7,7 @@ import subprocess
 from email.message import EmailMessage
 from unittest import mock
 
-from anti_data_broker import dashboard, errors, inbound, mailboxes, tracker
+from anti_data_broker import dashboard, errors, inbound, keep, mailboxes, replies, storage, tracker
 
 from .support import FdbCase
 from .test_inbox import imap_heads
@@ -175,6 +175,36 @@ class LookupMailboxTests(FdbCase):
         with self.assertRaises(errors.Oops):
             tracker.email_confirmed(self.state, self.request['ref'])
         self.assertEqual(dashboard.arguments('confirmed', {'ref': self.request['ref']}), ['confirmed', self.request['ref']])
+
+    def test_the_confirmation_tool_shows_the_email_and_an_expired_link_is_asked_for_again(self):
+        ref, sender = self.request['ref'], 'privacy@formonly-broker.example'
+        body = '<a href="https://formonly-broker.example/verify?t=1">Confirm your email</a>'
+        self.read({'INBOX': {b'1': mail(sender, 'Verify your request', body, '<e1@x>', html=True)}})
+        storage.save(self.state)
+        waiting = dashboard.snapshot()['confirms']
+        self.assertEqual([(e['ref'], e['link'], e['from'], e['subject'], e['by_form']) for e in waiting],
+                         [(ref, 'https://formonly-broker.example/verify?t=1', sender, 'Verify your request', True)])
+        self.assertTrue((keep.folder() / waiting[0]['file']).is_file(), 'View Email has the saved email to open')
+        self.state['brokers']['form-only']['rights_url'] = 'https://formonly-broker.example/privacy'
+        self.assertIn('Submit it once more', tracker.link_expired(self.state, ref))
+        self.assertEqual((self.request['state'], self.request.get('verify_link')), ('form', None), 'its form is on the list again, the dead link gone')
+        with self.assertRaises(errors.Oops):
+            tracker.link_expired(self.state, ref)
+        self.assertEqual(dashboard.arguments('expired', {'ref': ref}), ['expired', ref])
+        storage.save(self.state)
+        self.assertEqual(dashboard.snapshot()['confirms'], [])
+
+    def test_an_expired_link_after_a_letter_writes_the_letter_again_and_the_dead_link_does_not_come_back(self):
+        self.state['brokers']['by-mail'] = {'name': 'Bymail Broker Inc', 'email': 'privacy@' + 'bymail-broker.example', 'website': 'https://bymail-broker.example'}
+        request = next(r for r in tracker.prepare(self.state, 50) if r['broker'] == 'by-mail')
+        tracker.mark_sent(self.state, [request['ref']])
+        replies.read_reply(self.state, request['ref'], 'Please click the link below to verify your email address.', links=[('https://bymail-broker.example/verify?t=1', 'Verify')])
+        self.assertEqual(request['state'], 'verify_email')
+        tracker.link_expired(self.state, request['ref'])
+        self.assertEqual(request['state'], 'draft')
+        tracker.mark_sent(self.state, [request['ref']])
+        replies.read_reply(self.state, request['ref'], 'Please click the link below to verify your email address.', links=[])
+        self.assertEqual((request['state'], request['verify_link']), ('verify_email', ''))
 
     def test_form_replies_to_the_request_mailbox_are_read_too_spam_folder_and_form_services_included(self):
         """Forms now give brokers the mailbox the tool reads, so their replies come there."""

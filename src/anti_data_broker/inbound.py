@@ -576,7 +576,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
         return replies.read_reply(state, ref, text, links=links_in(message))
     return {'ref': ref, 'broker': broker['name'], 'kind': 'stranger', 'answer': None, 'sender': sender, 'subject': addresses.printable(message['Subject'])[:200],
             'meaning': 'A reply came from ' + (sender or 'an unknown address') + ', which is not the broker\'s own address, so I changed nothing. Read it yourself; if it is theirs, '
-                       'press "It\'s theirs" in the dashboard box "Replies from senders it doesn\'t know", and the tool reads it and counts that sender as theirs from then on.'}
+                       'press "It\'s theirs" in the dashboard box "Link Unknown Sender", and the tool reads it and counts that sender as theirs from then on.'}
 
 
 MISSING_FOLDERS = 'Not read, because your mailbox has no folder by this name (check FDB_IMAP_FOLDERS): '
