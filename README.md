@@ -125,12 +125,12 @@ The letter quotes the law of the place you live. You pick it once, in Setup.
 | Israel | Protection of Privacy Law, sections 13 and 17F | Privacy Protection Authority |
 | Anywhere else | The broker's own privacy policy | No route configured in this tool |
 
-Each US state letter cites the sections of that state's own law: delete, opt out of sale, targeted advertising and profiling, confirm, the deadline, and the company's duty to explain a refusal. The laws are not all equal, so the letters say only what each one gives. Laws marked * have a catch:
+Each US state letter cites the sections of that state's own law: delete, opt out of sale, targeted advertising and profiling, confirm, the deadline, and the company's duty to explain a refusal. The laws are not all equal, so the letters say only what each one gives. Laws marked * have a catch. These are limits of the laws, not of this program: whichever state you live in, it asks every broker it can to delete your data.
 
-- **Florida** covers only companies with more than $1 billion in yearly revenue, so most brokers are outside it. The letter asks under the company's own policy as well.
-- **Iowa** gives brokers 90 days, not 45, and covers only data you gave them yourself, and its opt-out covers only the sale of your data. **Utah** also covers only data you gave them, and has no appeal. Both letters also ask them to delete any other data they hold about you.
-- **Louisiana** and **Oklahoma** take effect on January 1, 2027.
-- **Tennessee** covers only companies with more than $25 million in revenue.
+- **Florida law** covers only companies with more than $1 billion in yearly revenue, so most brokers are outside it. The program still asks them all to delete your data, and to follow their own privacy policy.
+- **Iowa law** gives brokers 90 days, not 45, and covers only data you gave them yourself, and its opt-out covers only the sale of your data. **Utah law** also covers only data you gave them, and has no appeal. Both letters also ask them to delete any other data they hold about you.
+- The **Louisiana** and **Oklahoma** laws take effect on January 1, 2027.
+- **Tennessee law** covers only companies with more than $25 million in yearly revenue. The program still asks them all here too.
 
 Not every law reaches every company: most apply only above a number of residents' records or a share of revenue from selling data. Every letter also asks the company to follow its own privacy policy. Alabama and Vermont have passed privacy laws that start later (2027 and 2028); until a letter for them is added, people there get the "Another US state" letter. If you set up the tool before this change, run Setup again so your letters quote your state's law.
 
