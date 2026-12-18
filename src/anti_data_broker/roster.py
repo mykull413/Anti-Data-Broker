@@ -3,7 +3,7 @@
 import json
 import secrets
 
-from . import addresses, clock, errors, laws, person, records, registry, templates
+from . import addresses, brokerlists, clock, errors, laws, person, records, registry, templates
 
 
 def import_registry(state, text=None):
@@ -36,8 +36,13 @@ def take(state, found):
 
 def load_brokers(state):
     """Get the broker list: live from every registry, with the copy shipped with this tool standing in for any
-    registry that cannot be reached."""
-    shipped = json.loads(registry.BUNDLED_LIST.read_text(encoding='utf-8')) if registry.BUNDLED_LIST.exists() else {}
+    registry that cannot be reached. Newer lists in the project's GitHub repository are downloaded first."""
+    try:
+        pulled = brokerlists.pull(check=registry.check_lists)
+    except Exception as problem:  # the lists in use still work, and the next refresh tries again
+        pulled = 'The broker lists were not updated from GitHub: ' + (str(problem) or type(problem).__name__)[:160]
+    bundled = brokerlists.path(registry.BUNDLED_LIST)
+    shipped = json.loads(bundled.read_text(encoding='utf-8')) if bundled.exists() else {}
     data, problems = registry.gather(shipped, conditional=False)
     found = registry.usable(data['brokers'])
     if not found:
@@ -50,7 +55,7 @@ def load_brokers(state):
     gone.update({key: '' for key in registry.corrections().get('left_out', {}) if key not in gone})
     dropped = forget(state, gone)
     unwanted_business(state)  # a company the list now marks as a seller of work contacts: its unsent first letter goes, unless turned on
-    return {**taken, 'dropped': dropped, 'from': where}
+    return {**taken, 'dropped': dropped, 'from': where, 'pulled': pulled}
 
 
 def keep_current(state):

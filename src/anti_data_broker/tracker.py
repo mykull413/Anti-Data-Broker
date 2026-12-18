@@ -316,7 +316,10 @@ def routine(state, limit=20, send=False, read=False):
     person.need_profile(state)
     done = {'new_brokers': 0, 'letters_written': 0, 'forms_waiting': 0, 'reminders_written': 0, 'complaints_ready': 0, 'sent': [], 'notes': []}
     try:
-        done['new_brokers'] = roster.load_brokers(state)['new']
+        loaded = roster.load_brokers(state)
+        done['new_brokers'] = loaded['new']
+        if loaded.get('pulled'):
+            done['notes'].append(loaded['pulled'])
     except Exception as problem:  # the list you already have is still good
         done['notes'].append('The broker list was not refreshed: ' + (str(problem) or type(problem).__name__)[:120])
     done['letters_written'] = len(prepare(state, limit))

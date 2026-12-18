@@ -32,6 +32,7 @@ It connects only to:
 - the official data broker registries, for the broker list
 - brokers' own websites, to read a privacy page or form
 - this repository's GitHub releases, to check for updates
+- this repository's broker lists, to keep your copy of them up to date
 - Have I Been Pwned, only if you use the optional password check; only the first five characters of the password's SHA-1 fingerprint are sent, never the password
 
 What you send to a broker is then in that broker's hands, under its own privacy policy.

@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, clock, errors, laws, storage
+from . import VERSION, addresses, brokerlists, clock, errors, laws, storage
 
 
 REGISTRY_URL = 'https://cppa.ca.gov/data_broker_registry/registry.csv'
@@ -78,8 +78,10 @@ MORE_LIST, APPS_LIST = storage.DATA / 'more_brokers.json', storage.DATA / 'platf
 
 
 def shipped():
-    """A fingerprint of the lists that came with this copy of the tool. An update, or a newer list pulled, changes it."""
-    return hashlib.sha256(b'\0'.join(file.read_bytes() if file.exists() else b'' for file in (BUNDLED_LIST, MORE_LIST, APPS_LIST))).hexdigest()[:16]
+    """A fingerprint of the lists in use: the ones shipped with this copy, or newer ones downloaded from GitHub. An update,
+    or a newer list pulled, changes it."""
+    files = [brokerlists.path(file) for file in (BUNDLED_LIST, MORE_LIST, APPS_LIST)] + brokerlists.extra('reported') + brokerlists.extra('platforms')
+    return hashlib.sha256(b'\0'.join(file.read_bytes() if file.exists() else b'' for file in files)).hexdigest()[:16]
 
 
 def name_key(name):
@@ -152,7 +154,9 @@ def read_more(problems=None):
     One that sells the contact details of people at work says so with "business": nobody writes to it unless they turn that on (issue #94).
     An entry that is left out is named in `problems`, when one is given, so a bad line in the list is seen instead of vanishing silently."""
     brokers = {}
-    for file, group, prefix, source in ((MORE_LIST, 'brokers', 'more-', 'reported, with evidence'), (APPS_LIST, 'platforms', 'app-', 'platform, read on its own pages')):
+    lists = [(brokerlists.path(MORE_LIST), 'brokers', 'more-', 'reported, with evidence')] + [(file, 'brokers', 'more-', 'reported, with evidence') for file in brokerlists.extra('reported')]
+    lists += [(brokerlists.path(APPS_LIST), 'platforms', 'app-', 'platform, read on its own pages')] + [(file, 'platforms', 'app-', 'platform, read on its own pages') for file in brokerlists.extra('platforms')]
+    for file, group, prefix, source in lists:
         for entry in json.loads(file.read_text(encoding='utf-8')).get(group, []) if file.exists() else []:
             name, email = ' '.join(addresses.printable(entry.get('name', '')).split()), addresses.clean_email(entry.get('email'))
             if name_key(name) and (email or addresses.web_address(entry.get('rights_url')) or addresses.web_address(entry.get('website'))) and addresses.web_address(entry.get('evidence')):
@@ -220,7 +224,24 @@ def gather(old=None, fetcher=None, conditional=True, files=None):
 
 def corrections():
     """What people found when a registry was wrong, kept in more_brokers.json: "dead", "found" and "same"."""
-    return json.loads(MORE_LIST.read_text(encoding='utf-8')) if MORE_LIST.exists() else {}
+    file = brokerlists.path(MORE_LIST)
+    return json.loads(file.read_text(encoding='utf-8')) if file.exists() else {}
+
+
+def check_lists(folder):
+    """A set of lists downloaded from GitHub, before it is used: each in the shape its kind needs, and the registry list
+    not cut short, so a broken edit never empties anyone's list. Raises errors.Oops to refuse the set."""
+    index = brokerlists.read_index(folder)
+    for name, entry in index['files'].items():
+        data = json.loads((Path(folder) / name).read_text(encoding='utf-8'))
+        group = {'registries': 'brokers', 'reported': 'brokers', 'platforms': 'platforms'}[entry['kind']]
+        if not isinstance(data, dict) or not isinstance(data.get(group), dict if entry['kind'] == 'registries' else list):
+            raise errors.Oops(name + ' on GitHub is not a ' + entry['kind'] + ' list. The lists in use were kept.')
+        if entry['kind'] == 'registries':
+            now = brokerlists.path(BUNDLED_LIST)
+            before = len(json.loads(now.read_text(encoding='utf-8')).get('brokers') or {}) if now.exists() else 0
+            if len(data['brokers']) < before // 2:
+                raise errors.Oops(name + ' on GitHub has ' + str(len(data['brokers'])) + ' entries, under half of the ' + str(before) + ' in use. The lists in use were kept.')
 
 
 def designated(listed):
@@ -265,6 +286,8 @@ def write_list(file, files=None):
     added, gone = (sorted(b[key]['name'] + ' (a platform, not a broker)' * key.startswith('app-') for key in b if key not in a) for a, b in ((before, after), (after, before)))
     with open(target, 'w', encoding='utf-8', newline='\n') as out:  # the same bytes on every system, so the file only changes when a registry does
         out.write(json.dumps({'credit': REGISTRY_CREDIT, **new}, indent=1, ensure_ascii=False, sort_keys=True) + '\n')
+    if target.parent == brokerlists.shipped_dir():
+        brokerlists.write_index()
     line = 'Broker list: ' + str(len(after)) + ' brokers'
     if added or gone:
         line += ', ' + str(len(added)) + ' new, ' + str(len(gone)) + ' gone'

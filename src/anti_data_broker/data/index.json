@@ -1,0 +1,17 @@
+{
+ "files": {
+  "brokers.json": {
+   "kind": "registries",
+   "sha256": "507e2437397a487ea1a7f58e1c9aba2d3c6839831b73b1db3e159e4e490d3c9f"
+  },
+  "more_brokers.json": {
+   "kind": "reported",
+   "sha256": "cfffa99818bb95e767c31f82bd44e2189366d1a1d3f68445be49f31fcbb23864"
+  },
+  "platforms.json": {
+   "kind": "platforms",
+   "sha256": "0ee9704343d05c2a944b39ec7a4b22e3389c3247388acc8d8273d7450bdc0e85"
+  }
+ },
+ "version": "2026-12-18T05:22:50Z"
+}

@@ -422,6 +422,14 @@ def do_update_list(args):
     return 0
 
 
+def do_index_lists():
+    """After editing a broker list: write its checksum and a new version into index.json, so copies of the program pick it up."""
+    from . import brokerlists  # only here: nothing else in this file needs it
+    changed, stamp = brokerlists.write_index()
+    print(('index.json written: version ' + stamp + '. Commit and push the lists with it.') if changed else 'No list changed: index.json stays at version ' + stamp + '.')
+    return 0
+
+
 def do_find(state, text):
     found = roster.find_brokers(state, text)
     # Issue 115: each letter's reference under its company, for a reply whose subject line lost it.

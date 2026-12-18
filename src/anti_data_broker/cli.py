@@ -42,6 +42,7 @@ COMMANDS = [
     ('extension', 'set up the browser button that fills in the broker form you have open', []),
     ('dashboard', 'a page in your browser: where everything stands, and a button for every command', [('--port', dict(type=int, default=0, help='a fixed port; default: any free one')), ('--no-browser', dict(action='store_true', help='print the address instead of opening it'))]),
     ('update-list', '(maintainers) write the bundled brokers.json', [('file', dict(nargs='?', default=str(registry.BUNDLED_LIST))), ('--from', dict(dest='files', action='append', default=[], metavar='KEY=FILE', help='a registry file downloaded by hand, for example or=oregon.csv'))]),
+    ('index-lists', '(maintainers) write index.json for the broker lists after editing one', []),
     ('tbhost', 'started by Thunderbird: talks to the Anti Data Broker add-on', []),
     ('tbtest', 'send a test letter to yourself through Thunderbird, or see how it went', []),
     ('sent', 'record that you sent drafts yourself', [('refs', dict(nargs='+', help='references, or "all"; REF:LABEL when several emails wait for one request'))]),
@@ -60,7 +61,7 @@ COMMANDS = [
 ]
 
 # Still there and still working, but left out of --help: tools for maintainers and power users, not for family setups.
-HIDDEN = {'tbhost', 'tbtest', 'mcp', 'update-list', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger'}
+HIDDEN = {'tbhost', 'tbtest', 'mcp', 'update-list', 'index-lists', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger'}
 
 
 def main(argv=None):
@@ -94,6 +95,8 @@ def run_cli(argv=None):
             stream.reconfigure(errors='replace')
         except (AttributeError, ValueError):
             pass
+    if args.command == 'index-lists':
+        return commands.do_index_lists()
     if args.command in (None, 'mcp', 'update-list'):
         return menu.menu() if not args.command else mcp_server.mcp_serve() if args.command == 'mcp' else commands.do_update_list(args)
     if args.command == 'dashboard':  # its buttons run commands of their own, and each takes the lock for itself

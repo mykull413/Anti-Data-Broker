@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import person, registry, roster, storage, tbridge, tracker
+from anti_data_broker import person, registry, roster, storage, tbridge, tracker, updater
 
 
 REGISTRY = (
@@ -35,6 +35,10 @@ class FdbCase(unittest.TestCase):
         # The tests build their own lists; the platform file shipped with the tool is used only by the tests that say so.
         self.platforms, registry.APPS_LIST = registry.APPS_LIST, Path(self.folder.name, 'no-platforms.json')
         self.more, registry.MORE_LIST = registry.MORE_LIST, Path(self.folder.name, 'no-more.json')
+        # No test asks the real GitHub repository for updates or lists; the tests that need one name a made-up repository.
+        source = mock.patch.object(updater, 'repo', return_value='')
+        source.start()
+        self.addCleanup(source.stop)
         tbridge.ASKED = None  # a round asked of Thunderbird is never waited for, nor Thunderbird started, by a later test
         self.addCleanup(setattr, tbridge, 'ASKED', None)
 

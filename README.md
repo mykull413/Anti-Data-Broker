@@ -140,6 +140,10 @@ The broker list comes from US registries, because the US is where brokers are ma
 
 962 companies (1,718 entries, since many companies register in more than one state), from the official data broker registries of [California](https://cppa.ca.gov/data_broker_registry/), [Oregon](https://dfr.oregon.gov/business/licensing/data-broker-registry) and [Texas](https://texas-sos.appianportalsgov.com/data-broker-registry), plus reviewed reports of brokers on no registry. A company registered in more than one place is written to once. You can add any broker yourself from the dashboard.
 
+The lists are in [src/anti_data_broker/data](src/anti_data_broker/data): `brokers.json` (the registries), `more_brokers.json` (reported brokers and corrections, such as dead addresses) and `platforms.json` (big platforms). Each daily run checks them here and downloads any that changed, so a fix reaches everyone the next day without a new release. Every list is checked against the checksum in `index.json` before it is used, and the copy that came with the program is kept if anything is wrong.
+
+To change a list, edit it, run `py anti_data_broker.py index-lists` to update `index.json`, and push both. To add a list of reported brokers or platforms, put the file beside the others, add it to `index.json` with its kind (`reported` or `platforms`), and run the same command.
+
 **In California?** Also use the state's free [DROP](https://privacy.ca.gov/drop/) service: one request there reaches every broker registered in California.
 
 ## Updates
