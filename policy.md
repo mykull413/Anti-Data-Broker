@@ -43,7 +43,7 @@ Auto update is off by default.
 
 Once a day it asks this repository's GitHub releases whether there is a newer version. The request carries none of your details.
 
-- **Auto update off** (default): looks and tells you when a newer version is out. The **Check for updates** button on the dashboard installs it when you choose.
+- **Auto update off** (default): looks and tells you when a newer version is out. The **Check for updates** button on the dashboard installs it when you choose, and gets the newest lists too.
 - **Auto update on**: automatically installs newer versions when they become available, by itself.
 
 An update comes only from this repository's releases, and is thrown away unless it matches the checksum published with it. It replaces only the program's own files; your `data` folder is never touched. Each update is published by this repository's owner.

@@ -8,11 +8,12 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import VERSION, cli, errors, storage, updater
+from anti_data_broker import VERSION, cli, dashboard, errors, roster, storage, updater
 
 from .support import FdbCase
 
 REPO = 'someone/anti-data-broker'
+LOADED = {'in_registry': 900, 'new': 3, 'with_email': 800, 'dropped': 1, 'from': 'the live registry', 'pulled': ''}
 
 
 def release_zip(version, extra=None):
@@ -69,7 +70,7 @@ class UpdateTests(FdbCase):
 
     def test_no_update_source_asks_nobody(self):
         with mock.patch.object(updater, 'repo', return_value=''), mock.patch('urllib.request.urlopen') as asked, \
-                contextlib.redirect_stdout(io.StringIO()) as shown:
+                mock.patch.object(roster, 'load_brokers', return_value=LOADED), contextlib.redirect_stdout(io.StringIO()) as shown:
             self.assertEqual(cli.main(['update']), 0)
         asked.assert_not_called()
         self.assertIn('No update source', shown.getvalue())
@@ -142,6 +143,36 @@ class UpdateTests(FdbCase):
             cli.main(['update', 'on'])
         self.assertIn('Auto update: On', shown.getvalue())
         self.assertTrue(updater.is_on(storage.load()))
+
+    def update(self, *words, **lists):
+        """Run the update command with the lists' own download standing in. Returns (code, what it said, times the lists were asked)."""
+        storage.save(self.state)
+        with mock.patch.object(roster, 'load_brokers', **lists) as asked, mock.patch.object(updater, 'install', return_value='Program looked at.') as program, \
+                mock.patch.object(updater, 'check', return_value=None), contextlib.redirect_stdout(io.StringIO()) as shown:
+            code = cli.main(['update', *words])
+        return code, shown.getvalue(), asked.call_count, program.call_count
+
+    def test_check_for_updates_brings_the_lists_up_to_date_too(self):
+        code, said, lists, program = self.update(return_value={**LOADED, 'pulled': 'Broker lists updated from GitHub (version 2).'})
+        self.assertEqual((code, lists, program), (0, 1, 1), 'the lists are asked once')
+        self.assertLess(said.index('Broker lists updated from GitHub'), said.index('Program looked at.'))
+        self.assertIn('New to your list: 3', said)
+        self.assertIn('nothing newer', self.update(return_value=LOADED)[1])
+
+    def test_lists_that_fail_do_not_stop_the_program_update(self):
+        code, said, _, program = self.update(side_effect=errors.Oops('Could not reach any registry.'))
+        self.assertEqual((code, program), (0, 1))
+        self.assertIn('Could not reach any registry.', said)
+        self.assertIn('The lists were not brought up to date.', said)
+
+    def test_only_looking_or_switching_auto_update_leaves_the_lists(self):
+        for word in ('check', 'on', 'off'):
+            self.assertEqual(self.update(word, return_value=LOADED)[2:], (0, 0), word)
+
+    def test_the_dashboard_has_one_button_for_both(self):
+        self.assertNotIn('Refresh the broker list', dashboard.PAGE)
+        self.assertNotIn('brokers', dashboard.COMMANDS)
+        self.assertIn('>Check for updates<', dashboard.PAGE)
 
     def test_version_flag(self):
         with contextlib.redirect_stdout(io.StringIO()) as shown, self.assertRaises(SystemExit) as ended:

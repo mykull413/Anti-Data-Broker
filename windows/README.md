@@ -197,7 +197,7 @@ Anti Data Broker is a personal edition of the open-source project https://github
 
 New versions come from the project's GitHub releases. In the dashboard, under You and the tool:
 
-- **Check for updates** looks for a newer version and installs it. Only the program changes: your details, letters and replies in the `data` folder are never touched, and the old program is kept in `data\updates` in case it is needed.
+- **Check for updates** gets the newest lists (brokers, and the other companies that may hold your data), then looks for a newer version of the program and installs it. Installing changes only the program: your details, letters and replies in the `data` folder are never touched, and the old program is kept in `data\updates` in case it is needed.
 - **Auto update: On / Off** sets what the daily run does. On, it installs a newer version by itself. Off (the start), it only looks, and Status shows "Out of date!" when one is out.
 
 Every download is checked against the checksum published with it and refused if it does not match. After an update the dashboard shows **Restart the dashboard**; the daily run and Thunderbird's helper pick up the new version by themselves.

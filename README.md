@@ -170,7 +170,7 @@ To add or correct one, edit `platforms.json`, run `py anti_data_broker.py index-
 
 ## Updates
 
-New versions are published here as [releases](https://github.com/mykull413/Anti-Data-Broker/releases). In the dashboard, **Check for updates** installs a newer version, and **Auto update: On** lets the daily run do it by itself. Every download is checked against its published checksum first, and only the program is replaced: your `data` folder is never touched. The Thunderbird add-on and the browser button update themselves.
+New versions are published here as [releases](https://github.com/mykull413/Anti-Data-Broker/releases). In the dashboard, **Check for updates** gets the newest lists and installs a newer version of the program if there is one, and **Auto update: On** lets the daily run do it by itself. Every download is checked against its published checksum first, and only the program is replaced: your `data` folder is never touched. The Thunderbird add-on and the browser button update themselves.
 
 ## Uninstall
 

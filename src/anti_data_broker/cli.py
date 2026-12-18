@@ -51,7 +51,7 @@ COMMANDS = [
     ('teach', 'it misread a reply: tell it what a few words meant, and it reads the next one itself', [('kind', {}), ('phrase', {})]),
     ('auto', 'the whole routine in one command; put it on a schedule', [('--limit', dict(type=int, default=20, help='how many new letters each run (default 20)')), ('--send', dict(action='store_true', help='also send, using the app password in FDB_SMTP_PASS')), ('--inbox', dict(action='store_true', help='also read replies from your mailbox, with the same app password'))]),
     ('inbox', 'read the brokers\' replies straight from your own mailbox; it only looks', []),
-    ('update', 'look for a newer version on GitHub and install it; "check" only looks; "on" or "off" sets Auto update', [('switch', dict(nargs='?', default='', choices=['', 'check', 'on', 'off']))]),
+    ('update', 'bring the lists up to date, and install a newer version from GitHub if there is one; "check" only looks for a newer version; "on" or "off" sets Auto update', [('switch', dict(nargs='?', default='', choices=['', 'check', 'on', 'off']))]),
     ('password', 'is a password of yours in a known leak? only 5 characters of its fingerprint leave your computer', []),
     ('bring-over', 'copy the records of an earlier version into this folder', [('--from', dict(dest='old', default='', help='the earlier data folder (default: ~/.fuck_data_brokers)'))]),
     ('install', 'Windows: the guided setup Setup.cmd runs', [('--limit', dict(type=int, default=40, help='new letters a day (default 40)')), ('--at', dict(default='09:00', help='time of the daily run (default 09:00)')), ('--remove', dict(action='store_true', help='stop the daily run, remove the shortcut, forget the app password')),
@@ -147,7 +147,7 @@ def clicked_on(args):
 def run_command(args):
     state = storage.load()
     kept = history.before(state, clicked_on(args)) if args.command in UNDOABLE else {}
-    if args.command not in ('brokers', 'auto'):  # these two bring the list up to date themselves, and say what came new
+    if args.command not in ('brokers', 'auto') and not (args.command == 'update' and not args.switch):  # these bring the list up to date themselves, and say what came new
         roster.keep_current(state)
     run = {
         'setup': lambda: commands.do_setup(state), 'brokers': lambda: commands.do_import(state), 'chase': lambda: commands.do_chase(state), 'status': lambda: report.show(state), 'more': lambda: commands.do_more(state),

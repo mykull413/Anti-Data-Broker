@@ -31,7 +31,7 @@ RUN_TIMEOUT = 900  # seconds; a long send can take a while, at two seconds an em
 # What the buttons may run, and what each one takes. Nothing else is ever run.
 INT, TEXT, REF, FLAG = 'int', 'text', 'ref', 'flag'
 COMMANDS = {
-    'status': {}, 'extension': {}, 'inbox': {}, 'saved': {}, 'chase': {}, 'brokers': {}, 'more': {},
+    'status': {}, 'extension': {}, 'inbox': {}, 'saved': {}, 'chase': {}, 'more': {},
     'letters': {'limit': INT, 'match': TEXT},
     'send': {'limit': INT},
     'auto': {'limit': INT, 'send': FLAG, 'inbox': FLAG},
@@ -664,7 +664,7 @@ th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;le
 tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
 .pill.done,.pill.no_record{color:var(--good)}.pill.verify_email{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.bounced,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
-.detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.log{margin:6px 0;font-size:13px}.logline{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.logline button.view{padding:1px 10px;font-size:12px;flex:none}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
+.detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.log{margin:6px 0;font-size:13px}.logline{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:2px 6px;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.logline:hover,.logline:focus-within{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 3px 0 var(--accent)}.logline button.view{padding:1px 10px;font-size:12px;flex:none}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .busy{display:none;align-items:center;gap:10px;margin:0 0 8px;font-size:13px;color:var(--muted)}.busy.on{display:flex}
@@ -715,9 +715,8 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
   <div class="card">
     <div class="group"><h2>Tools</h2>
       <div class="row"><button class="primary" onclick="go('auto',{limit:v('al'),send:true,inbox:true},'Write, send and read mail now: the same as the daily run?')">Run the Daily Task Now</button><label for="al">Max</label><input class="num" id="al" value="40"></div>
-      <div class="row"><button onclick="go('inbox')">Check inbox for replies</button><button onclick="go('chase')">Chase late brokers</button></div>
+      <div class="row"><button onclick="go('inbox')">Check inbox for replies</button><button onclick="go('chase')">Chase late brokers</button><button onclick="go('status')">Status</button></div>
       <div class="row"><button onclick="go('letters',{limit:v('ll')})">Write letters</button><label for="ll">Max</label><input class="num" id="ll" value="20"><button onclick="go('send',{limit:v('sl')},'Send the letters waiting to go?')">Send waiting letters</button><label for="sl">Max</label><input class="num" id="sl" value="40"></div>
-      <div class="row"><button onclick="go('brokers')">Refresh the broker list</button><button onclick="go('status')">Status</button></div>
     </div>
     <div class="group"><h2>Forms</h2>
       <div class="row"><button onclick="page('forms.html')">Open forms page</button><button onclick="page('send.html')">Open send page</button></div>
@@ -760,7 +759,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
     </div>
     <div class="group"><h2>You and the tool</h2>
       <div class="row"><button onclick="win('setup')">Edit my details</button></div>
-      <div class="row"><button onclick="go('more')">Free official steps</button><button onclick="go('update',{},'Look for a newer version and install it if there is one?')">Check for updates</button><button id="autobtn" onclick="go('update',{switch:data.update.auto?'off':'on'})">Auto update: Off</button></div>
+      <div class="row"><button onclick="go('more')">Free official steps</button><button onclick="go('update',{},'Get the newest lists, and install a newer version of the program if there is one?')">Check for updates</button><button id="autobtn" onclick="go('update',{switch:data.update.auto?'off':'on'})">Auto update: Off</button></div>
     </div>
   </div>
 </aside>

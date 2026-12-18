@@ -9,7 +9,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, mailsetup, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbridge, tracker
+from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, mailsetup, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbridge, tracker, updater
 
 
 def pick_place(default, guess=''):
@@ -156,6 +156,8 @@ def do_setup(state):
 def do_import(state):
     print('\nLoading brokers from public registries and reviewed sources...')
     result = roster.load_brokers(state)
+    if result['pulled'] or updater.repo():
+        print(result['pulled'] or 'The lists on GitHub have nothing newer.')
     print('Loaded {in_registry:,} entries from {from}.'.format(**result))
     print('New to your list: {new:,} | With an email address: {with_email:,} | Removed: {dropped:,}'.format(**result))
     print(registry.REGISTRY_CREDIT)
@@ -339,12 +341,16 @@ def version_line():
 
 
 def do_update(state, switch=''):
-    """Check for updates (and install one), only look, or turn Auto update on or off. Updates come from the project's
-    GitHub releases, named in data/update.json; a copy with none set says so and changes nothing."""
-    from . import updater  # only here: nothing else needs it
+    """Check for updates: bring the lists up to date, then install a newer version of the program if there is one. Or only
+    look for one ("check"), or turn Auto update on or off. New versions come from the project's GitHub releases, named in
+    data/update.json; a copy with none set says so and keeps the program it has."""
     if switch in ('on', 'off'):
         print(updater.set_auto(state, switch == 'on'))
         return
+    if switch != 'check':
+        if attempt(lambda: do_import(state)):  # the lists you have still work, and the program is looked at all the same
+            print('The lists were not brought up to date.')
+        print()
     if not updater.repo():
         print('This is Anti Data Broker ' + VERSION + '. No update source is set for this copy, so it cannot look for a newer one.\n'
               'A newer copy comes from whoever gave you this one.')
