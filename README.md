@@ -17,7 +17,7 @@ Anti Data Broker does that for you on your Windows PC. It writes each broker a d
 ## Get started
 
 1. Download **AntiDataBroker.zip**, right-click it and choose **Extract All**.
-2. Move the **AntiDataBroker** folder somewhere you keep things, such as Documents. Not Downloads, and preferably not a OneDrive folder.
+2. Move the **AntiDataBroker** folder where you want it installed, such as Documents, Desktop or User. Not in Program Files, Downloads and preferably not a OneDrive folder.
 3. Double-click **Setup.cmd**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 
 Setup asks for your name, your email addresses and where you live, sets up the sending mailbox, schedules a daily run, and puts an **Anti Data Broker** shortcut on your desktop. That is all: from then on it works by itself.
