@@ -105,7 +105,7 @@ If you break these rules, you alone are responsible for what follows. The mainta
 - If you connect an AI assistant, what it sees goes to the company that runs it.
 - If you use a button that opens your email or a company's web form, that website receives what you send it.
 
-**The repository's automated jobs.** Jobs in this repository run on GitHub Actions. They read California's public registry, look up the mail records of the companies' email domains through two public DNS services (Cloudflare and Google), read a public directory of companies and open an issue listing ones a person should check, and run the tests. They handle no user's personal information.
+**The repository's automated jobs.** The only job in this repository runs the tests on GitHub Actions each time code is pushed. It handles no user's personal information.
 
 **Public threads.** Issues, pull requests and comments in this repository are public. Never put your own or anyone else's personal information in them. The maintainers see only what is posted publicly and what GitHub shows the owner of a repository. They may edit or delete any post that contains personal information.
 

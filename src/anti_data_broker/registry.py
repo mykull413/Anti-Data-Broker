@@ -255,7 +255,7 @@ def usable(brokers):
 
 
 def write_list(file, files=None):
-    """Used by the scheduled GitHub Action: rebuild brokers.json from every source and say what changed."""
+    """The update-list command: rebuild brokers.json from every source and say what changed, before a release."""
     target = Path(file)
     old = json.loads(target.read_text(encoding='utf-8')) if target.exists() else {}
     new, problems = gather(old, files=files)
