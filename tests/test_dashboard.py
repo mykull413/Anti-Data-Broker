@@ -63,6 +63,20 @@ class RunTest(FdbCase):
             dashboard.run('status', {}, runner=self.fake([]))
         self.assertEqual(after.call_count, 1, 'only the daily task looks')
 
+    def test_run_the_daily_task_now_goes_in_the_daily_run_log_and_the_newest_run_shows(self):
+        log = storage.daily_log()
+        log.write_text('==== 2026-12-18T09:00:02  auto --limit 40 --send --inbox\nthe morning run\n==== exit code 0\n', encoding='utf-8')
+        self.assertIn('the morning run', dashboard.latest_log()['text'])
+        before = dashboard.stamp()
+        with mock.patch.object(dashboard.updater, 'after_run', return_value=''):
+            dashboard.run('auto', {'limit': 5}, runner=self.fake([]))
+        self.assertNotEqual(dashboard.stamp(), before, 'an open page sees it')
+        shown = dashboard.latest_log()['text']
+        self.assertRegex(shown, r'^==== \S+  auto --limit 5\ndone\n==== exit code 0$')
+        self.assertIn('the morning run', log.read_text(encoding='utf-8'), 'kept in the file')
+        dashboard.run('status', {}, runner=self.fake([]))
+        self.assertEqual(dashboard.latest_log()['text'], shown, 'only the daily task is logged')
+
     def test_a_pasted_reply_goes_through_a_file_that_is_removed(self):
         seen, files = [], []
 

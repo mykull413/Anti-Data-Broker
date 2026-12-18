@@ -149,6 +149,7 @@ def mail(state, message):
     reader = bridge(state).setdefault('addresses', {}).setdefault(address, {})
     reader.update(last_read=int(clock.now()), problem='')
     if found:
+        bridge(state)['replies'] = bridge(state).get('replies', 0) + len(found)  # for the daily run's total
         log('Read from ' + address + ':\n  ' + '\n  '.join(found))
         bridge(state)['found'] = (bridge(state).get('found') or [])[-49:] + [clock.day(clock.now()) + ' ' + line for line in found][-50:]
         for line in found:
@@ -218,6 +219,7 @@ def sent(state, message):
         ask['limit'] = max(0, ask.get('limit', 0) - 1)
     bridge(state)['problem'] = ''
     bridge(state)['last_sent'] = int(clock.now())
+    bridge(state)['sent'] = bridge(state).get('sent', 0) + 1  # for the daily run's total
     log('Sent through Thunderbird: ' + ', '.join(done))
     news(state, 'Sent: ' + ', '.join(done), 'sent')
     return {'ok': True}
@@ -257,6 +259,7 @@ def news(state, line, kind='read'):
 
 # --- Rounds you asked for: Check inbox and Send act now, as with Gmail, and wait to show what Thunderbird did ----------
 
+DAILY = None  # in a daily run: its own counts, to add what Thunderbird read and sent once it is done
 ASKED = None  # when this run asked for a round, if it did: the command waits for it once it lets go of the state
 
 
@@ -298,14 +301,17 @@ def done(state, message):
     return {'ok': True}
 
 
-def wait_for_round(asked, write=print, limit=WAIT, load=storage.load, sleep=time.sleep, start=None):
+def wait_for_round(asked, write=print, limit=WAIT, load=storage.load, sleep=time.sleep, start=None, quiet=False):
     """After a command asked for a round and let go of the state: wait for Thunderbird to do it, and say what it read
-    and sent. Thunderbird is started, minimised, if it is not open. Never longer than `limit` seconds."""
+    and sent. Thunderbird is started, minimised, if it is not open. Never longer than `limit` seconds.
+    `quiet`, for the daily run, says only what went wrong: what Thunderbird read and sent is in the run's own
+    counts. It waits on for as long as letters keep going out."""
     note = (start or start_minimised)()
-    if note:
+    if note and not (quiet and note == STARTED):
         write(note)
-    write('Asked Thunderbird to read' + (' and send' if 'send' in ((load().get('tb_wake') or {}).get('what') or []) else '') + ' now. Waiting for it (up to ' + str(limit // 60) + ' minutes)...')
-    until = time.monotonic() + limit
+    if not quiet:
+        write('Asked Thunderbird to read' + (' and send' if 'send' in ((load().get('tb_wake') or {}).get('what') or []) else '') + ' now. Waiting for it (up to ' + str(limit // 60) + ' minutes)...')
+    until, gone = time.monotonic() + limit, None
     while True:
         try:
             info = load().get('thunderbird') or {}
@@ -313,12 +319,15 @@ def wait_for_round(asked, write=print, limit=WAIT, load=storage.load, sleep=time
             info = {}
         if (info.get('round_started') or 0) >= asked and (info.get('round_done') or 0) >= (info.get('round_started') or 0):
             break
+        if quiet and info.get('sent', 0) != gone:
+            until, gone = time.monotonic() + limit, info.get('sent', 0)
         if time.monotonic() >= until:
             write('Thunderbird has not finished yet. It carries on by itself; what it reads and sends shows on the dashboard.')
             return False
         sleep(2)
     lines = [n['line'] for n in info.get('news') or [] if n.get('at', 0) >= asked]
-    write('Thunderbird: ' + ('\n\n'.join(lines) if lines else 'nothing new about your requests.'))
+    if not quiet:
+        write('Thunderbird: ' + ('\n\n'.join(lines) if lines else 'nothing new about your requests.'))
     if info.get('problem'):
         write(info['problem'])
     return True
@@ -326,10 +335,44 @@ def wait_for_round(asked, write=print, limit=WAIT, load=storage.load, sleep=time
 
 def follow_up(write=print):
     """Called by a command once it let go of the state: if it asked Thunderbird for a round, wait for it."""
-    global ASKED
-    asked, ASKED = ASKED, None
-    if asked is not None:
+    global ASKED, DAILY
+    asked, daily, ASKED, DAILY = ASKED, DAILY, None, None
+    if asked is None:
+        return
+    if not daily:
         wait_for_round(asked, write)
+        return
+    wrong = []  # said after the counts
+    wait_for_round(asked, wrong.append, quiet=True)
+    if daily['done']:
+        try:
+            state = storage.load()
+            daily['done']['waiting_to_send'] = len(records.unsent(state))
+            daily['show'](daily['done'], bridge(state).get('sent', 0) - daily['sent'])
+        except errors.Oops as problem:
+            daily['show'](daily['done'])
+            wrong.append('What Thunderbird sent is not counted: ' + str(problem))
+    for line in wrong:
+        write(line)
+    if daily['read'] is not None:
+        count = daily['read']
+        try:
+            count += through_thunderbird()
+        except errors.Oops:  # your records are busy: Thunderbird's are counted in the next daily run
+            pass
+        write(inbound.replies_line(count))
+
+
+def through_thunderbird():
+    """For the daily run's count: the replies Thunderbird read since the last daily run (it reads every ten minutes, so
+    most came in before this run asked). What it reads later counts for the next one."""
+    with storage.one_at_a_time(wait=60):
+        state = storage.load()
+        info = bridge(state)
+        count = info.get('replies', 0) - info.get('replies_told', 0)
+        info['replies_told'] = info.get('replies', 0)
+        storage.save(state)
+    return count
 
 
 SAVES = ('report', 'hello', 'mail', 'outgoing', 'sent', 'send_failed', 'begin', 'done')
@@ -528,6 +571,9 @@ def running(run=subprocess.run):
     return 'thunderbird.exe' in (done.stdout or '').lower()
 
 
+STARTED = 'Thunderbird was started, minimised, to read and send for you.'
+
+
 def start_minimised(run=subprocess.run, popen=subprocess.Popen):
     """Start Thunderbird minimised, if it is installed and not running already. Returns a note, or ''."""
     exe = thunderbird_exe()
@@ -544,7 +590,7 @@ def start_minimised(run=subprocess.run, popen=subprocess.Popen):
         popen([str(exe)], startupinfo=info, close_fds=True)
     except OSError as problem:
         return 'Thunderbird would not start: ' + str(problem)[:120]
-    return 'Thunderbird was started, minimised, to read and send for you.'
+    return STARTED
 
 
 def status(state):

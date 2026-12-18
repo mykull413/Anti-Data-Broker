@@ -13,7 +13,7 @@ import http.client
 import re
 import urllib.error
 
-from . import addresses, clock, errors, formcheck, pages, records, replies, timings
+from . import addresses, clock, errors, formcheck, inbound, pages, records, replies, timings
 
 LOOKS = 10  # pages read in one go, at most, for each of the two checks
 
@@ -124,6 +124,8 @@ def look_ahead(state):
     lines = []
     for item in find_better_addresses(state):
         lines.append(item['broker'] + ': your letter bounced, and their website gives ' + item['address'] + ' for privacy matters. Press "Write again" to send it there.')
+    for name in inbound.read_confirms_again(state):
+        lines.append(name + ': their mail sends you to their form, not to a link to confirm. It is ' + pages.forms_place() + '.')
     for item in warn_forms(state):
         lines.append(item['broker'] + ': ' + ' '.join(WARNINGS[k] for k in item['kinds']) + ' It is ' + pages.forms_place() + '.')
     return lines

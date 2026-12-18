@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import VERSION, addresses, clock, errors, records, timings
+from . import VERSION, addresses, clock, errors, person, records, templates, timings
 
 
 # Companies that run privacy request forms for many brokers. A link in a broker's reply is kept, and a form page is
@@ -241,8 +241,9 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
     panel and other data, job applicants), is followed to the one for you, whether it was their form link or the link
     their policy gave."""
     found, watch = [], timings.Stopwatch('privacy pages read for form links')
+    asks = lambda r: records.form_waiting(r) or r['state'] == 'bounced' and r.get('bounced_to')  # a dead address: is there a form instead?
     page_of = lambda address: watch.timed('page from their site', read or read_page, address, broker)
-    for request in [r for r in state['requests'].values() if records.form_waiting(r) and not r.get('policy_read') and r['broker'] not in state.get('skip', [])
+    for request in [r for r in state['requests'].values() if asks(r) and not r.get('policy_read') and r['broker'] not in state.get('skip', [])
                     and (looks_like_policy(request_form(state, r)) or on_their_own_site(request_form(state, r), state['brokers'][r['broker']]))][:most]:
         broker, url = state['brokers'][request['broker']], request_form(state, request)
         request['policy_read'] = clock.day(clock.now())
@@ -270,6 +271,8 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
             link = chosen
         if link:
             request['form_url'] = link
+            if request['state'] == 'bounced':
+                after_bounce(state, request)
             records.log(request, ('Their form link was a page of several forms; the one for you is ' + link + '.') if chosen else (
                 'Their form link was their ' + ('home page' if policy else 'privacy policy') + '; the request form '
                 + ('their privacy policy ' if policy else 'it ') + 'links to is ' + link + '.'))
@@ -277,7 +280,14 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
         elif policy:
             request['form_url'] = policy
             records.log(request, 'Their form link was their home page; their privacy policy is ' + policy + ', and it links no form.')
-            found.append({'ref': request['ref'], 'broker': broker['name'], 'form': policy})
+            if request['state'] != 'bounced':
+                found.append({'ref': request['ref'], 'broker': broker['name'], 'form': policy})
+    for request in state['requests'].values():  # put among the forms by an older version, with no form to fill in
+        dead = str(request.get('bounced_to') or '').lower()
+        if (dead and request['state'] == 'form' and request.get('policy_read') and not known_form(state, request) and request['broker'] not in state.get('skip', [])
+                and dead == str(state['brokers'][request['broker']].get('email') or '').lower() and not any('Reply: use_form' in line for line in request['log'])):
+            after_bounce(state, request)
+            records.log(request, 'No form found on their website, so this is down as a dead address.')
     if watch.steps and read is None:  # pages really fetched: those take time too
         watch.write()
     return found
@@ -490,6 +500,23 @@ def check_form(url, broker, read=None):
 def request_form(state, request):
     """The form for this request: the one their reply named, or their privacy page."""
     return request.get('form_url') or addresses.form_url(state['brokers'][request['broker']])
+
+
+def known_form(state, request):
+    """Their form, when one is known: '' when all there is on record is their privacy policy or their home page."""
+    url = request_form(state, request)
+    return '' if not url or looks_like_policy(url) or home_page(url, state['brokers'][request['broker']]) else url
+
+
+def after_bounce(state, request):
+    """The address is dead: their form if one is known, otherwise a dead address. The next inbox check looks on their
+    website for a form and for another address."""
+    if known_form(state, request):
+        request.update(state='form', via='form', body=templates.form_text(person.need_profile(state), request['law'], request['ref']))
+    else:
+        request['state'] = 'bounced'
+        for old in ('via', 'verify_link', 'before_verify'):
+            request.pop(old, None)
 
 
 def form_check(state, ref, url=''):

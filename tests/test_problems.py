@@ -5,7 +5,7 @@ import contextlib
 import io
 import urllib.error
 
-from anti_data_broker import cli, dashboard, errors, formwatch, history, records, replies, storage, templates, tracker
+from anti_data_broker import cli, dashboard, errors, formcheck, formwatch, history, inbound, keep, records, replies, storage, templates, tracker
 
 from .support import FdbCase
 
@@ -18,8 +18,9 @@ class ProblemsTest(FdbCase):
             code = cli.main(list(argv))
         return code, out.getvalue()
 
-    def bounced(self):
+    def bounced(self, page='https://www.broker1.example.com/privacy-request'):
         request = self.sent_request()
+        self.state['brokers'][request['broker']]['rights_url'] = page
         replies.read_reply(self.state, request['ref'], 'Mail delivery failed: user unknown. The address could not be found.')
         return self.state['requests'][request['ref']]
 
@@ -40,6 +41,70 @@ class ProblemsTest(FdbCase):
         self.assertEqual([i['to'] for i in records.unsent(self.state)], ['dsr@broker1.example.com'])
         self.assertNotIn('better_address', request)
         self.assertEqual(dashboard.warned(self.state, request['ref'])['better'], '')
+
+    def test_a_bounce_is_a_dead_address_unless_they_have_a_real_form(self):
+        self.assertEqual(self.bounced()['state'], 'form', 'a form is known')
+
+    def test_a_privacy_policy_is_not_a_form_to_fill_in_after_a_bounce(self):
+        policy = 'https://docs.broker1.example.com/trust/privacy'
+        request = self.bounced(policy)
+        self.assertEqual((request['state'], request.get('via')), ('bounced', None))
+        page = '<p>Write to <a href="mailto:dsr@broker1.example.com">us</a>.</p>'
+        self.assertEqual(formcheck.find_forms_in_policies(self.state, read=lambda url, whose: page), [])
+        formwatch.find_better_addresses(self.state, read=lambda url, whose: page)
+        self.assertEqual(request['state'], 'bounced')
+        storage.save(self.state)
+        row = next(r for r in dashboard.snapshot()['requests'] if r['ref'] == request['ref'])
+        self.assertEqual((row['status'], row['form_waiting']), ('Dead Address', False))
+        self.assertIn('dsr@broker1.example.com', row['note'])
+        self.assertIn('again', row['can'])
+        # One an older version put among the forms is put right, once its policy was read and named none.
+        request.update(state='form', via='form')
+        formcheck.find_forms_in_policies(self.state, read=lambda url, whose: page)
+        self.assertEqual((request['state'], request.get('via')), ('bounced', None))
+        # Where they sent you to a form themselves, it stays one.
+        request.update(state='form', via='form')
+        request['log'].append('2026-12-18  Reply: use_form.')
+        formcheck.find_forms_in_policies(self.state, read=lambda url, whose: page)
+        self.assertEqual(request['state'], 'form')
+
+    def test_a_form_found_in_their_policy_after_a_bounce_is_one_to_fill_in(self):
+        request = self.bounced('https://www.broker1.example.com/privacy-policy')
+        self.assertEqual(request['state'], 'bounced')
+        page = '<a href="https://www.broker1.example.com/opt-out-request">Submit a privacy request form</a>'
+        found = formcheck.find_forms_in_policies(self.state, read=lambda url, whose: page)
+        self.assertEqual([f['form'] for f in found], ['https://www.broker1.example.com/opt-out-request'])
+        self.assertEqual((request['state'], request['via']), ('form', 'form'))
+        self.assertIn(request['ref'], request['body'])
+
+    ASKS_FOR_FORM = ('To verify the email addresses you listed, please submit a separate\nrequest for each address at\nhttps://privacyrequest.broker1.example.com/remove [1] '
+                     'and complete the\nemail verification step for each one. If you have trouble receiving a verification code, please reply here.')
+
+    def test_mail_that_sends_you_to_their_form_is_not_a_confirm_your_email(self):
+        request = self.sent_request()
+        self.assertEqual(replies.classify(self.ASKS_FOR_FORM), 'click_link', 'what misled it')
+        self.assertEqual(replies.read_reply(self.state, request['ref'], self.ASKS_FOR_FORM)['kind'], 'use_form')
+        self.assertEqual((request['state'], request['form_url']), ('form', 'https://privacyrequest.broker1.example.com/remove'))
+
+    def test_a_real_confirm_link_still_is_one(self):
+        for text in ('Please click the link to verify your email: https://www.broker1.example.com/verify?t=1',
+                     self.ASKS_FOR_FORM + ' Or confirm it here: https://www.broker1.example.com/confirm?t=1',
+                     self.ASKS_FOR_FORM.replace('broker1.example.com', 'elsewhere.example.net')):
+            request = self.sent_request()
+            self.assertEqual(replies.read_reply(self.state, request['ref'], text)['kind'], 'click_link', text)
+        request = self.sent_request()
+        request['log'].append('2026-12-18  Form submitted. They have until 2027-02-01.')
+        self.assertEqual(replies.read_reply(self.state, request['ref'], self.ASKS_FOR_FORM)['kind'], 'click_link', 'the form went in: this is about it')
+
+    def test_one_misread_before_moves_to_the_forms_at_the_next_check(self):
+        request = self.sent_request()
+        raw = ('From: privacy@broker1.example.com\nSubject: Re: ' + request['ref'] + '\nMessage-ID: <m1@broker1.example.com>\n\n' + self.ASKS_FOR_FORM).encode()
+        keep.keep(self.state, request['ref'], raw, ident='<m1@broker1.example.com>', kind='click_link', how='domain')
+        request.update(state='verify_email', verify_link='', before_verify='form', via='form')
+        self.assertEqual(inbound.read_confirms_again(self.state), ['Example Broker 1'])
+        self.assertEqual((request['state'], request['form_url'], 'before_verify' in request), ('form', 'https://privacyrequest.broker1.example.com/remove', False))
+        self.assertEqual(request['replies'][-1]['kind'], 'use_form')
+        self.assertEqual(inbound.read_confirms_again(self.state), [])
 
     def test_no_address_is_looked_for_once_the_form_went_in_or_you_changed_it(self):
         page = '<p>dsr@broker1.example.com</p>'

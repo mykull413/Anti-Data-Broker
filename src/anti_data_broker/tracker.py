@@ -126,13 +126,13 @@ def to_send(state, limit=20):
 def record_send(state, item, bounced=False):
     """One letter went out (its Message-ID in item['message_id']), or its address was refused. Recorded and saved at
     once, whichever way it was sent. Returns what to list as done."""
-    profile, done = person.need_profile(state), []
-    request = state['requests'][item['ref']]
+    person.need_profile(state)
+    done, request = [], state['requests'][item['ref']]
     if bounced:  # as a bounce reply: their form if they have one, otherwise the address is dead
         records.clear_mail(state, lambda m: m['ref'] == item['ref'], sent=False)
         request['bounced_to'] = item['to']
         request.pop('address_looked', None)
-        request.update(state='form', via='form', body=templates.form_text(profile, request['law'], item['ref'])) if addresses.form_url(state['brokers'][request['broker']]) else request.update(state='bounced')
+        formcheck.after_bounce(state, request)
         records.log(request, 'Bounced: ' + item['to'] + ' does not exist.')
         done.append(item['ref'] + ' (bounced: ' + item['to'] + ' does not exist)')
     else:
@@ -329,7 +329,8 @@ def routine(state, limit=20, send=False, read=False):
     if read:
         try:
             missing = []
-            done['notes'].append(str(len(inbound.inbox(state, missing=missing))) + ' new replies read from your mailbox.')
+            done['replies_read'] = len(inbound.inbox(state, missing=missing))
+            done['notes'].append(inbound.replies_line(done['replies_read']))
             done['notes'] += [item['broker'] + ': the request form inside their privacy policy is now ' + pages.forms_place() + '.' for item in formcheck.find_forms_in_policies(state)]
             done['notes'] += formwatch.look_ahead(state)
             if missing:

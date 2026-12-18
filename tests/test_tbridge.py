@@ -191,6 +191,75 @@ class HostTests(BridgeCase):
         person.set_profile(self.state, 'Avery Exampleton', GMAIL, 'Sampleville', 'CA', 'USA', 'california')
         self.assertIsNone(tbridge.wake_up(self.state, 'read'), 'nothing goes through Thunderbird: nothing to wait for')
 
+    def test_the_daily_run_counts_its_own_replies_and_thunderbirds_in_one_total(self):
+        from anti_data_broker import commands
+        requests = tracker.prepare(self.state, 2)
+        tracker.mark_sent(self.state, [r['ref'] for r in requests])
+
+        def arrives(number, request):
+            raw = raw_mail(self.state['brokers'][request['broker']]['email'], 'Re: ' + request['ref'], 'We have received your request.', '<reply-' + str(number) + '@broker.example.com>')
+            self.ask('mail', account=YAHOO, items=[{'raw': base64.b64encode(raw).decode()}])
+            self.assertEqual(self.state['thunderbird']['replies'], number)
+
+        def daily(during=lambda: None):
+            def round_now():  # Thunderbird reads while the command waits
+                self.state = storage.load()
+                during()
+                self.ask('begin')
+                self.ask('done')
+                storage.save(self.state)
+                return tbridge.STARTED
+            with mock.patch('builtins.print') as said, mock.patch.object(inbound, 'inbox', return_value=[{}, {}]), mock.patch.object(tbridge, 'start_minimised', round_now), \
+                    mock.patch.object(tracker.roster, 'load_brokers', return_value={'new': 0}):
+                commands.do_auto(self.state, 1, False, True)
+                storage.save(self.state)
+                tbridge.follow_up(said)
+            self.state = storage.load()
+            text = '\n'.join(str(call.args[0]) for call in said.call_args_list if call.args)
+            self.assertNotIn('Thunderbird', text)
+            return [line for line in text.splitlines() if 'read from' in line]
+
+        arrives(1, requests[0])  # between two daily runs
+        self.assertEqual(daily(lambda: arrives(2, requests[1])), ['4 new replies read from your mailboxes.'])
+        self.assertEqual(daily(), ['2 new replies read from your mailboxes.'], 'each counted once')
+
+    def test_the_daily_run_counts_letters_thunderbird_sent_in_its_sent_line(self):
+        from anti_data_broker import commands
+        tracker.prepare(self.state, 3)
+
+        def daily(sends, fails=False):
+            def round_now():  # Thunderbird sends while the command waits
+                self.state = storage.load()
+                self.ask('begin')
+                for number in range(sends):
+                    letter = self.ask('outgoing')['letter']
+                    self.ask('sent', ref=letter['ref'], label=letter['label'], headerMessageId='m' + str(number) + letter['ref'] + '@yahoo.example')
+                if fails:
+                    letter = self.ask('outgoing')['letter']
+                    self.ask('send_failed', ref=letter['ref'], label=letter['label'], error='Sending limit reached.')
+                self.ask('done')
+                storage.save(self.state)
+                return ''
+            with contextlib.redirect_stdout(io.StringIO()) as said, mock.patch.object(inbound, 'inbox', return_value=[]), mock.patch.object(tbridge, 'start_minimised', round_now), \
+                    mock.patch.object(tracker.roster, 'load_brokers', return_value={'new': 0}):
+                commands.do_auto(self.state, 0, True, True)
+                storage.save(self.state)
+                self.assertEqual(said.getvalue(), '', 'the counts wait for Thunderbird')
+                tbridge.follow_up()
+            self.state = storage.load()
+            return said.getvalue()
+
+        said = daily(2, fails=True)
+        self.assertRegex(said, r'(?m)^Sent: +2$')
+        self.assertRegex(said, r'(?m)^Waiting for you to send: 1$')
+        self.assertNotIn('Sent: req-', said)
+        self.assertNotIn(tracker.THUNDERBIRD_SENDS, said)
+        self.assertEqual(said.count('Sending limit reached'), 1, 'what went wrong is still said, once')
+        self.assertTrue(said.endswith('0 new replies read from your mailboxes.\n'), said)
+        said = daily(1)
+        self.assertRegex(said, r'(?m)^Sent: +1$', 'only what this run sent')
+        self.assertNotIn('Thunderbird', said)
+
     def test_you_can_send_and_read_your_gmail_through_thunderbird_and_switch_back(self):
         from anti_data_broker import commands, outbound, winsys
         person.set_profile(self.state, 'Avery Exampleton', GMAIL, 'Sampleville', 'CA', 'USA', 'california', email2=HOTMAIL)

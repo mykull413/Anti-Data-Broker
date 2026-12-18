@@ -352,6 +352,25 @@ NOT_VERIFY = r'unsubscribe|opt-?out of (?:e-?mail|marketing)|privacy[- ]?(?:poli
 SURVEY = r'\b(?:how would you rate|rate (?:our|your|the) (?:customer )?(?:service|support|experience)|satisfaction survey|customer satisfaction|tell us how we did|how did we do)\b'
 
 
+# "Please submit a separate request for each address at https://..." is their form, though the mail also talks of the
+# verification code the form sends (DealMachine's did).
+SUBMIT_AT = (r'\b(?:please|must|should|(?:need|have) to)\s+(?:\w+\s+){0,2}?(?:submit|complete|fill (?:out|in)|make|use)\b[^.!?]{0,80}\b(?:request|form|portal)s?\b'
+             r'[^.!?]{0,60}\b(?:at|via|through|using|on)\b[^.!?]{0,20}https://')
+
+
+def form_not_confirm(state, request, theirs, text, links):
+    """Whether mail that reads as "confirm your email" really sends you to their form: it says to submit a request at a
+    link, that link is a form of theirs, and it has no link to confirm with. Not once your form went in."""
+    broker = state['brokers'][request['broker']]
+    return (bool(re.search(SUBMIT_AT, theirs)) and not any(re.search(r'\bform submitted\b', line, re.I) for line in request['log'])
+            and verify_link(broker, links_of(text, links)) == ('', '')
+            and bool(formcheck.form_link(text, broker, person.for_broker(person.need_profile(state), broker), request['ref'])))
+
+
+def links_of(text, links):
+    return links if links is not None else [(url.rstrip('.,;:)]>\''), '') for url in re.findall(r'https://[^\s<>"]+', str(text))]
+
+
 def verify_link(broker, links):
     """The link to confirm your email, if it is on the broker's own website or a privacy-form service it uses: (link,
     host of a confirm link that goes anywhere else). The tool never opens it; you do, after a look at where it goes."""
@@ -403,6 +422,8 @@ def read_reply(state, ref, text, links=None):
     broker, kind = state['brokers'][request['broker']], classify(theirs, state.get('learned', ()))
     if kind == 'click_link' and re.search(SURVEY, theirs, re.I):
         kind = 'unclear'
+    if kind == 'click_link' and form_not_confirm(state, request, theirs, text, links):
+        kind = 'use_form'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}
     records.log(request, 'Reply: ' + kind + '.')
     if kind == 'bounced':  # the address it went to is dead: the next inbox check looks on their website for a better one
@@ -449,9 +470,11 @@ def read_reply(state, ref, text, links=None):
         # Their form already went in, so a second "use our form" reply changes nothing. Such a reply is often a new copy
         # of their autoreply, and a move back to the forms page asks for the form twice and restarts the clock.
         result['meaning'] = 'They point to their web form again, but it was already submitted, so nothing changes.'
-    elif kind in ('use_form', 'bounced') and addresses.form_url(broker):
+    elif kind == 'use_form' and addresses.form_url(broker) or kind == 'bounced' and formcheck.known_form(state, request):
         # You are right here, so filling their form beats arguing about it by email: the form they named, not just their home page.
         request.update(state='form', via='form', body=templates.form_text(profile, request['law'], ref))
+        request.pop('verify_link', None)
+        request.pop('before_verify', None)
         # The email's HTML links too: the text they show may be shortened (".../webform/ab12-..."), the link under it is whole.
         link = formcheck.form_link(str(text) + ''.join('\n' + url for url, _ in links or []), broker, person.for_broker(profile, broker), ref) if kind == 'use_form' else ''  # a link carrying your per-broker address is yours alone too
         if link:
@@ -465,9 +488,7 @@ def read_reply(state, ref, text, links=None):
     elif kind == 'click_link' and request['state'] not in SETTLED:
         # They want you to confirm your email first: the request waits on you. The link is kept only when it goes to
         # their own website (or the form service they use); you open it yourself from the dashboard.
-        if links is None:
-            links = [(url.rstrip('.,;:)]>\''), '') for url in re.findall(r'https://[^\s<>"]+', str(text))]
-        link, elsewhere = verify_link(broker, links)
+        link, elsewhere = verify_link(broker, links_of(text, links))
         if not link and request['state'] == 'verify_email' and request.get('verify_link'):  # a later mail with no usable link keeps the one you have
             link, elsewhere = request['verify_link'], ''
         if request['state'] != 'verify_email':  # what it goes back to once you confirm
@@ -479,7 +500,9 @@ def read_reply(state, ref, text, links=None):
             'Its link goes to ' + elsewhere + ', which is not their website, so it was not kept. Open the email yourself and check where it really goes before you click.' if elsewhere else
             'No link to their website was found in it. Open the email yourself, and click only a link that goes to their website.'))
         result['verify_link'] = link
-    elif kind in ('done', 'no_record', 'bounced'):
+    elif kind == 'bounced':
+        formcheck.after_bounce(state, request)
+    elif kind in ('done', 'no_record'):
         request['state'] = kind
         request.pop('verify_link', None)
         request.pop('before_verify', None)

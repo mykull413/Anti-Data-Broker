@@ -253,9 +253,7 @@ def look_for_update():
 
 def daily(limit=40):
     """One scheduled run, with no window: refresh, write, send, read replies, chase, all written to logs/auto-DATE.log."""
-    logs = storage.home() / 'logs'
-    logs.mkdir(parents=True, exist_ok=True)
-    log = logs / ('auto-' + time.strftime('%Y-%m-%d') + '.log')
+    log = storage.daily_log()
     words = ['auto', '--limit', str(int(limit)), '--send', '--inbox']
 
     def write(line):
@@ -266,9 +264,10 @@ def daily(limit=40):
 
     winsys.with_saved_password()
     if not os.environ.get('FDB_SMTP_PASS') and not mailboxes.main_via_thunderbird(storage.load()):
-        write(time.strftime('%Y-%m-%dT%H:%M:%S') + '  No saved app password: run Setup.cmd first. Running without sending.')
         words = words[:3]
     write('==== ' + time.strftime('%Y-%m-%dT%H:%M:%S') + '  ' + ' '.join(words))
+    if len(words) == 3:
+        write('No saved app password: run Setup.cmd first. Running without sending.')
     env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
     try:
         with subprocess.Popen(winsys.program(*words, windowless=True), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -288,7 +287,7 @@ def daily(limit=40):
         if note:
             write(note)
     cutoff = time.time() - LOG_DAYS * 86400
-    for old in logs.glob('auto-*.log'):
+    for old in log.parent.glob('auto-*.log'):
         try:
             if old.stat().st_mtime < cutoff:
                 old.unlink()

@@ -159,6 +159,13 @@ def one_at_a_time(wait=None):
             handle.close()  # closing the file lets go of the lock
 
 
+def daily_log():
+    """Today's log of the daily run: the scheduled one, and Run the Daily Task Now on the dashboard."""
+    folder = home() / 'logs'
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / ('auto-' + time.strftime('%Y-%m-%d') + '.log')
+
+
 def outbox(name):
     folder = home() / 'outbox'
     folder.mkdir(exist_ok=True)

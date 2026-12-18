@@ -98,7 +98,7 @@ Some brokers email you a link to **confirm your email** before they act. The **E
 ### When a form or address doesn't work
 
 - **Found for you.** Each inbox check reads a few pages on brokers' own websites, each page once:
-  - When a letter bounces, it looks in their privacy policy for a privacy address and offers **Write again to** that address.
+  - When a letter bounces, the broker is marked **Dead Address**, or goes to **Forms to Fill** if it has a form. The program also looks in their privacy policy for a privacy address and offers **Write again to** that address.
   - Each form waiting for you is read for anything that would stop you, and a warning shows with it: for residents of some states only, mentions an ID document, asks for your phone's advertising ID, or the page is gone.
 - **Something's wrong...** on each form, pick what happened:
   - **The form doesn't work** or **Their site blocks me**: your request goes by email instead and says so.

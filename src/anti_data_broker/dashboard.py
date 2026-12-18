@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -205,6 +206,7 @@ def run(command, given, runner=subprocess.run):
         line = ['reply'] + ([arguments('sent', {'ref': given['ref']})[1]] if given.get('ref') else []) + [reply_file]  # a bad reference is refused here
     if not running.acquire(timeout=1):
         raise errors.Oops('Another button is still at work. Wait for it to finish.')
+    started = time.strftime('%Y-%m-%dT%H:%M:%S')
     try:
         done = runner(tool_command(line), cwd=str(PROJECT), env=child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                       stderr=subprocess.STDOUT, timeout=RUN_TIMEOUT, encoding='utf-8', errors='replace', creationflags=NO_WINDOW)
@@ -212,9 +214,13 @@ def run(command, given, runner=subprocess.run):
         if command == 'auto':  # Run the Daily Task Now does what the scheduled run does, the update check included
             said = updater.after_run()
             output += ('\n\n' + said) if said else ''
+            log_run(started, line, output, 'exit code ' + str(done.returncode))
         return {'command': ' '.join(line[:1] + [w for w in line[1:] if w != reply_file]), 'code': done.returncode, 'output': output}
     except subprocess.TimeoutExpired:
-        return {'command': line[0], 'code': 1, 'output': 'It took longer than ' + str(RUN_TIMEOUT // 60) + ' minutes and was stopped. Whatever it finished is recorded.'}
+        output = 'It took longer than ' + str(RUN_TIMEOUT // 60) + ' minutes and was stopped. Whatever it finished is recorded.'
+        if command == 'auto':
+            log_run(started, line, output, 'stopped')
+        return {'command': line[0], 'code': 1, 'output': output}
     finally:
         running.release()
         if reply_file:
@@ -222,6 +228,15 @@ def run(command, given, runner=subprocess.run):
                 os.remove(reply_file)
             except OSError:
                 pass
+
+
+def log_run(started, line, output, ended):
+    """Run the Daily Task Now goes in the daily run's log, as the scheduled run does."""
+    try:
+        with open(storage.daily_log(), 'a', encoding='utf-8') as out:
+            out.write('==== ' + started + '  ' + ' '.join(line) + '\n' + output + '\n==== ' + ended + '\n')
+    except OSError:  # the run itself is done, and its output is on the page
+        pass
 
 
 def open_window(name, address=''):
@@ -277,13 +292,16 @@ def next_run():
 
 
 def latest_log(lines=60):
+    """The newest run in the newest log; the runs before it stay in the file."""
     folder = storage.home() / 'logs'
     logs = sorted(folder.glob('auto-*.log')) if folder.is_dir() else []
     if not logs:
         return {'name': '', 'text': ''}
     raw = logs[-1].read_bytes()
     text = raw.decode('utf-16', 'replace') if raw[:2] in (b'\xff\xfe', b'\xfe\xff') else raw.decode('utf-8-sig', 'replace')
-    return {'name': logs[-1].name, 'text': '\n'.join(text.replace('\x00', '').splitlines()[-lines:])}
+    shown = text.replace('\x00', '').splitlines()
+    starts = [n for n, line in enumerate(shown) if re.match(r'==== \d{4}-\d\d-\d\dT', line)]
+    return {'name': logs[-1].name, 'text': '\n'.join(shown[starts[-1] if starts else 0:][-lines:])}
 
 
 def your_info(profile):
@@ -344,6 +362,8 @@ def status_words(row):
 
 def state_note(row):
     """The explanation for a request row's status."""
+    if row['state'] == 'bounced' and row.get('better'):
+        return 'The email to them bounced, so the address no longer works. Their website gives ' + row['better'] + ' for privacy matters: press Manage, then Write again, to send your letter there.'
     return STATE_NOTES['late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
 
 
@@ -389,7 +409,7 @@ def broker_statuses(state, latest):
         out.append({'key': key, 'ref': row['ref'] if row else '', 'company': broker['name'], 'status': status, 'kind': kind, 'note': note,
                     'sent': row['sent'] if row else '', 'due': row['due'] if row else '', 'theirs': row['theirs'] if row else '',
                     'to': broker.get('email', ''), 'site': addresses.web_address(broker.get('website')) or '',
-                    'form': row['form'] if row else '', 'queued': row['queued'] if row else [], 'log': row['log'] if row else [], 'request': row})
+                    'form': row['form'] if row else '', 'queued': row['queued'] if row else [], 'request': row})
     out.sort(key=lambda b: b['company'].lower())
     for b in out:
         b['request'] = bool(b['request'])
@@ -911,7 +931,7 @@ function drawRows(){
         td.append(el('div',{className:'small',textContent:(b.to?'Email: '+b.to:'No email on record')+(b.queued.length?' · waiting to go: '+b.queued.join(', '):'')}));
         if(/^https?:\/\//i.test(b.site))td.append(el('div',{className:'small'},'Website: ',el('a',{href:b.site,target:'_blank',rel:'noopener noreferrer',textContent:b.site})));
         if(/^https:\/\//i.test(b.form))td.append(el('div',{className:'small'},'Form: ',el('a',{href:b.form,target:'_blank',rel:'noopener noreferrer',textContent:b.form})));
-        if(b.log.length)td.append(el('div',{className:'loghead',textContent:'Log'}),el('pre',{textContent:b.log.join('\n')}));body.append(el('tr',{className:'detail'},td))}
+        if(req)td.append(el('div',{className:'loghead',textContent:'Log'}),logLines(req));body.append(el('tr',{className:'detail'},td))}
     }
     $('shown').textContent=n+' of '+data.all_brokers.length+' brokers shown';return}
   for(const r of data.requests){

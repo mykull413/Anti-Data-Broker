@@ -647,10 +647,24 @@ def do_checkform(state, ref, url=''):
 def do_auto(state, limit, send, read):
     done = tracker.routine(state, limit, send, read)
     sending = send and mailboxes.main_via_thunderbird(state) and bool(state.get('tb_send'))
+    later = False
     if read or sending:
-        tbridge.wake_up(state, 'send' if sending else 'read')
+        asked = tbridge.wake_up(state, 'send' if sending else 'read')
+        if asked:  # what Thunderbird reads and sends goes in the same counts, so those are said once it is done
+            read_here, later = done.get('replies_read', 0), sending
+            said_after = {tracker.THUNDERBIRD_SENDS} if sending else set()
+            if read:
+                said_after.add(inbound.replies_line(read_here))
+            done['notes'] = [note for note in done['notes'] if note not in said_after]
+            tbridge.DAILY = {'read': read_here if read else None, 'sent': tbridge.bridge(state).get('sent', 0), 'done': done if sending else None, 'show': show_auto}
+    if not later:
+        show_auto(done)
+
+
+def show_auto(done, through=0):
+    """What the daily run did. `through` is how many letters Thunderbird sent for it."""
     for label, value, page in [('Brokers new to the list: ', done['new_brokers'], None), ('Letters written:         ', done['letters_written'], None), ('Reminders written:       ', done['reminders_written'], None),
-                               ('Sent:                    ', sum('(bounced' not in s for s in done['sent']), None), ('Waiting for you to send: ', done['waiting_to_send'], 'send_page'), ('Forms waiting for you:   ', done['forms_waiting'], 'forms_page')]:
+                               ('Sent:                    ', sum('(bounced' not in s for s in done['sent']) + through, None), ('Waiting for you to send: ', done['waiting_to_send'], 'send_page'), ('Forms waiting for you:   ', done['forms_waiting'], 'forms_page')]:
         print(label + str(value) + ('   ' + done[page] if page and value and done[page] else ''))
     if done['complaints_ready']:
         print('Brokers to complain about: ' + str(done['complaints_ready']) + '   run "chase" to see where')

@@ -503,6 +503,32 @@ def identify(state, sent, ref, how, raw, fallback):
     return {'message': message, 'sender': sender, 'part': part, 'body': body, 'ident': ident, 'full': full, 'bounce': bounce, 'ref': ref, 'how': how}
 
 
+def words_of(message, part, body):
+    """Its subject and text, as the rules read them."""
+    return str(message['Subject'] or '') + '\n' + (html_text(body) if part and part.get_content_subtype() == 'html' or MARKUP.search(body) else body)[:replies.READ_LIMIT]
+
+
+def read_confirms_again(state):
+    """Requests waiting for you to confirm your email, where no link to confirm with was found: read the saved mail once
+    more, as it may send you to their form instead. Returns the brokers moved to their form."""
+    moved = []
+    for request in list(state['requests'].values()):
+        saved = next((r for r in reversed(request.get('replies') or []) if r.get('kind') == 'click_link'), None)
+        if request['state'] != 'verify_email' or request.get('verify_link') or not saved or request['broker'] in state.get('skip', []):
+            continue
+        try:
+            message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+            part = message.get_body(('plain', 'html'))
+            text, links = words_of(message, part, part.get_content() if part else ''), links_in(message)
+        except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
+            continue
+        if replies.form_not_confirm(state, request, replies.without_our_words(text, replies.our_letters(state, request)), text, links):
+            records.log(request, 'Their "confirm your email" mail, read again, sends you to their form.')
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links)['kind']
+            moved.append(state['brokers'][request['broker']]['name'])
+    return moved
+
+
 def left_alone(state, key, ident):
     """Whether you ignore this broker: its mail changes nothing, is not listed and is not kept. Its ID is noted, so
     that the mail can be read after all once you unignore the broker."""
@@ -526,7 +552,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     # again to a corrected address has not bounced. A server still trying ("Action: delayed") has not given up.
     if bounce and (broker.get('email') or '\0').lower() not in full:
         return None
-    text = str(message['Subject'] or '') + '\n' + (html_text(body) if part and part.get_content_subtype() == 'html' or MARKUP.search(body) else body)[:replies.READ_LIMIT]
+    text = words_of(message, part, body)
     actions = re.findall(r'^action:\s*([a-z]+)', full, re.M)
     if bounce and actions and 'failed' not in actions:
         return {'ref': ref, 'broker': broker['name'], 'kind': 'delayed', 'answer': None, 'meaning': 'Your mail server has not delivered the letter yet and is still trying. Nothing changed; if it gives up, that bounce will be read.'}
@@ -617,6 +643,10 @@ def imap_folder(name):
     close_run()
     wire = ''.join(out)
     return '"' + wire.replace('\\', '\\\\').replace('"', '\\"') + '"' if re.search(r'[ "\\]', wire) else wire
+
+
+def replies_line(count):
+    return str(count) + (' new reply' if count == 1 else ' new replies') + ' read from your mailboxes.'
 
 
 def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups=True):
