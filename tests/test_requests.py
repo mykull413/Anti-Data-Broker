@@ -11,7 +11,7 @@ from unittest import mock
 
 from anti_data_broker import addresses, cli, clock, commands, errors, mcp_server, pages, person, records, registry, replies, roster, storage, tracker
 
-from .support import FdbCase
+from .support import FdbCase, hand_pages
 
 
 class RequestTests(FdbCase):
@@ -156,6 +156,7 @@ class RequestTests(FdbCase):
             self.assertEqual(cli.main(['skip', ref]), 0)
         self.assertIn('nothing was waiting', shown.getvalue())
 
+    @hand_pages
     def test_skip_with_the_reference_of_an_unsent_first_letter_leaves_that_broker_out(self):  # issue 64
         self.person()
         storage.save(self.state)
@@ -307,6 +308,7 @@ class RequestTests(FdbCase):
         self.assertEqual(tracker.status(again)['by_state'], {'sent, waiting': 1})
         self.assertEqual([p.name for p in Path(self.folder.name).iterdir() if p.is_file()], ['state.json'])
 
+    @hand_pages
     def test_a_form_that_demands_id_is_not_the_end_of_the_request(self):
         # 1. They already had the request by email and sent you to a form that wants ID: the demand is answered.
         request = self.sent_request('california')
@@ -384,6 +386,7 @@ class RequestTests(FdbCase):
             self.assertEqual(cli.main(['auto']), 1, 'before setup it explains itself')
         self.assertIn('setup', shown.getvalue())
 
+    @hand_pages
     def test_overdue_form_only_broker_never_queues_a_broken_reminder(self):
         self.person('california')
         self.state['brokers']['form-only'] = {'name': 'Form Only Broker Inc', 'email': '', 'website': 'https://formonly.example.com', 'rights_url': 'https://formonly.example.com/privacy'}

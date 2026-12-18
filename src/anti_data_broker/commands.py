@@ -224,10 +224,13 @@ def do_letters(state, limit=20, match=None):
         print('  ' + request['ref'] + '  ' + broker['name'] + '  <' + broker['email'] + '>')
     if len(made) > 5:
         print('  ... and ' + str(len(made) - 5) + ' more.')
+    if not pages.HAND_PAGES:
+        print('\nSending costs nothing: the next daily run sends them from your own mailbox, or run "send" now. ' + outbound.SMTP_HELP)
+        return
     print('\nSending costs nothing. Use the free mailbox you already have. Two ways:')
     print('  1. Open this page and click one button per letter, then run "sent all" (in the menu: "' + pages.MENU_SEND + '", then yes):')
-    print('       ' + pages.write_send_page(state))
-    print('  2. Or run "send" and let this tool send them all. ' + outbound.SMTP_HELP)
+    print('       ' + pages.send_page(state))
+    print('  2. Or run "send" and let this tool send them all. ' + outbound.SMTP_HELP + ' ' + outbound.NO_PASSWORD)
     print('\nTip: a separate free address just for this keeps their replies out of your real inbox.')
 
 
@@ -238,7 +241,11 @@ def do_forms(state, limit=10, match=''):
         print('\nNo form-only brokers' + (' matching "' + match + '"' if match else '') + ' waiting. Either you did them all, or run "brokers" first.')
         return
     print('\n' + str(len(waiting)) + ' brokers insist on their own form. Of course they do.')
-    print('Open this page. It has each form and your details ready to paste:\n  ' + pages.write_forms_page(state))
+    if not pages.HAND_PAGES:
+        print('They are in the Form Submission Tool: open the dashboard and click the "Forms to Fill" box. It opens each form and helps you fill it in.\n'
+              'You press submit and you do the CAPTCHA, then press Form Submitted. If a form demands a photo of your ID, close it and use the Something\'s Wrong dropdown.')
+        return
+    print('Open this page. It has each form and your details ready to paste:\n  ' + pages.forms_page(state))
     print('You press submit and you do the CAPTCHA. Then run "sent" with the references you finished (in the menu: "' + pages.MENU_SEND + '", then yes).')
     print('If a form demands a photo of your ID, close the tab and run "noid" with its reference. The request carries on without it.')
 
@@ -263,13 +270,14 @@ def do_send(state, limit=20):
     done = tracker.send_all(state, limit, password)
     print(('Sent: ' + ', '.join(done) + '\nThe clock is running. They hate that.') if done else 'Nothing is waiting to be sent.')
     if tracker.held(state):
-        print('\nNot sent: ' + ', '.join(sorted(set(tracker.held(state).values()))) + '. ' + tracker.HELD + '\n  ' + pages.write_send_page(state))
+        waiting = sorted({state['brokers'][state['requests'][ref]['broker']]['name'] + ' <' + state['brokers'][state['requests'][ref]['broker']].get('email', '') + '>' for ref in tracker.held(state)})
+        print('\nNot sent: ' + ', '.join(waiting) + '. ' + tracker.held_why() + pages.send_page(state, '\n  '))
 
 
 def send_menu(state):
     """The menu's send step. The free way is the send page's buttons, and the menu had no way to say they were used: a
     letter sent from the page stayed a draft, nothing chased it, and the broker's reply to it was refused (issue #96)."""
-    if records.unsent(state) or any(records.form_waiting(r) for r in state['requests'].values()):
+    if pages.HAND_PAGES and (records.unsent(state) or any(records.form_waiting(r) for r in state['requests'].values())):
         if prompts.ask('\nDid you send them yourself, with the buttons on your send page or forms page? (y/N)').lower() in ('y', 'yes'):
             refs = prompts.ask('Which ones? Their references, with spaces between them (Enter for every letter on your send page)').split()
             print('Marked as sent: ' + (', '.join(tracker.record_sent(state, refs or ['all'])) or 'nothing') + '\nThe clock is running. They hate that.')
@@ -299,7 +307,7 @@ def do_reply(state, ref=None, file=None):
     if result['answer']:
         answer = result['answer']
         if answer.get('to'):
-            print('\nYour answer is written. Reply to their email with this text. It is also on your send page:\n  ' + pages.write_send_page(state) + '\n\n' + answer['body'])
+            print('\nYour answer is written' + pages.say('. Reply to their email with this text. It is also on your send page:\n  ', ' and goes out with the next send:') + pages.send_page(state) + '\n\n' + answer['body'])
         else:
             print('\nYour answer is written. Reply to their email with this text:\n\n' + answer['body'])
 
@@ -308,11 +316,11 @@ def do_chase(state):
     out = tracker.chase(state)
     if not out['reminders'] and not out['complaints']:
         print('\nNobody to chase today. Come back when they are late. They will be late.')
-    print(''.join('\nReminder for ' + item['broker'] + (' placed on your forms page.\n' if item.get('form') else ' written.\n') for item in out['reminders']), end='')
+    print(''.join('\nReminder for ' + item['broker'] + (' placed ' + pages.forms_place() + '.\n' if item.get('form') else ' written.\n') for item in out['reminders']), end='')
     if any(item.get('to') for item in out['reminders']):
-        print('\nSend the reminders from your send page, or run "send":\n  ' + pages.write_send_page(state))
-    if any(item.get('form') for item in out['reminders']):
-        print('\nSubmit the form reminders from your forms page, then run "sent" with their references:\n  ' + pages.write_forms_page(state))
+        print(pages.say('\nSend the reminders from your send page, or run "send":\n  ', '\nThe reminders go out with the next send. To send them now, run "send".') + pages.send_page(state))
+    if pages.HAND_PAGES and any(item.get('form') for item in out['reminders']):
+        print('\nSubmit the form reminders from your forms page, then run "sent" with their references:\n  ' + pages.forms_page(state))
     for item in out['complaints']:
         print('\n' + item['broker'] + ' ' + item['why'] + '.\nComplain to ' + item['regulator'] + '. ' + item['how'] + '\nInclude: ' + item['include'])
 
@@ -324,9 +332,9 @@ def do_inbox(state):
     if missing:
         print('\n' + inbound.MISSING_FOLDERS + ', '.join(missing))
     if any(item['answer'] and item['answer'].get('to', True) for item in found):
-        print('\nYour answers are written. Send them from your send page, or run "send":\n  ' + pages.write_send_page(state))
+        print(pages.say('\nYour answers are written. Send them from your send page, or run "send":\n  ', '\nYour answers are written and go out with the next send. To send them now, run "send".') + pages.send_page(state))
     for item in formcheck.find_forms_in_policies(state):
-        print('\n' + item['broker'] + ': their form link was only their privacy policy or home page. The request form (or privacy policy) it links to is now on your forms page:\n  ' + item['form'])
+        print('\n' + item['broker'] + ': their form link was only their privacy policy or home page. The request form (or privacy policy) it links to is now ' + pages.forms_place() + ':\n  ' + item['form'])
     for line in formwatch.look_ahead(state):
         print('\n' + line)
     tbridge.wake_up(state, 'read')  # addresses read through Thunderbird: the command waits for its round afterwards
@@ -525,9 +533,22 @@ def do_saved(state):
 def do_stranger(state, key, answer):
     """Your answer about a reply from a sender the tool did not know; after "theirs", the inbox is read at once."""
     print(inbound.answer_stranger(state, key, answer == 'theirs'))
-    if answer == 'theirs' and os.environ.get('FDB_SMTP_PASS') and inbound.imap_host(person.need_profile(state)):
+    if answer == 'theirs':
+        read_now(state)
+
+
+def read_now(state):
+    """Read the inbox at once when that needs no question; else the next inbox check does it."""
+    if mailboxes.main_via_thunderbird(state) or os.environ.get('FDB_SMTP_PASS') and inbound.imap_host(person.need_profile(state)):
         print()
         do_inbox(state)
+
+
+def do_link(state, address, ref, undo=False):
+    print(inbound.link_sender(state, ref, address, undo))
+    if not undo:
+        print('Only mail that came after your letter (or after their form was put on your list), in a mailbox this program reads, can be found.')
+        read_now(state)
 
 
 def do_mailbox(state, address='', how=''):
@@ -577,7 +598,8 @@ def do_readers(state, action='list', address='', server=''):
 
 def do_again(state, ref, address=''):
     print(tracker.write_again(state, ref, address))
-    print('Your send page: ' + pages.write_send_page(state))
+    if pages.HAND_PAGES:
+        print('Your send page: ' + pages.send_page(state))
 
 
 def do_changes(state):
@@ -593,7 +615,7 @@ def do_noid(state, ref):
     result = tracker.form_demands_id(state, ref)
     print('\n' + result['broker'] + ': ' + result['meaning'])
     if result.get('answer'):
-        print('\nYour answer is written and on your send page:\n  ' + pages.write_send_page(state) + '\n\n' + result['answer']['body'])
+        print('\nYour answer is written and ' + pages.say('on your send page:\n  ', 'goes out with the next send:') + pages.send_page(state) + '\n\n' + result['answer']['body'])
 
 
 def do_notmine(state, ref):
@@ -604,7 +626,7 @@ def do_wall(state, ref, kind):
     result = tracker.form_wall(state, ref, kind)
     print('\n' + result['broker'] + ': ' + result['meaning'])
     if result.get('answer'):
-        print('\nYour answer is written and on your send page:\n  ' + pages.write_send_page(state) + '\n\n' + result['answer']['body'])
+        print('\nYour answer is written and ' + pages.say('on your send page:\n  ', 'goes out with the next send:') + pages.send_page(state) + '\n\n' + result['answer']['body'])
 
 
 def do_checkform(state, ref, url=''):
@@ -622,7 +644,7 @@ def do_auto(state, limit, send, read):
         tbridge.wake_up(state, 'send' if sending else 'read')
     for label, value, page in [('Brokers new to the list: ', done['new_brokers'], None), ('Letters written:         ', done['letters_written'], None), ('Reminders written:       ', done['reminders_written'], None),
                                ('Sent:                    ', sum('(bounced' not in s for s in done['sent']), None), ('Waiting for you to send: ', done['waiting_to_send'], 'send_page'), ('Forms waiting for you:   ', done['forms_waiting'], 'forms_page')]:
-        print(label + str(value) + ('   ' + done[page] if page and value else ''))
+        print(label + str(value) + ('   ' + done[page] if page and value and done[page] else ''))
     if done['complaints_ready']:
         print('Brokers to complain about: ' + str(done['complaints_ready']) + '   run "chase" to see where')
     print('\n'.join(done['notes']), end='\n' if done['notes'] else '')

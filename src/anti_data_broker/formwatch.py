@@ -3,7 +3,7 @@
 - A letter bounced: their privacy policy is read for a privacy address on their own domain, and offered for
   "Write again". It is never used without you.
 - A form waits for you: its page is read once for what would stop you. It may be for residents of some states only,
-  want an ID document or your phone's advertising ID, or not open at all. The warning shows on your forms page with
+  want an ID document or your phone's advertising ID, or not open at all. The warning shows with the form, with
   the button that deals with it.
 
 Nothing about you is sent: these are plain page reads, as a browser would make, on their own site or their privacy
@@ -13,7 +13,7 @@ import http.client
 import re
 import urllib.error
 
-from . import addresses, clock, errors, formcheck, records, replies, timings
+from . import addresses, clock, errors, formcheck, pages, records, replies, timings
 
 LOOKS = 10  # pages read in one go, at most, for each of the two checks
 
@@ -125,5 +125,5 @@ def look_ahead(state):
     for item in find_better_addresses(state):
         lines.append(item['broker'] + ': your letter bounced, and their website gives ' + item['address'] + ' for privacy matters. Press "Write again" to send it there.')
     for item in warn_forms(state):
-        lines.append(item['broker'] + ': ' + ' '.join(WARNINGS[k] for k in item['kinds']) + ' See your forms page.')
+        lines.append(item['broker'] + ': ' + ' '.join(WARNINGS[k] for k in item['kinds']) + ' It is ' + pages.forms_place() + '.')
     return lines

@@ -95,7 +95,19 @@ The bookmark holds your name, emails, place and the request texts, and sends the
 
 - **Recent changes** lists what you pressed on a request (Submitted, Form demands ID, Form not for my state, I confirmed it, Ignore, Write again), newest first. Click a name to find that request in the table.
 - **Undo** puts a request back exactly as it was before that click. It only works while nothing else has happened to the request since, such as a reply being read or an email going out, because undoing then would lose that. An email that really went can't be taken back.
-- **Write again**, under Selected request, puts the deletion letter back on your send page. Type a new address first if the old one bounced or was wrong; it becomes the broker's address from then on. The letter goes when you press Send, and their time to answer starts again then.
+- **Write again**, under Selected request, writes the deletion letter again. Type a new address first if the old one bounced or was wrong; it becomes the broker's address from then on. The letter goes out with the next send, and their time to answer starts again then.
+
+### A reply the program missed
+
+Some brokers answer from an address nothing ties to them. If you find such a reply in your mailbox:
+
+1. On the dashboard, go to **Replies from senders it doesn't know**.
+2. Type the address the email came from, pick the broker, and press **Add**.
+
+Mail from that one address then counts as that broker's, and your inbox is checked for it right away. Only mail that came after your letter, in a mailbox the program reads, can be found (through Thunderbird, the last 30 days). For a broker with a web form, it looks back to the day the form was put on your list, so a reply is found even if you press **Submitted** late or not at all. If that reply shows they got your form, it is marked submitted for you.
+
+- Mail that isn't about a privacy request, such as an invoice, is listed for you and changes nothing. So is mail that fails your provider's checks that it really comes from that sender.
+- **Senders you linked** lists these addresses. **Unlink** takes one back; replies already read stay as they are.
 
 ### Copies of everything
 

@@ -18,6 +18,7 @@ import time
 from . import addresses, clock, errors, storage
 
 FOLDER = 'replies'
+NOT_ACTED_ON = ('stranger', 'unconfirmed')  # what a reply is listed as when it was read and changed nothing
 EARLIER_DAYS = 3  # how long Thunderbird has to hand over the replies read before
 
 
@@ -45,7 +46,10 @@ def keep(state, ref, raw=None, text='', ident='', kind='', how='', earlier=False
     ident = ident or 'sha256:' + hashlib.sha256(data).hexdigest()
     mark = key(ident)
     listed = request.setdefault('replies', [])
-    if any(item['key'] == mark for item in listed):
+    before = next((item for item in listed if item['key'] == mark), None)
+    if before:
+        if before.get('kind') in NOT_ACTED_ON and kind:  # read again once you said whose it is
+            before['kind'] = kind
         return ''
     sender, subject, at = '', '', clock.now()
     whole = raw is not None and re.match(rb'(?:[\x21-\x39\x3b-\x7e]+:.*\r?\n)+', data[:4000]) is not None

@@ -174,6 +174,11 @@ class UpdateTests(FdbCase):
         self.assertNotIn('brokers', dashboard.COMMANDS)
         self.assertIn('>Check for updates<', dashboard.PAGE)
 
+    def test_replies_by_hand_have_no_section_but_still_work_typed(self):
+        self.assertNotIn('A broker answered', dashboard.PAGE)
+        self.assertNotIn('savedf', dashboard.PAGE)
+        self.assertTrue({'reply', 'saved'} <= set(dashboard.COMMANDS))
+
     def test_version_flag(self):
         with contextlib.redirect_stdout(io.StringIO()) as shown, self.assertRaises(SystemExit) as ended:
             cli.main(['--version'])

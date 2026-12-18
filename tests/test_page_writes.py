@@ -5,10 +5,11 @@ from unittest import mock
 
 from anti_data_broker import pages, storage, tracker
 
-from .support import FdbCase
+from .support import FdbCase, hand_pages
 
 
 class PageWriteTest(FdbCase):
+    @hand_pages
     def test_a_page_held_for_a_moment_is_written_on_another_try(self):
         self.person()
         real, refusals = os.replace, []
@@ -24,6 +25,7 @@ class PageWriteTest(FdbCase):
         self.assertTrue(refusals)
         self.assertIn('<h1>', open(written, encoding='utf-8').read())
 
+    @hand_pages
     def test_saving_goes_on_when_a_page_stays_held(self):
         self.person()
         tracker.prepare(self.state, 2)

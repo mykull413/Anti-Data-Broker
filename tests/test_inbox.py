@@ -478,6 +478,107 @@ class InboxTests(FdbCase):
         with self.assertRaises(errors.Oops):
             inbound.answer_stranger(self.state, listed[one['ref']]['key'], True)
 
+    def test_an_address_you_link_to_a_broker_has_its_missed_reply_found_and_read(self):
+        one, two = self.two_requests()
+        desk, customer = 'privacydesk' + '@gmail.com', 'someoneelse' + '@gmail.com'
+        Mailbox, _ = self.imap_server({'x': {
+            b'1': self.raw_mail(desk, 'Your privacy request', 'We have deleted your personal information as requested.', '<desk-1@x.example>'),
+            b'2': self.raw_mail(customer, 'Your privacy request', 'We have deleted your personal information as requested.', '<else-1@x.example>')}})
+        read = lambda: [(i['ref'], i['kind']) for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)]
+        self.assertEqual(read(), [], 'nothing ties it to a broker')
+        inbound.link_sender(self.state, one['ref'], desk.upper())
+        self.assertEqual(self.state['also_from'], {one['broker']: [desk]}, 'that address alone, not all of the mail service')
+        self.assertEqual(read(), [(one['ref'], 'done')])
+        self.assertEqual((one['state'], two['state']), ('done', 'sent'))
+        inbound.link_sender(self.state, one['ref'], desk, undo=True)
+        self.assertEqual((self.state['also_from'], one['state']), ({}, 'done'))
+        with self.assertRaises(errors.Oops):
+            inbound.link_sender(self.state, one['ref'], desk, undo=True)
+
+    def test_linked_mail_about_something_else_or_not_really_theirs_changes_nothing(self):
+        one, two = self.two_requests()
+        desk = 'help@' + 'parent-group.example.net'
+        Mailbox, _ = self.imap_server({'x': {
+            b'1': self.raw_mail(desk, 'Your invoice', 'Your payment has been processed.', '<invoice@x.example>'),
+            b'2': self.raw_mail(desk, 'Your privacy request', 'We have deleted your personal information as requested.', '<forged@x.example>',
+                                headers={'Authentication-Results': 'mx.example.com; spf=fail; dkim=none; dmarc=fail'})}})
+        inbound.link_sender(self.state, one['ref'], desk)
+        self.assertEqual([i['kind'] for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], ['unconfirmed', 'unconfirmed'])
+        self.assertEqual((one['state'], two['state']), ('sent', 'sent'))
+
+    def test_linked_mail_that_quotes_another_request_is_not_given_to_this_one(self):
+        one, two = self.two_requests()
+        desk = 'help@' + 'parent-group.example.net'
+        Mailbox, _ = self.imap_server({'x': {b'1': self.raw_mail(desk, 'Done', 'About ' + two['ref'] + ': we have deleted your personal information.', '<quotes@x.example>')}})
+        inbound.link_sender(self.state, one['ref'], desk)
+        self.assertEqual([(i['ref'], i['kind']) for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], [(two['ref'], 'stranger')])
+        self.assertEqual((one['state'], two['state']), ('sent', 'sent'))
+
+    def test_mail_listed_but_not_acted_on_is_read_again_once_you_link_its_sender(self):
+        one, _ = self.two_requests()
+        sender = 'privacy@' + 'group.example.com'
+        Mailbox, _ = self.imap_server({'x': {b'1': self.raw_mail(sender, 'Privacy request', 'We are unable to verify your identity. Please send a copy of your ID for this privacy request.', '<again@x.example>')}})
+        self.assertEqual([i['kind'] for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], ['unconfirmed'])
+        self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [], 'read once')
+        inbound.link_sender(self.state, one['ref'], sender)
+        found = inbound.inbox(self.state, 'app-password-for-test', Mailbox)
+        self.assertEqual(len(found), 1)
+        self.assertNotIn(found[0]['kind'], ('unconfirmed', 'stranger'))
+        self.assertEqual([r['kind'] for r in one['replies']], [found[0]['kind']], 'kept once, under what it turned out to say')
+
+    def form_listed_days_ago(self, days):
+        """A form put on the list some days ago and never marked submitted, and the address its broker answers from."""
+        self.two_requests()
+        self.state['brokers']['form-only'] = {'name': 'Form Only Broker', 'email': '', 'website': 'https://formonly.example', 'rights_url': 'https://formonly.example/privacy'}
+        form = next(r for r in tracker.prepare(self.state, 10, forms=True) if r['broker'] == 'form-only')
+        form['log'] = [clock.day(clock.now() - days * clock.DAY) + '  Form sheet written.']
+        return form, 'desk' + '@gmail.com'
+
+    def test_a_form_reply_from_a_linked_address_counts_from_the_day_the_form_was_listed(self):
+        from email.utils import formatdate
+        form, desk = self.form_listed_days_ago(10)
+        at = lambda days: {'Date': formatdate(clock.now() - days * clock.DAY)}
+        early = self.raw_mail(desk, 'Privacy request', 'We have deleted your personal information.', '<early@x.example>', headers=at(20))
+        reply = self.raw_mail(desk, 'Privacy request', 'We have received your privacy request and are processing it.', '<reply@x.example>', headers=at(8))
+        self.assertIsNone(inbound.place_message(self.state, reply), 'not linked yet')
+        inbound.link_sender(self.state, form['ref'], desk)
+        self.assertIsNone(inbound.place_message(self.state, early), 'older than the form')
+        self.assertEqual(inbound.place_message(self.state, reply)['kind'], 'received')
+        self.assertTrue(form['sent_at'], 'their reply says they have it')
+        # Marked submitted late: the same reply, for a form said to be submitted only now.
+        form.update(state='sent', sent_at=clock.now())
+        again = self.raw_mail(desk, 'Privacy request', 'We have deleted your personal information as requested.', '<done@x.example>', headers=at(7))
+        self.assertEqual(inbound.place_message(self.state, again)['kind'], 'done')
+        self.assertEqual(form['state'], 'done')
+
+    def test_the_mailbox_search_goes_back_to_the_day_a_linked_form_was_listed(self):
+        form, desk = self.form_listed_days_ago(10)
+        Mailbox, calls = self.imap_server({'x': {b'1': self.raw_mail(desk, 'Please confirm', 'Please click the link to confirm your email address.', '<confirm@x.example>')}})
+        self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [])
+        self.assertNotIn(inbound.imap_day(clock.now() - 10 * clock.DAY), str(calls))
+        inbound.link_sender(self.state, form['ref'], desk)
+        found = inbound.inbox(self.state, 'app-password-for-test', Mailbox)
+        self.assertIn(inbound.imap_day(inbound.answers_from(form)), str(calls))
+        self.assertEqual([(i['ref'], i['kind']) for i in found], [(form['ref'], 'click_link')])
+
+    def test_other_mail_from_an_address_linked_to_a_form_broker_changes_nothing(self):
+        form, desk = self.form_listed_days_ago(10)
+        inbound.link_sender(self.state, form['ref'], desk)
+        found = inbound.place_message(self.state, self.raw_mail(desk, 'Your order', 'We have received your payment and are processing it.', '<order@x.example>'))
+        self.assertEqual((found['kind'], form['state'], form['sent_at']), ('unconfirmed', 'draft', 0))
+
+    def test_addresses_that_cannot_stand_for_a_broker_are_refused(self):
+        one, two = self.two_requests()
+        for bad in ('', 'not an address', 'avery@example.com', 'mailer-daemon@' + 'mail.example.net', 'noreply@' + 'onetrust.com', 'x@' + 'groupleads-site.example'):
+            with self.assertRaises(errors.Oops, msg=bad):
+                inbound.link_sender(self.state, one['ref'], bad)
+        with self.assertRaises(errors.Oops):
+            inbound.link_sender(self.state, 'req-00000000', 'help@' + 'parent-group.example.net')
+        two.update(sent_at=0, state='draft')
+        with self.assertRaises(errors.Oops):
+            inbound.link_sender(self.state, two['ref'], 'help@' + 'parent-group.example.net')
+        self.assertFalse(self.state.get('also_from'))
+
     def test_emails_saved_as_files_are_read_for_the_request_they_answer(self):
         import html as markup
         one, two = self.two_requests()

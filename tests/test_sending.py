@@ -11,10 +11,11 @@ from unittest import mock
 
 from anti_data_broker import commands, errors, laws, menu, outbound, pages, person, prompts, roster, storage, templates, tracker
 
-from .support import FdbCase, REGISTRY
+from .support import FdbCase, hand_pages, REGISTRY
 
 
 class SendingTests(FdbCase):
+    @hand_pages
     def test_the_pages_never_offer_a_letter_that_went_out(self):
         self.person('california')
         letters = tracker.prepare(self.state, 3)
@@ -33,6 +34,7 @@ class SendingTests(FdbCase):
         storage.save(self.state)
         self.assertFalse(send_page.exists())
 
+    @hand_pages
     def test_letters_sent_with_the_send_page_are_recorded_from_the_menu(self):
         """Issue #96: the menu said to run "sent all", a command it cannot take, so letters sent with the page's buttons
         stayed drafts: nothing chased them and a broker's reply to one was refused. Its send step asks first, no password."""
@@ -83,6 +85,7 @@ class SendingTests(FdbCase):
         self.assertIn('FDB_SMTP_HOST', str(caught.exception))
         self.assertNotIn('paste it when asked', str(caught.exception), 'never tells someone who just ran "send" to run "send"')
 
+    @hand_pages
     def test_send_asks_for_the_server_of_a_provider_it_does_not_know(self):
         """Issue #44: "send" printed its help and stopped for any address outside the few providers it knows."""
         person.set_profile(self.state, 'Avery Exampleton', 'avery@example.org', '', '', '', 'other')
@@ -105,6 +108,7 @@ class SendingTests(FdbCase):
                 self.assertEqual(len(asked), 1, 'no server, so no password is asked for')
                 self.assertIn('send page', shown.getvalue())
 
+    @hand_pages
     def test_an_outlook_mailbox_is_never_asked_for_a_password_it_will_refuse(self):
         """Issue 52: Outlook.com, Hotmail and Live take only Microsoft's own sign-in, so every app password was refused
         and the tool blamed the password. It says so before asking for one, and points to the send page."""

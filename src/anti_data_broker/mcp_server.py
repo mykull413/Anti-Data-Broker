@@ -25,7 +25,7 @@ TOOLS = [
      'Tell the person what is required, what they can leave empty, and whether the form is worth their time.', {'ref': 'Request reference', 'url': 'Optional: another page of the same broker\'s form, if the one on record is wrong'}, ['ref']),
     ('fdb_form_not_for_me', 'Call this when a broker\'s form is only for residents of a place the person does not live in (a required "I am a California resident" box, say). Never tick such a box for them. The request carries on by email.', {'ref': 'Request reference'}, ['ref']),
     ('fdb_form_demands_id', 'Call this when a broker\'s form will not go through without a photo of the person\'s identity document. Never upload one. The request carries on by email, or the tool says where to complain.', {'ref': 'Request reference'}, ['ref']),
-    ('fdb_send', 'Send the written letters through the person\'s own free mailbox. Needs FDB_SMTP_PASS set to an app password. Ask the person before sending. Without it, give them the send page from fdb_write_letters.', {'limit': 'How many (default 20)'}, []),
+    ('fdb_send', 'Send the written letters through the person\'s own free mailbox. Needs FDB_SMTP_PASS set to an app password. Ask the person before sending.' + pages.say(' Without it, give them the send page from fdb_write_letters.', ''), {'limit': 'How many (default 20)'}, []),
     ('fdb_mark_sent', 'Record that the person sent these letters themselves. When several emails wait for one request, the error lists them: ask the person which one went and pass REF:LABEL.',
      {'refs': 'Comma-separated references (REF:LABEL for one of several emails waiting for a request), or "all"'}, ['refs']),
     ('fdb_check_inbox', 'Read the brokers\' replies from the person\'s own mailbox, the way a mail app does. It only looks: the inbox is opened read-only, messages are not marked as read, '
@@ -69,6 +69,11 @@ def call_tool(name, args):
         return run_tool(name, args)
 
 
+def page(state):
+    """The send page, for an answer that offers it; nothing while the pages are off."""
+    return {'send_page': pages.send_page(state)} if pages.HAND_PAGES else {}
+
+
 def run_tool(name, args):
     state = storage.load()
     if name not in ('fdb_import_brokers', 'fdb_routine'):  # these two bring the list up to date themselves, and say what came new
@@ -76,7 +81,7 @@ def run_tool(name, args):
     simple = {
         'fdb_status': lambda: tracker.status(state), 'fdb_import_brokers': lambda: {**roster.load_brokers(state), 'credit': registry.REGISTRY_CREDIT},
         'fdb_add_broker': lambda: {'added': roster.add_broker(state, args.get('name', ''), args.get('email', ''), args.get('website', ''), by_assistant=True),
-                                   'tell_the_person': 'You can write a letter for this company, but fdb_send will not send it: the person looks at the address on their send page and sends it themselves.'},
+                                   'tell_the_person': 'You can write a letter for this company, but fdb_send will not send it until the person has looked at the address' + pages.say(' on their send page and sends it themselves.', ' and adds the company themselves, with the same name and address (Add broker on the dashboard, or the add command).')},
         'fdb_find_brokers': lambda: roster.find_brokers(state, args.get('text', '')), 'fdb_form_demands_id': lambda: tracker.form_demands_id(state, args.get('ref', '')), 'fdb_form_not_for_me': lambda: tracker.form_not_for_me(state, args.get('ref', '')), 'fdb_check_form': lambda: formcheck.form_check(state, args.get('ref', ''), args.get('url', '')),
         'fdb_business': lambda: roster.business(state, {'yes': True, 'true': True, '1': True, 'no': False, 'false': False, '0': False}.get(str(args.get('on', '')).strip().lower())),
         'fdb_skip_brokers': lambda: roster.skip_brokers(state, args.get('text', ''), str(args.get('undo', '')).strip().lower() in ('yes', 'true', '1')),
@@ -89,9 +94,9 @@ def run_tool(name, args):
         out = simple[name]()
     elif name == 'fdb_chase':
         out = tracker.chase(state)
-        out['send_page'] = pages.write_send_page(state)
-        if any(item.get('form') for item in out['reminders']):
-            out['forms_page'] = pages.write_forms_page(state)
+        out.update(page(state))
+        if pages.HAND_PAGES and any(item.get('form') for item in out['reminders']):
+            out['forms_page'] = pages.forms_page(state)
     elif name == 'fdb_setup':
         # Letters go out from this domain and replies come back to it: an assistant talked into naming someone else's would
         # send the brokers' answers there. It stays as the person set it, and only "setup", typed by them, changes it.
@@ -106,8 +111,9 @@ def run_tool(name, args):
     elif name == 'fdb_write_letters':
         made = tracker.prepare(state, how_many(args, 20), args.get('match', ''))
         out = {'written': len(made), 'letters': [{'ref': r['ref'], 'to': state['brokers'][r['broker']]['email'], 'broker': state['brokers'][r['broker']]['name'], 'subject': r['subject'], 'draft': r['draft']} for r in made],
-               'send_page': pages.write_send_page(state),
-               'next': 'The person opens send_page in a browser and clicks one button per letter (free, no setup), then you call fdb_mark_sent. Or use fdb_send if an app password is set.'}
+               **page(state),
+               'next': pages.say('The person opens send_page in a browser and clicks one button per letter (free, no setup), then you call fdb_mark_sent. Or use fdb_send if an app password is set.',
+                                 'Show them to the person and ask before fdb_send, or leave them for the next daily run, which sends them.')}
     elif name == 'fdb_forms':
         tracker.prepare_forms(state, how_many(args, 10), args.get('match', ''))
         profile = person.need_profile(state)
@@ -115,7 +121,7 @@ def run_tool(name, args):
                           'enter': {'name': profile['name'], **{'email' + str(n + 1) * bool(n): address for n, address in enumerate(person.lookup_emails(profile))},
                                     **{key: profile[key] for key in ('city', 'region', 'country') if key in profile}, 'request_text': r['body']}}
                          for r in state['requests'].values() if records.form_waiting(r)],
-               'page_for_the_person': pages.write_forms_page(state)}
+               **({'page_for_the_person': pages.forms_page(state)} if pages.HAND_PAGES else {'for_the_person': 'The same forms are in the Form Submission Tool on their dashboard, under Forms to Fill.'})}
     elif name == 'fdb_check_inbox':
         if not os.environ.get('FDB_SMTP_PASS') and not mailboxes.via_thunderbird(state):
             raise errors.Oops('Reading the mailbox from here needs FDB_SMTP_PASS set to an app password, which only the person can create. Without it, ask them to paste each reply and use fdb_read_reply.')
@@ -123,13 +129,13 @@ def run_tool(name, args):
         found = inbound.inbox(state, missing=missing)
         out = {'new_replies': len(found), 'replies': found, **({'folders_not_found': missing} if missing else {})}
         if any(item['answer'] and item['answer'].get('to', True) for item in found):
-            out.update(send_page=pages.write_send_page(state), next='Answers are written, not sent. Show them to the person and ask before fdb_send.')
+            out.update(page(state), next='Answers are written, not sent. Show them to the person and ask before fdb_send.')
     elif name == 'fdb_send':
         if not os.environ.get('FDB_SMTP_PASS') and not mailboxes.main_via_thunderbird(state):
-            raise errors.Oops('Sending from here needs FDB_SMTP_PASS set to an app password, which only the person can create. Without it, give them the send page: ' + pages.write_send_page(state))
+            raise errors.Oops('Sending from here needs FDB_SMTP_PASS set to an app password, which only the person can create.' + pages.send_page(state, ' Without it, give them the send page: '))
         out = {'sent': tracker.send_all(state, how_many(args, 20))}
         if tracker.held(state):
-            out.update(not_sent=sorted(set(tracker.held(state).values())), why=tracker.HELD, send_page=pages.write_send_page(state))
+            out.update(not_sent=sorted(set(tracker.held(state).values())), why=tracker.held_why(), **page(state))
     else:
         raise errors.Oops('Unknown tool: ' + name)
     storage.save(state)

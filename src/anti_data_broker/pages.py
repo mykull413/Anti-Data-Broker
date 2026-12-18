@@ -1,4 +1,4 @@
-"""The send page and the forms page: plain HTML with copy buttons, no setup needed."""
+"""The send page and the forms page: plain HTML with copy buttons, no setup needed. Turned off for now: see HAND_PAGES."""
 
 import html
 import os
@@ -8,9 +8,49 @@ import urllib.parse
 from . import formcheck, person, records, storage
 
 
+# The switch for both pages. Off: neither page is built, the copies built before are deleted, and the messages speak of the
+# next send and the dashboard's Form Submission Tool instead. True brings the pages and their messages back; the dashboard's
+# buttons for them were taken out of dashboard.PAGE (its open_page, behind them, is still there).
+HAND_PAGES = False
+
+
+def say(with_pages, without):
+    """The words for a message that names a page, or the ones to use while the pages are off."""
+    return with_pages if HAND_PAGES else without
+
+
+def send_page(state, lead=''):
+    """Build the send page and return its path after `lead`; '' while the pages are off."""
+    return lead + write_send_page(state) if HAND_PAGES else ''
+
+
+def forms_page(state, lead=''):
+    return lead + write_forms_page(state) if HAND_PAGES else ''
+
+
+def forms_place():
+    return say('on your forms page', 'in the Form Submission Tool on your dashboard')
+
+
+def letter_waits():
+    """Where a letter or answer just written is, for the end of a message."""
+    return say('It is on your send page.', 'It goes out with the next send.')
+
+
+def delete_pages():
+    """Copies built before the pages were turned off: they hold your details and nothing brings them up to date."""
+    for name in ('send.html', 'forms.html', 'send.html.tmp', 'forms.html.tmp'):
+        try:
+            (storage.home() / 'outbox' / name).unlink()
+        except OSError:  # not there, or open in another program: the next save tries again
+            pass
+
+
 def refresh_pages(state):
     """A page that was written once is written again whenever what it shows changes, so it never offers a letter
     that already went out, or one with details you have since changed."""
+    if not HAND_PAGES:
+        delete_pages()
     if state.get('profile'):
         for name, write in (('send.html', write_send_page), ('forms.html', write_forms_page)):
             if (storage.home() / 'outbox' / name).exists():

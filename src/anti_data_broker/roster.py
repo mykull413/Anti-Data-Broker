@@ -114,8 +114,8 @@ def forget(state, gone):
 
 def add_broker(state, name, email, website='', by_assistant=False):
     """A company on no list. One an AI assistant adds is `unseen`: its letter carries your name, email and city to an address
-    nobody has checked, so the tool never sends it on its own. It waits on your send page, where you see the address and
-    press send yourself; adding the same address yourself ("add") says you have seen it."""
+    nobody has checked, so the tool never sends it on its own. Look at the address first:
+    adding the same one yourself ("add") says you have seen it."""
     name, email = ' '.join(addresses.printable(name).split())[:200], addresses.clean_email(email)
     if not name or not email:
         raise errors.Oops('A broker needs a name and a privacy email address.')
@@ -138,7 +138,7 @@ def find_brokers(state, text='', limit=50):
     """Look through the list by name, so you can see who is on it before you write to anyone."""
     skipped, want = set(state.get('skip', [])), str(text).strip().lower()
     went = lambda r: r['state'] != 'draft' or bool(r['sent_at'])
-    # A first letter or form sheet only written still waits on your send or forms page. Sorted, so that a request that
+    # A first letter or form sheet only written still waits for you or the next send. Sorted, so that a request that
     # went out has the last word for its broker.
     asked = {r['broker']: 'already asked' if went(r) else 'form sheet written, not submitted' if r.get('via') == 'form' else 'letter written, not sent'
              for r in sorted(state['requests'].values(), key=went)}

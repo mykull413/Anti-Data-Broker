@@ -4,7 +4,7 @@ import json
 import re
 import urllib.parse
 
-from . import addresses, clock, errors, formcheck, inbound, laws, outbound, person, records, registry, storage, templates, tracker
+from . import addresses, clock, errors, formcheck, inbound, laws, outbound, pages, person, records, registry, storage, templates, tracker
 
 
 # What a broker's reply usually means. Checked in this order; the first match wins.
@@ -437,7 +437,7 @@ def read_reply(state, ref, text, links=None):
             subject, body = tracker.write_letter(mine, broker, request['law'], ref, False)
             request.update(subject=subject, body=body)
         request.update(state='draft', draft=outbound.write_draft(mine, moved, request['subject'], request['body'], ref, 'request'))
-        result['meaning'] += ' The letter now goes to ' + moved + '. It is on your send page.'
+        result['meaning'] += ' The letter now goes to ' + moved + '. ' + pages.letter_waits()
     elif kind in templates.ANSWERS and request['state'] in SETTLED:
         # They already said it is deleted, or that they hold nothing. A demand or "use our form" after that is most often
         # their autoreply again; reopening would answer it, then send the final notice and list them for a complaint
@@ -457,11 +457,11 @@ def read_reply(state, ref, text, links=None):
         if link:
             request['form_url'] = link
         result['form'] = formcheck.request_form(state, request)
-        result['meaning'] += ' It is on your forms page now: run "forms".'
+        result['meaning'] += ' It is ' + pages.forms_place() + ' now' + pages.say(': run "forms".', '.')
         set_aside = formcheck.strangers_forms(text, broker) if kind == 'use_form' else []
         if set_aside:
             result['meaning'] += (' Their reply also links a Google Form (' + ', '.join(set_aside) + '). Anyone can make one and it is not the form their record names, '
-                                  'so I left it off your forms page. If you know it is theirs, run "checkform ' + ref + ' ' + set_aside[0] + '" to see what it asks first.')
+                                  'so I left it out. If you know it is theirs, run "checkform ' + ref + ' ' + set_aside[0] + '" to see what it asks first.')
     elif kind == 'click_link' and request['state'] not in SETTLED:
         # They want you to confirm your email first: the request waits on you. The link is kept only when it goes to
         # their own website (or the form service they use); you open it yourself from the dashboard.

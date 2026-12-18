@@ -57,7 +57,7 @@ Some brokers accept requests only through a form on their website. The **Form Su
 | "We found no records" | Marks it finished |
 | "We received your request" | Keeps the clock running |
 | "Please send your ID" | Writes a refusal, and asks them to verify you from what they already hold |
-| "Use our form" | Puts it on your forms list |
+| "Use our form" | Puts it in the Form Submission Tool |
 | "Click this link to confirm" | Shows you where the link goes; you decide. It never clicks links |
 | "We cannot process this" | Writes one answer, then a final notice |
 

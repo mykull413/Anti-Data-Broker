@@ -366,6 +366,69 @@ def answer_stranger(state, key, theirs):
     return 'Mail from ' + said + ' now counts as ' + state['brokers'][request['broker']]['name'] + '\'s. The next inbox check reads this reply.'
 
 
+def link_sender(state, ref, address, undo=False):
+    """You found a reply the inbox checks missed: mail from this one address counts as this broker's from now on, and is
+    looked for, with or without your reference in it. Mail from it that was listed but not acted on is read again.
+    `undo` takes back an address you linked, or a domain you said is theirs; what was read stays as it is."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    key, said = request['broker'], str(address or '').strip().lower()
+    name, linked = state['brokers'][key]['name'], state.setdefault('also_from', {})
+    if undo:
+        if said not in linked.get(key, []):
+            raise errors.Oops(said[:80] + ' is not linked to ' + name + '.')
+        linked[key].remove(said)
+        if not linked[key]:
+            del linked[key]
+        records.log(request, 'You unlinked ' + said + '.')
+        return 'Mail from ' + said + ' no longer counts as ' + name + '\'s. Replies already read stay as they are.'
+    if not said or addresses.clean_email(said) != said:
+        raise errors.Oops('That is not an email address: ' + said[:60])
+    profile = person.need_profile(state)
+    if yours(profile, {a.lower() for a in person.own_emails(profile)}, said):
+        raise errors.Oops('That is your own address. Type the address the reply came from.')
+    if said.split('@')[0] in DAEMONS:
+        raise errors.Oops('That address only reports mail that could not be delivered; it is not a broker\'s.')
+    if form_service(said):
+        raise errors.Oops('That address belongs to a form service many brokers share, so it cannot stand for one of them. Its mail is read already when it names the broker.')
+    if not request.get('sent_at') and not records.form_waiting(request):
+        raise errors.Oops('Nothing has been sent to ' + name + ' yet, so no email can be its answer.')
+    owner = broker_of_sender(state, said)
+    if owner and owner != key:
+        raise errors.Oops('That address is at the domain of ' + state['brokers'][owner]['name'] + ', which you also wrote to, so it cannot stand for ' + name + '.')
+    others = sorted(state['brokers'][k]['name'] for k, senders in linked.items() if k != key and said in senders and k in state['brokers'])
+    if said not in linked.setdefault(key, []):
+        linked[key].append(said)
+        records.log(request, 'You linked ' + said + ' to them.')
+    again = {item['key'] for r in state['requests'].values() if r['broker'] == key for item in r.get('replies') or ()
+             if item.get('from') == said and item.get('kind') in keep.NOT_ACTED_ON}
+    if again:
+        state['read'] = [ident for ident in state.get('read', []) if keep.key(ident) not in again]
+    return ('Mail from ' + said + ' now counts as ' + name + '\'s.'
+            + (' It is linked to ' + ', '.join(others) + ' too, so mail from it is matched only when it names the request.' if others else '')
+            + (' That request is closed, so its mail is not looked for now.' if request['state'] in CLOSED else ''))
+
+
+def answers_from(request):
+    """When mail from an address you linked can first be an answer: when the letter went; for a form, the day it was put
+    on your list, as you may have filled it in well before you said so, or not said so yet."""
+    listed = [keep.day_seconds(line[:10]) for line in request.get('log', []) if re.search(r'Form sheet written|written as a form sheet', line)]
+    return min([at for at in listed + [request.get('sent_at')] if at], default=clock.now())
+
+
+def linked_senders(state, sent):
+    """The addresses you linked to a broker: {address: references of its open requests}. Looked for wherever they write
+    from, a free mail service too, as it is that one address you vouched for."""
+    found = {}
+    for ref, request in sent.items():
+        if request['state'] not in CLOSED:
+            for said in (state.get('also_from') or {}).get(request['broker'], ()):
+                if '@' in said:
+                    found.setdefault(said, []).append(ref)
+    return found
+
+
 def read_message(state, profile, sent, mine, seen, ref, how, raw, fallback=None, lookup=False):
     """What one downloaded message means for your requests: an item to list, or None for mail that is not about them.
     Mail about a request from a sender it did not recognise is not counted as read: each run looks at it again, so it
@@ -426,6 +489,10 @@ def identify(state, sent, ref, how, raw, fallback):
             ref, how = fallback, 'domain'
         if not ref and how == 'service':
             ref = named_request(state, sent, full)
+    if how == 'linked':  # it may quote another of your requests: that one, then
+        quoted = [r for r in re.findall(r'req-[0-9a-f]{8}', full) if r in sent]
+        if quoted and ref not in quoted:
+            ref, how = quoted[0], 'text'
     if not bounce:
         # A reply carries the ID your letter went out with (In-Reply-To, References, a quoted header): that names the
         # request better than the sender's domain, which two brokers of one group may share. With your reference in
@@ -466,8 +533,12 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     # A letter answered through a privacy-form service that names the broker (OneTrust writing as "Adstra Digital")
     # counts as mail from the broker's own domain does.
     form_reply = plainly in FORM_KINDS if by_form(sent[ref]) else how in ('domain', 'service') and plainly in LETTER_KINDS and bool(re.search(ABOUT_PRIVACY, text, re.I))
-    if how in ('domain', 'service') and ref not in full and not (bounce and carries_sent_id(sent[ref], full)) and not form_reply:
-        whose = ', the broker\'s own domain,' if how == 'domain' else ', a privacy-form service ' + broker['name'] + ' uses,'
+    # From an address you linked yourself, whatever it plainly says counts, as long as it is about a privacy request.
+    # A "confirm your email" after a form often does not say what it is about; it only shows you the link.
+    if how == 'linked':
+        form_reply = plainly not in ('', 'unclear') and bool(re.search(ABOUT_PRIVACY, text, re.I)) or by_form(sent[ref]) and plainly == 'click_link'
+    if how in ('domain', 'service', 'linked') and ref not in full and not (bounce and carries_sent_id(sent[ref], full)) and not form_reply:
+        whose = ', the broker\'s own domain,' if how == 'domain' else ', which you linked to ' + broker['name'] + ',' if how == 'linked' else ', a privacy-form service ' + broker['name'] + ' uses,'
         return {'ref': ref, 'broker': broker['name'], 'kind': 'unconfirmed', 'reads_as': replies.classify(text), 'subject': addresses.printable(message['Subject'])[:200], 'answer': None,
                 'meaning': 'Mail came from ' + sender + whose + ' but it does not name your request, so I changed nothing: it could be about something else, such as an account you hold with them. Read it yourself; if it answers your request, paste it with "reply".'}
     if forged and not bounce:
@@ -603,6 +674,9 @@ def reading_context(state):
     mine = {address.lower() for address in person.own_emails(profile)}
     sent = {ref: r for ref, r in state['requests'].items() if r['sent_at'] and r['state'] != 'draft'}
     domains = {}
+    # A form you have not marked submitted counts only once you linked an address to its broker.
+    unmarked = {ref: r for ref, r in state['requests'].items() if ref not in sent and records.form_waiting(r)
+                and any('@' in said for said in (state.get('also_from') or {}).get(r['broker'], ()))}
     for ref, request in sent.items():
         broker = state['brokers'][request['broker']]
         found = {addresses.email_domain(broker.get('email'))}
@@ -613,14 +687,15 @@ def reading_context(state):
         for domain in sorted(d for d in found if d):
             if request['state'] not in CLOSED and domain not in SHARED_MAIL | {a.split('@')[-1] for a in mine} and ref not in domains.get(domain, []):
                 domains.setdefault(domain, []).append(ref)
+    sent.update(unmarked)
     by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
-    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'by_id': by_id, 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
+    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked_senders(state, sent), 'by_id': by_id, 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
 
 
 def choose(ctx, head, arrived, quotes_ref, lookup):
     """Whether a message is about your requests, from its headers: (ref, how, fallback), or None. `arrived` is when it
     came, in seconds, or None. Most precise first: a reference in the subject, a reply to one of your letters, a bounce,
-    the domain of a broker with an open request that no other open request shares (from the day before its letter went
+    an address you linked to a broker, the domain of a broker with an open request that no other open request shares (from the day before its letter went
     out), a privacy-form service, and last a reference quoted in the text."""
     sent, sender = ctx['sent'], addresses.sender(head['From'])
     ident = (head['Message-ID'] or '').strip()
@@ -635,6 +710,9 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
         return None, 'replied', None
     if sender.split('@')[0] in DAEMONS:  # a bounce comes back to the mailbox that sent the letter, never to your other addresses
         return None if lookup else (None, 'bounce', refs[0] if len(refs) == 1 else None)
+    linked = [r for r in ctx['linked'].get(sender, []) if not arrived or arrived >= answers_from(sent[r]) - clock.DAY]
+    if len(linked) == 1:
+        return linked[0], 'linked', None
     if len(refs) == 1:
         return refs[0], 'domain', None
     if form_service(sender):  # OneTrust and the like write for many brokers: the mail names which
@@ -673,11 +751,13 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     # One search for everything since the first letter went out, and three header lines of each; the matching is
     # done here. Two requests to the server however many letters are out, and a message read before is not
     # downloaded again. Nothing that came before a letter is an answer to it.
-    first = min((r['sent_at'] for r in sent.values()), default=0)
+    linked = linked_senders(state, sent)
+    by_link = {ref for refs in linked.values() for ref in refs}
+    first = min((answers_from(r) if ref in by_link else r['sent_at'] or clock.now() for ref, r in sent.items()), default=0)
     status, found_ids = box.search(None, 'SINCE', imap_day(first)) if sent else ('OK', [b''])
     numbers = (found_ids[0] or b'').split() if status == 'OK' and found_ids else []
     wanted = []
-    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'seen': seen, 'earlier': keep.earlier(state),
+    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'seen': seen, 'earlier': keep.earlier(state),
            'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}
     # Mail that carries a reference only in its text: a privacy service's "your request is complete" quotes it there.
     try:

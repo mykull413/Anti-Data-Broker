@@ -7,7 +7,7 @@ from unittest import mock
 
 from anti_data_broker import clock, inbound, mcp_server, storage, tracker
 
-from .support import FdbCase
+from .support import FdbCase, hand_pages
 
 
 class McpTests(FdbCase):
@@ -20,6 +20,7 @@ class McpTests(FdbCase):
         self.assertIn('only the person can create', result['content'][0]['text'])
         self.assertEqual({r['state'] for r in storage.load()['requests'].values()}, {'draft'})
 
+    @hand_pages
     def test_an_ai_can_run_the_whole_thing_over_mcp(self):
         def rpc(method, params=None, ident=1):
             return mcp_server.mcp_reply({'jsonrpc': '2.0', 'id': ident, 'method': method, **({'params': params} if params else {})})
@@ -56,6 +57,7 @@ class McpTests(FdbCase):
         self.assertEqual(json.loads(call('fdb_status')[1])['requests'], 1)
         self.assertTrue(call('fdb_read_reply', ref='req-nope', text='x')[0])
 
+    @hand_pages
     def test_an_ai_can_read_the_mailbox_over_mcp_only_with_the_persons_app_password(self):
         def call(tool, **args):
             result = mcp_server.mcp_reply({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': tool, 'arguments': args}})['result']

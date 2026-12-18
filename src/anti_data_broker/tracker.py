@@ -103,8 +103,10 @@ def mark_sent(state, refs):
     return done
 
 
-HELD = ('An assistant added these companies, so nobody has checked their addresses, and the tool does not send to them on its own. '
-        'Their letters are on your send page: look at each address and send it yourself, or run "add" with the same name and address to say you have seen it.')
+def held_why():
+    return ('An assistant added these companies, so nobody has checked their addresses, and the tool does not send to them on its own. '
+            + pages.say('Their letters are on your send page: look at each address and send it yourself, or run "add" with the same name and address to say you have seen it.',
+                        'Look at each address. If it is right, add the company yourself with the same name and address ("Add broker" on the dashboard, or "add"), and its letter goes out with the next send.'))
 
 
 def held(state):
@@ -199,7 +201,7 @@ def form_demands_id(state, ref):
         body = templates.with_id_wall(body, request['ref'])
         request.pop('via', None)
         request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
-        result['meaning'] = 'You did the right thing. Your request now goes to them by email instead, and says why. It is on your send page.'
+        result['meaning'] = 'You did the right thing. Your request now goes to them by email instead, and says why. ' + pages.letter_waits()
         return result
     request['state'] = 'id_wall'
     regulator, how = laws.REGULATOR[request['law']]
@@ -249,13 +251,13 @@ def form_wall(state, ref, kind):
         draft = records.queue(state, profile, broker, request['ref'], 'answer-' + kind, subject, body)
         result['answer'] = {'to': broker['email'], 'subject': subject, 'body': body, 'draft': draft, 'kind': kind}
         records.log(request, 'Answer written (' + kind + ').')
-        result['meaning'] = 'Your answer is written: ' + said + ', so they should act on your letter. It is on your send page.'
+        result['meaning'] = 'Your answer is written: ' + said + ', so they should act on your letter. ' + pages.letter_waits()
         return result
     subject, body = templates.first_letter(profile, broker, request['law'], request['ref'])
     body = templates.with_id_wall(body, request['ref'], why)
     request['answers'].append(kind)
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
-    result['meaning'] = 'Your request now goes to them by email instead, to ' + broker['email'] + ', and says ' + said + '. It is on your send page.'
+    result['meaning'] = 'Your request now goes to them by email instead, to ' + broker['email'] + ', and says ' + said + '. ' + pages.letter_waits()
     return result
 
 
@@ -294,7 +296,7 @@ def chase(state):
                                          'draft': records.queue(state, profile, broker, request['ref'], 'reminder', subject, body)})
             elif formcheck.request_form(state, request):
                 request.update(state='form', via='form', body=body, reminded=clock.now())
-                records.log(request, 'Reminder placed on your forms page.')
+                records.log(request, 'Reminder placed ' + pages.forms_place() + '.')
                 out['reminders'].append({'ref': request['ref'], 'broker': broker['name'], 'form': formcheck.request_form(state, request), 'body': body})
             continue
         if request['ref'] in queued:  # a reminder or notice still waiting to go has not been ignored: nobody has it yet (issue 113)
@@ -328,7 +330,7 @@ def routine(state, limit=20, send=False, read=False):
         try:
             missing = []
             done['notes'].append(str(len(inbound.inbox(state, missing=missing))) + ' new replies read from your mailbox.')
-            done['notes'] += [item['broker'] + ': the request form inside their privacy policy is now on your forms page.' for item in formcheck.find_forms_in_policies(state)]
+            done['notes'] += [item['broker'] + ': the request form inside their privacy policy is now ' + pages.forms_place() + '.' for item in formcheck.find_forms_in_policies(state)]
             done['notes'] += formwatch.look_ahead(state)
             if missing:
                 done['notes'].append(inbound.MISSING_FOLDERS + ', '.join(missing))
@@ -337,14 +339,14 @@ def routine(state, limit=20, send=False, read=False):
     chased = chase(state)
     done['forms_waiting'] = sum(1 for r in state['requests'].values() if records.form_waiting(r))
     done['reminders_written'], done['complaints_ready'] = len(chased['reminders']), len(chased['complaints'])
-    done['waiting_to_send'], done['send_page'], done['forms_page'] = len(records.unsent(state)), pages.write_send_page(state), pages.write_forms_page(state)
+    done['waiting_to_send'], done['send_page'], done['forms_page'] = len(records.unsent(state)), pages.send_page(state), pages.forms_page(state)
     if send:
         if mailboxes.main_via_thunderbird(state):
             send_all(state, max(limit, 20))
             if done['waiting_to_send']:
                 done['notes'].append(THUNDERBIRD_SENDS)
         elif not os.environ.get('FDB_SMTP_PASS'):
-            done['notes'].append('Nothing was sent: set FDB_SMTP_PASS to your app password to send on a schedule, or open the send page.')
+            done['notes'].append('Nothing was sent: set FDB_SMTP_PASS to your app password to send on a schedule' + pages.say(', or open the send page.', '.'))
         else:
             done['sent'] = send_all(state, max(limit, 20))  # letters already waiting go out whatever today's limit for new ones
             done['waiting_to_send'] = len(records.unsent(state))
@@ -371,9 +373,9 @@ def email_confirmed(state, ref):
 
 
 def write_again(state, ref, address=''):
-    """Put a request's deletion letter on your send page again, to ADDRESS if you give one (it becomes the broker's
+    """Write a request's deletion letter again, to go out with the next send, to ADDRESS if you give one (it becomes the broker's
     address from now on, so their replies are known too). For a letter that bounced or went to the wrong address.
-    It goes only when you press Send, and their time to answer starts again then."""
+    It goes with the next send, and their time to answer starts again then."""
     request = state['requests'].get(str(ref or '').strip().lower())
     if not request:
         raise errors.Oops('No request with reference ' + str(ref) + '.')
@@ -383,7 +385,7 @@ def write_again(state, ref, address=''):
     if request['state'] in ('done', 'no_record'):
         raise errors.Oops(broker['name'] + ' already answered this request (' + STATE_WORDS[request['state']] + '). Nothing was changed.')
     if request['state'] == 'draft' and request.get('via') != 'form':
-        raise errors.Oops(broker['name'] + ': its letter has not gone yet. It is on your send page.')
+        raise errors.Oops(broker['name'] + ': its letter has not gone yet. ' + pages.letter_waits())
     if str(address or '').strip():
         found = addresses.clean_email(address)
         if not found or found != str(address).strip().lower():
@@ -403,8 +405,8 @@ def write_again(state, ref, address=''):
     request.pop('via', None)
     request.pop('better_address', None)
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
-    records.log(request, 'Letter written again, to ' + broker['email'] + '. It goes when you press Send; their time to answer starts then.')
-    return broker['name'] + ': the letter is on your send page again, to ' + broker['email'] + '. It goes when you press Send.'
+    records.log(request, 'Letter written again, to ' + broker['email'] + '. It goes with the next send; their time to answer starts then.')
+    return broker['name'] + ': the letter is ' + pages.say('on your send page', 'written') + ' again, to ' + broker['email'] + '. ' + pages.say('It goes when you press Send.', 'It goes out with the next send.')
 
 
 STATE_WORDS = {'verify_email': 'they want you to confirm your email', 'id_wall': 'their only form demands ID', 'form': 'they want their form filled in', 'draft': 'letter written, not sent', 'sent': 'sent, waiting', 'acknowledged': 'they said "received"', 'answered': 'you answered their excuse',
@@ -414,7 +416,7 @@ STATE_WORDS = {'verify_email': 'they want you to confirm your email', 'id_wall':
 def status(state):
     counts, waiting = {}, {item['ref'] for item in state.get('mail', []) if item['label'].startswith('answer-')}
     for request in state['requests'].values():
-        # An answer is given when it goes out, not when it is written: until then it waits on the send page.
+        # An answer is given when it goes out, not when it is written: until then it waits.
         key = 'answer_waiting' if request['state'] == 'answered' and request['ref'] in waiting else request['state']
         counts[key] = counts.get(key, 0) + 1
     brokers = state['brokers']

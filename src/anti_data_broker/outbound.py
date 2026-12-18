@@ -19,7 +19,14 @@ FREE_MAIL = {'gmail.com': 'smtp.gmail.com', 'googlemail.com': 'smtp.gmail.com', 
              'live.com': 'smtp-mail.outlook.com', 'yahoo.com': 'smtp.mail.yahoo.com', 'icloud.com': 'smtp.mail.me.com', 'me.com': 'smtp.mail.me.com'}
 SMTP_HELP = ('Sending from here uses your own free mailbox. Create an "app password" in your email account\'s security settings '
              '(the provider needs two-step sign-in turned on first), then run "send" and paste it when asked. It is never saved. '
-             'For a provider it does not know, "send" asks for the sending server too (FDB_SMTP_HOST skips that question; add FDB_SMTP_PORT=465 if the server only takes encrypted connections there). No app password? Use the send page instead; it needs nothing.')
+             'For a provider it does not know, "send" asks for the sending server too (FDB_SMTP_HOST skips that question; add FDB_SMTP_PORT=465 if the server only takes encrypted connections there).')
+NO_PASSWORD = 'No app password? Use the send page instead; it needs nothing.'
+
+
+def or_the_page(words):
+    """`words` offer the send page; nothing is said of it while the pages are off."""
+    from . import pages  # here, not at the top: it needs the records, which need this
+    return pages.say(' ' + words, '')
 
 
 def saved_servers(profile):
@@ -66,7 +73,7 @@ def check_sign_in(profile):
     asking for a password the mailbox refuses whatever it is."""
     if smtp_host(profile) == FREE_MAIL['outlook.com'] and not saved_servers(profile):  # unless setup signed in there with one
         raise errors.Oops('Outlook.com, Hotmail and Live mailboxes take only Microsoft\'s own sign-in, not a password or app password, '
-                   'so this tool cannot send or read mail there. ' + USE_THUNDERBIRD + ' Or use the send page; it needs nothing.')
+                   'so this tool cannot send or read mail there. ' + USE_THUNDERBIRD + or_the_page('Or use the send page; it needs nothing.'))
 
 
 def make_email(profile, to, subject, body, cte=None):
@@ -118,7 +125,7 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
     and with bounced=True for one whose address the server says does not exist; the rest still go."""
     if not smtp_host(profile):
         raise errors.Oops('This tool does not know the sending server for ' + (addresses.email_domain(profile['email']) or 'your address') + '. Your provider\'s help pages list it (search its name and "SMTP server"). '
-                   'Type it when "send" asks, or set FDB_SMTP_HOST to it. No server or app password? Use the send page instead; it needs nothing.')
+                   'Type it when "send" asks, or set FDB_SMTP_HOST to it.' + or_the_page('No server or app password? Use the send page instead; it needs nothing.'))
     check_sign_in(profile)
     raw_port = os.environ.get('FDB_SMTP_PORT') or (not os.environ.get('FDB_SMTP_HOST') and saved_servers(profile).get('port')) or '587'
     try:
@@ -154,7 +161,7 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
 
 def explain(problem):
     if isinstance(problem, smtplib.SMTPAuthenticationError):
-        return 'Your email provider refused that password. It wants an app password, not your normal one. ' + SMTP_HELP + ' If your provider has no app passwords: ' + USE_THUNDERBIRD
+        return 'Your email provider refused that password. It wants an app password, not your normal one. ' + SMTP_HELP + or_the_page(NO_PASSWORD) + ' If your provider has no app passwords: ' + USE_THUNDERBIRD
     if limited(problem):
         said = problem.smtp_error if isinstance(problem, smtplib.SMTPResponseException) else next(iter(problem.recipients.values()))[1]
         said = ' '.join((said.decode('utf-8', 'replace') if isinstance(said, bytes) else str(said)).split())[:300]

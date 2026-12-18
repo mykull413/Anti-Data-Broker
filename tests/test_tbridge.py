@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import clock, mailboxes, person, roster, storage, tbridge, tracker
+from anti_data_broker import clock, inbound, mailboxes, person, roster, storage, tbridge, tracker
 from tests.support import REGISTRY, FdbCase
 
 YAHOO = 'avery@' + 'yahoo.com'
@@ -163,6 +163,10 @@ class HostTests(BridgeCase):
         self.assertEqual(self.ask('known', account=YAHOO, items=items)['new'], ['new-1', 'old-2', 'old-3'])
         self.state.setdefault('also_from', {})[request['broker']] = ['other-site.example']  # "it's theirs"
         self.assertIn('old-4', self.ask('known', account=YAHOO, items=items)['new'])
+        desk = 'desk' + '@gmail.com'
+        self.assertEqual(self.ask('known', account=YAHOO, items=[item('old-5', desk)])['new'], [])
+        inbound.link_sender(self.state, request['ref'], desk)  # the Add button
+        self.assertEqual(self.ask('known', account=YAHOO, items=[item('old-5', desk)])['new'], ['old-5'])
         self.state['read'] = ['<old-2>']
         self.assertNotIn('old-2', self.ask('known', account=YAHOO, items=items)['new'], 'read once')
         self.assertEqual(self.ask('known', ids=['old-1', 'old-2'])['new'], ['old-1'], 'an add-on before 1.4 sends only IDs')

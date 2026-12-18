@@ -95,6 +95,12 @@ class RunTest(FdbCase):
         for bad in ({'key': '0123456789ab', 'answer': 'maybe'}, {'key': 'x; del', 'answer': 'not'}):
             with self.assertRaises(errors.Oops):
                 dashboard.arguments('stranger', bad)
+        desk = 'help@' + 'parent-group.example.net'
+        self.assertEqual(dashboard.arguments('link', {'ref': 'req-1a2b3c4d', 'address': desk}), ['link', desk, 'req-1a2b3c4d'])
+        self.assertEqual(dashboard.arguments('link', {'ref': 'req-1a2b3c4d', 'address': desk, 'undo': True}), ['link', desk, 'req-1a2b3c4d', '--undo'])
+        for bad in ({'address': desk}, {'ref': 'req-1a2b3c4d'}, {'ref': 'req-1a2b3c4d', 'address': '--undo'}):
+            with self.assertRaises(errors.Oops):
+                dashboard.arguments('link', bad)
         with self.assertRaises(errors.Oops):
             dashboard.arguments('ignore', {})
 

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import person, registry, roster, storage, tbridge, tracker, updater
+from anti_data_broker import pages, person, registry, roster, storage, tbridge, tracker, updater
 
 
 REGISTRY = (
@@ -19,6 +19,10 @@ REGISTRY = (
               + str(n) + '.example.com/privacy\n' for n in range(1, 31))
     + 'x,Not A Row,,,,,\n'
 )
+
+
+# The send and forms pages are turned off for now (pages.HAND_PAGES). A test about them turns them on, so they keep working.
+hand_pages = mock.patch.object(pages, 'HAND_PAGES', True)
 
 
 class FdbCase(unittest.TestCase):

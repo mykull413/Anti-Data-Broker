@@ -37,12 +37,12 @@ COMMANDS = {
     'auto': {'limit': INT, 'send': FLAG, 'inbox': FLAG},
     'forms': {'limit': INT},
     'sent': {'ref': REF}, 'noid': {'ref': REF}, 'notmine': {'ref': REF}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'opened': {'ref': REF},
-    'ignore': {'ref': REF}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT},
+    'ignore': {'ref': REF}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT}, 'link': {'ref': REF, 'address': TEXT, 'undo': FLAG},
     'skip': {'text': TEXT, 'undo': FLAG},
     'business': {'switch': TEXT}, 'update': {'switch': TEXT},
     'add': {'name': TEXT, 'email': TEXT, 'website': TEXT},
     'theirs': {'ref': REF, 'number': TEXT},
-    'reply': {'ref': REF, 'text': TEXT},
+    'reply': {'ref': REF, 'text': TEXT},  # this and 'saved' have no button for now: replies are read from the mailbox
     'again': {'ref': REF, 'address': TEXT}, 'undo': {'text': TEXT},
     'broken': {'ref': REF, 'blocked': FLAG}, 'notlisted': {'ref': REF},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
@@ -119,6 +119,12 @@ def arguments(command, given):
         if not re.fullmatch(r'[0-9a-f]{12}', value.get('key', '')) or value.get('answer') not in ('theirs', 'not'):
             raise errors.Oops('Pick an email and say whether it is theirs.')
         return ['stranger', value['key'], value['answer']]
+    if command == 'link':
+        if 'ref' not in value:
+            raise errors.Oops('Pick the broker the email is from.')
+        if not re.fullmatch(r'[^\s-]\S*', value.get('address', '')):
+            raise errors.Oops('Type the address the email came from.')
+        return ['link', value['address'], value['ref']] + (['--undo'] if value.get('undo') else [])
     if command == 'ignore' and 'ref' not in value:
         raise errors.Oops('Pick a request first.')
     if command == 'skip' and not value.get('text'):
@@ -238,7 +244,7 @@ def ps_quote(text):
     return "'" + str(text).replace("'", "''") + "'"
 
 
-def open_page(name):
+def open_page(name):  # no button for now: see pages.HAND_PAGES
     if name not in ('send.html', 'forms.html'):
         raise errors.Oops('Not a page of the tool: ' + str(name)[:40])
     page = storage.home() / 'outbox' / name
@@ -359,7 +365,7 @@ def broker_statuses(state, latest):
         elif broker.get('email'):
             status, kind, note = 'Not Written to Yet', 'todo', 'The daily run writes to it soon, 40 a day.'
         elif addresses.form_url(broker):
-            status, kind, note = 'Form Only, Not Added', 'todo', 'It takes requests only by form. Add form-only brokers puts it on your forms list.'
+            status, kind, note = 'Form Only, Not Added', 'todo', 'It takes requests only by form. The daily run adds it to your Forms to Fill, up to 40 a day.'
         else:
             status, kind, note = 'No Email or Form', 'skip', 'No email address or form on record, so there is no way to write to it.'
         out.append({'ref': row['ref'] if row else '', 'company': broker['name'], 'status': status, 'kind': kind, 'note': note,
@@ -425,12 +431,13 @@ def snapshot():
         'extension': {'ready': extension.ready(state), 'folder': str(extension.folder())},
         'copy': copy_values(profile),
         'info': your_info(profile),
-        'saved_folder': str(storage.home() / 'Saved emails'),
         'ignored': sorted(({'key': key, 'name': state['brokers'][key]['name'], 'ref': (latest.get(key) or {}).get('ref', '')} for key in ignored if key in state['brokers']),
                           key=lambda b: b['name'].lower()),
         'strangers': [{'key': s['key'], 'ref': s['ref'], 'company': (state['brokers'].get((state['requests'].get(s['ref']) or {}).get('broker')) or {}).get('name', s['ref']),
                        'sender': s.get('sender', ''), 'subject': s.get('subject', ''), 'day': clock.day(s['at']) if s.get('at') else ''}
                       for s in state.get('strangers', []) if s['ref'] in state['requests']],
+        'linked': sorted(({'company': latest[key]['company'], 'ref': latest[key]['ref'], 'sender': said}
+                          for key, senders in (state.get('also_from') or {}).items() if key in latest for said in senders), key=lambda s: (s['company'].lower(), s['sender'])),
         'others': roster.apps(),
         'mail': mail_panel(state),
         'thunderbird': thunderbird_panel(state),
@@ -718,26 +725,19 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
       <div class="row"><button onclick="go('inbox')">Check inbox for replies</button><button onclick="go('chase')">Chase late brokers</button><button onclick="go('status')">Status</button></div>
       <div class="row"><button onclick="go('letters',{limit:v('ll')})">Write letters</button><label for="ll">Max</label><input class="num" id="ll" value="20"><button onclick="go('send',{limit:v('sl')},'Send the letters waiting to go?')">Send waiting letters</button><label for="sl">Max</label><input class="num" id="sl" value="40"></div>
     </div>
-    <div class="group"><h2>Forms</h2>
-      <div class="row"><button onclick="page('forms.html')">Open forms page</button><button onclick="page('send.html')">Open send page</button></div>
-      <div class="row"><button onclick="go('forms',{limit:v('fl')})">Add form-only brokers</button><input class="num" id="fl" value="10"></div>
-    </div>
-    <div class="group"><h2>A broker answered</h2>
-      <textarea id="reply" placeholder="Paste the broker's email here: subject and text"></textarea>
-      <div class="row"><input id="replyref" placeholder="req-... (if not in the text)" style="width:190px"><button onclick="go('reply',{ref:v('replyref'),text:v('reply')}).then(r=>{if(r&&!r.code)document.getElementById('reply').value=''})">Read the reply</button></div>
-      <div class="row"><button onclick="go('saved')">Read saved emails</button></div>
-      <div class="muted small">Emails saved as files from a mailbox it cannot read go in: <span id="savedf"></span></div>
-    </div>
     <div class="group"><h2>Replies from senders it doesn't know</h2>
       <div class="muted small">About your requests, but not from the broker's own address. Read the email in your mailbox, then say.</div>
       <div id="strangers" class="small"></div>
+      <div class="muted small" style="margin-top:10px">Got a reply the program missed? Type the address it came from and pick the broker. Mail from that address then counts as theirs, and your inbox is checked for it.</div>
+      <div class="row"><input id="la" placeholder="Address it came from" style="width:190px"><input id="lb" list="lbs" placeholder="Broker" style="width:190px"><datalist id="lbs"></datalist><button onclick="linkIt()">Add</button></div>
+      <div id="linked" class="small"></div>
     </div>
     <div class="group"><h2>Selected request</h2>
       <div class="muted small" id="sel">Click a request in the table.</div>
       <div class="row"><button onclick="sel1('sent','Record this one as sent or submitted?')">Mark sent / submitted</button><button onclick="sel1('noid','Their form demands ID: carry on in writing instead?')">Form demands ID</button><button onclick="sel1('notmine','Their form is only for residents of somewhere you do not live: carry on in writing instead?')">Form not for my state</button><button onclick="sel1('broken','Their form would not submit: send your request by email instead, saying so?')">Form doesn't work</button><button onclick="sel1('notlisted','You searched their site and found nothing about you: close this request?')">Not listed</button><button onclick="sel1('checkform')">Check their form</button><button onclick="sel1('ignore','Ignore this broker? The tool sends it nothing more: no letters, reminders, answers or forms. You can unignore it later.')">Ignore this broker</button></div>
       <div class="row"><input id="theirs" placeholder="Their own case number" style="width:190px"><button onclick="selTheirs()">Note their number</button></div>
       <div class="row"><input id="againto" placeholder="New address (optional)" style="width:190px"><button onclick="selAgain()">Write again</button></div>
-      <div class="muted small">Write again: the deletion letter goes back on your send page, to the address you type (or the one on record). For a letter that bounced or went to the wrong place.</div>
+      <div class="muted small">Write again: the deletion letter is written again, to the address you type (or the one on record), and goes out with the next send. For a letter that bounced or went to the wrong place.</div>
     </div>
     <div class="group"><h2>Recent changes</h2>
       <div class="muted small">What you pressed, newest first. Undo puts a request back as it was, if nothing has happened to it since.</div>
@@ -790,7 +790,7 @@ async function load(){
   const total={brokers:data.all_brokers.length,'':data.requests.length,late:data.overdue,ignored:data.ignored.length};
   for(const [k,l,c] of TILES)tile(k,l,k==='late'&&!data.overdue?'':c,k in total?total[k]:data.counts[k]||0);
   const f=$('f');if(f.options.length<2){for(const [k,l] of TILES)if(k)f.append(el('option',{value:k,textContent:l}))}
-  f.value=filter;$('savedf').textContent=data.saved_folder;rows();queue();othersPanel();readersPanel();ignoredPanel();changesPanel();strangersPanel();
+  f.value=filter;rows();queue();othersPanel();readersPanel();ignoredPanel();changesPanel();strangersPanel();linkedPanel();
   $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
 }
 function rows(){
@@ -855,6 +855,21 @@ function othersPanel(){
     for(const [label,url] of c.links.concat(c.website?[['Website',c.website]]:[]))if(/^https:\/\//i.test(url))td.append(el('a',{href:url,target:'_blank',rel:'noopener noreferrer',textContent:label,title:url}),' ');
     if(c.email)td.append(el('div',{className:'muted small',textContent:'Privacy email: '+c.email}));
     body.append(el('tr',{},el('td',{textContent:c.name}),td))}
+}
+function linkedPanel(){
+  const list=$('lbs');list.innerHTML='';for(const r of data.requests)if(r.sent||r.form_waiting)list.append(el('option',{value:r.company+' · '+r.ref}));
+  const box=$('linked'),was=box.querySelector('details'),open=was&&was.open;box.innerHTML='';if(!data.linked.length)return;
+  const all=el('details',{open:!!open},el('summary',{textContent:'Senders you linked ('+data.linked.length+')'}));
+  for(const s of data.linked){const off=el('button',{textContent:'Unlink'});off.onclick=()=>go('link',{ref:s.ref,address:s.sender,undo:true},'Stop counting mail from '+s.sender+' as '+s.company+"'s?");
+    all.append(el('div',{className:'row'},el('b',{textContent:s.company}),el('span',{className:'muted',textContent:s.sender}),off))}
+  box.append(all);
+}
+function linkIt(){
+  const from=v('la'),typed=v('lb'),ref=(typed.match(/req-[0-9a-f]{8}/i)||[''])[0].toLowerCase();
+  const found=data.requests.filter(r=>(r.sent||r.form_waiting)&&(ref?r.ref===ref:r.company.toLowerCase()===typed.toLowerCase()));
+  if(!from){$('out').textContent='Type the address the email came from.';return}
+  if(found.length!==1){$('out').textContent=found.length?'You have more than one request to that broker: pick one from the list.':'Pick the broker from the list. It has the brokers you have written to and those whose form is on your list.';return}
+  go('link',{ref:found[0].ref,address:from},'Count mail from '+from+' as '+found[0].company+"'s from now on, and check your inbox for it?").then(r=>{if(r&&!r.code){$('la').value='';$('lb').value=''}});
 }
 function strangersPanel(){
   const box=$('strangers');box.innerHTML='';
@@ -945,7 +960,6 @@ function logLines(r){const box=el('div',{className:'log'});
   r.log.forEach((text,i)=>line(text,(r.views||[])[i]));
   (r.extra||[]).forEach(([text,name,day])=>line(day+'  '+text,name));return box}
 async function view(ref,name){const r=await api('/api/run',{do:'view',args:{ref,name}});$('out').textContent=r.output}
-async function page(name){const r=await api('/api/run',{do:'page',args:{name}});$('out').textContent=r.output}
 function sel1(command,ask){if(!selected){$('out').textContent='Click a request in the table first.';return}go(command,{ref:selected.ref},ask&&selected.company+': '+ask)}
 const WRONG=[['broken',"The form doesn't work",'their form would not submit. Send your request by email instead, saying so?'],
   ['blocked','Their site blocks me','their website blocks you. Send your request by email instead, saying so?'],
@@ -972,7 +986,7 @@ function infoBox(){
     t.append(el('tr',{},el('td',{className:'muted',textContent:d.label}),el('td',{textContent:d.value}),box('letters'),box('forms')))}
   $('infonote').textContent=missing.length?'Not saved: '+missing.join(', ')+'. Add any of them with Edit my details (each is optional; just your state is fine).':'';
 }
-function selAgain(){if(!selected){$('out').textContent='Click a request in the table first.';return}const to=v('againto');go('again',{ref:selected.ref,address:to},selected.company+': put the deletion letter on your send page again'+(to?', to '+to:'')+'? It goes when you press Send, and their time to answer starts again then.')}
+function selAgain(){if(!selected){$('out').textContent='Click a request in the table first.';return}const to=v('againto');go('again',{ref:selected.ref,address:to},selected.company+': write the deletion letter again'+(to?', to '+to:'')+'? It goes out with the next send, and their time to answer starts again then.')}
 function selTheirs(){if(!selected){$('out').textContent='Click a request in the table first.';return}go('theirs',{ref:selected.ref,number:v('theirs')})}
 $('bm').onclick=e=>{e.preventDefault();$('out').textContent='Drag the Fill this form button to your bookmarks bar, then click it there when a broker form is open.'};
 $('q').oninput=()=>data&&rows();$('oq').oninput=()=>data&&othersPanel();$('f').onchange=e=>{filter=e.target.value;load()};

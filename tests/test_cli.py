@@ -10,7 +10,7 @@ from unittest import mock
 
 from anti_data_broker import cli, mcp_server, outbound, person, replies, roster, storage, tracker
 
-from .support import FdbCase
+from .support import FdbCase, hand_pages
 
 
 class CliTests(FdbCase):
@@ -61,6 +61,7 @@ class CliTests(FdbCase):
         result = mcp_server.mcp_reply({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'fdb_form_demands_id', 'arguments': {'ref': 'req-nope'}}})['result']
         self.assertTrue(result['isError'])
 
+    @hand_pages
     def test_cli_forms_supports_match(self):
         self.person('california')
         for key, name in (('form-a', 'Alpha Forms Inc'), ('form-b', 'Beta Lookup LLC'), ('form-c', 'Gamma Forms Ltd')):
