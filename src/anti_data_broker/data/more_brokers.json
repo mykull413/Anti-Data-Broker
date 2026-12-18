@@ -2848,12 +2848,6 @@
    "checked": "2026-11-29",
    "why": "Both registries give the same website, deepsync.com, under the same name. One company, one letter."
   },
-  "tx-20240145": {
-   "name": "The Alesco Group, L.L.C.",
-   "as": "ca-1135",
-   "checked": "2026-11-29",
-   "why": "Both registries give the same website, alescodata.com, under the same name. One company, one letter."
-  },
   "tx-20240169": {
    "name": "Valassis Communications, Inc., an RRD Company",
    "as": "ca-1031",
@@ -2866,23 +2860,11 @@
    "checked": "2026-11-29",
    "why": "Both registries give the same website, beenverified.com, under the same name. One company, one letter."
   },
-  "tx-20240179": {
-   "name": "Property Reach LP",
-   "as": "ca-1206",
-   "checked": "2026-11-29",
-   "why": "Both registries give the same privacy address, compliance@propertyreach.com. One company, one letter."
-  },
   "tx-20250005": {
    "name": "Belardi Wong, ALC, LLC",
    "as": "ca-1348",
    "checked": "2026-11-29",
    "why": "Both registries give the same privacy address, privacy.officer@belardiwong.com. One company, one letter."
-  },
-  "tx-20250051": {
-   "name": "Redmob Limited Liability Company",
-   "as": "ca-1145",
-   "checked": "2026-11-29",
-   "why": "Both registries give the same privacy address, privacy@redmob.io. One company, one letter."
   },
   "tx-20250075": {
    "name": "PrivCo Media, LLC",
@@ -2925,6 +2907,12 @@
    "as": "ca-1869",
    "checked": "2026-11-29",
    "why": "Both registries give the same website, lemlist.com, under the same name. One company, one letter."
+  },
+  "tx-20260204": {
+   "name": "LiveRamp Holding, Inc.",
+   "as": "ca-1089",
+   "checked": "2026-12-18",
+   "why": "Texas spells it \"Holding\", California and Oregon \"Holdings\"; all three give the website liveramp.com. One company, one letter."
   }
  },
  "left_out": {

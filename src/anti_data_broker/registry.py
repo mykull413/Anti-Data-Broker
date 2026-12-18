@@ -15,20 +15,19 @@ from . import VERSION, addresses, brokerlists, clock, errors, laws, storage
 REGISTRY_URL = 'https://cppa.ca.gov/data_broker_registry/registry.csv'
 
 
-def rows_of(text):
-    """Split a registry CSV into its rows and a way to find a column by its heading."""
+def rows_of(text, columns):
+    """Split a registry CSV into the rows under its heading and where each column is: `columns` holds one test per
+    column, run on the lowercased heading. The heading is the first of the top rows where every test finds a column,
+    since an export may open with a line or two about itself (Texas: "Record Name:", "Exported On:")."""
     rows = list(csv.reader(io.StringIO(text.lstrip('\ufeff'))))
     if not rows:
         raise errors.Oops('The registry file is empty.')
-    header = [' '.join(h.lower().split()) for h in rows[0]]
-
-    def column(test):
-        for index, title in enumerate(header):
-            if test(title):
-                return index
-        raise errors.Oops('The registry changed its columns. Nothing was imported.')
-
-    return rows[1:], column
+    for at, row in enumerate(rows[:10]):
+        header = [' '.join(h.lower().split()) for h in row]
+        found = [next((index for index, title in enumerate(header) if test(title)), None) for test in columns]
+        if None not in found:
+            return rows[at + 1:], found
+    raise errors.Oops('The registry changed its columns. Nothing was imported.')
 
 
 def cell(row, index):
@@ -39,8 +38,7 @@ def reader(prefix, source, good, columns, rights_of):
     """One reader for every registry. Nothing is invented: a row without a proper number and a name is skipped.
     `columns` finds the number, name, email, website and rights headings, in that order."""
     def read(text):
-        rows, column = rows_of(text)
-        at, brokers = [column(test) for test in columns], {}
+        (rows, at), brokers = rows_of(text, columns), {}
         for row in rows:
             number, name, mail, site, rights = (cell(row, index) for index in at)
             if good(number) and name.split():

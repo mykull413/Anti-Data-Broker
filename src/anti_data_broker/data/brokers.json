@@ -6699,7 +6699,7 @@
    "website": "Crunchbase.com"
   },
   "or-data-00010": {
-   "email": "dprivacy@forddirect.com",
+   "email": "",
    "name": "DEALERDIRECT LLC",
    "rights_url": "https://forddirect.privacy.saymine.io/forddirect",
    "same_as": "ca-1010",
@@ -6725,10 +6725,10 @@
   "or-data-00013": {
    "email": "",
    "name": "LEAD INTELLIGENCE INC",
-   "rights_url": "marketing.verisk.com/privacy-center/",
+   "rights_url": "https://infutor.com/privacy-center/",
    "same_as": "ca-1154",
    "source": "oregon registry",
-   "website": "marketing.verisk.com/privacy-center/"
+   "website": "https://infutor.com/privacy-center/"
   },
   "or-data-00015": {
    "email": "upscapitalitprivacy@ups.com",
@@ -6818,7 +6818,7 @@
    "website": "definitivehc.com"
   },
   "or-data-00028": {
-   "email": "",
+   "email": "privacy@minerva.io",
    "name": "MINERVA BI INC",
    "rights_url": "https://preferences.minerva.io/",
    "same_as": "ca-1219",
@@ -6969,12 +6969,12 @@
    "website": "www.jdpower.com"
   },
   "or-data-00053": {
-   "email": "customercare@spokeo.com",
+   "email": "privacy@spokeo.com",
    "name": "Spokeo Inc",
-   "rights_url": "www.thatsthem.com",
+   "rights_url": "www.spokeo.com/optout",
    "same_as": "ca-1361",
    "source": "oregon registry",
-   "website": "www.spokeo.com"
+   "website": "www.spokeo.com/optout"
   },
   "or-data-00054": {
    "email": "dataprivacy@connectedinvestors.com",
@@ -7099,10 +7099,10 @@
   "or-data-00075": {
    "email": "privacy.inquiries@lexisnexis.com",
    "name": "RELX INC",
-   "rights_url": "www.lexisnexis.com",
+   "rights_url": "https://www.lexisnexis.com/global/privacy/privacy-center-hub.page",
    "same_as": "ca-1165",
    "source": "oregon registry",
-   "website": "www.lexisnexis.com"
+   "website": "https://www.lexisnexis.com/global/privacy/privacy-center-hub.page"
   },
   "or-data-00076": {
    "email": "compliance@alliantdata.com",
@@ -7577,7 +7577,7 @@
   "or-data-00159": {
    "email": "privacy@theorg.com",
    "name": "ORGIO INC",
-   "rights_url": "https://theorg.com/",
+   "rights_url": "https://theorg.com/do-not-sell",
    "same_as": "ca-1579",
    "source": "oregon registry",
    "website": "https://theorg.com/"
@@ -7599,7 +7599,7 @@
    "website": "https://instantdata.atdata.com/optout"
   },
   "or-data-00163": {
-   "email": "optout@revealmobile.com",
+   "email": "privacy@revealmobile.com",
    "name": "REVEAL MOBILE INC",
    "rights_url": "www.revealmobile.com/ccpa/",
    "same_as": "ca-1308",
@@ -7729,10 +7729,10 @@
   "or-data-00183": {
    "email": "",
    "name": "LEADPOST LLC",
-   "rights_url": "https://client.leadpost.com/PrivacyRequest",
+   "rights_url": "https://app.leadpost.com/OptOut/PrivacyRequest",
    "same_as": "ca-1153",
    "source": "oregon registry",
-   "website": "https://client.leadpost.com/PrivacyRequest"
+   "website": "https://app.leadpost.com/OptOut/PrivacyRequest"
   },
   "or-data-00184": {
    "email": "privacy@pacificeast.com",
@@ -7774,7 +7774,7 @@
    "website": "https://portals.dporganizer.com/fa778b0e-817f-4c96-b13d-e2b614470033"
   },
   "or-data-00191": {
-   "email": "",
+   "email": "privacy@webbula.com",
    "name": "WEBBULA LLC",
    "rights_url": "https://webbula.com/opt-out-request/",
    "same_as": "ca-1188",
@@ -7831,7 +7831,7 @@
   "or-data-00209": {
    "email": "datasubjectrequests@6sense.com",
    "name": "6SENSE INSIGHTS INC",
-   "rights_url": "https://6sense.com/privacy-center/",
+   "rights_url": "https://privacy.6sense.com",
    "same_as": "ca-1065",
    "source": "oregon registry",
    "website": "https://6sense.com/privacy-center/"
@@ -7919,10 +7919,10 @@
   "or-data-00222": {
    "email": "privacy@trestleiq.com",
    "name": "TRESTLE SOLUTIONS INC",
-   "rights_url": "https://trestleiq.com/do-not-sell-my-personal-information/",
+   "rights_url": "https://portal.trestleiq.com/do-not-sell",
    "same_as": "ca-1392",
    "source": "oregon registry",
-   "website": "https://trestleiq.com/do-not-sell-my-personal-information/"
+   "website": "https://portal.trestleiq.com/do-not-sell"
   },
   "or-data-00223": {
    "email": "privacy@venpath.net",
@@ -7956,7 +7956,7 @@
    "website": "https://www.affinityanswers.com/"
   },
   "or-data-00229": {
-   "email": "mmsprivacy@milestonemarketingsolutions.com",
+   "email": "privacy@milestonemarketingsolutions.com",
    "name": "MILESTONE MARKETING SOLUTIONS",
    "rights_url": "https://www.milestonemarketingsolutions.com/",
    "same_as": "ca-1450",
@@ -8012,12 +8012,12 @@
    "website": "www.usmarketinggrp.com/privacy"
   },
   "or-data-00237": {
-   "email": "accounting@datonics.com",
+   "email": "data-broker-or@datonics.com",
    "name": "DATONICS LLC",
-   "rights_url": "datonics.com",
+   "rights_url": "https://www.datonics.com/",
    "same_as": "ca-1078",
    "source": "oregon registry",
-   "website": "datonics.com"
+   "website": "https://www.datonics.com/"
   },
   "or-data-00238": {
    "email": "support@retention.com",
@@ -8099,12 +8099,12 @@
    "website": "attribits.com"
   },
   "or-data-00249": {
-   "email": "privacy@thefourleaf.com",
+   "email": "privacy@fourleafdata.com",
    "name": "FOURLEAF LLC",
-   "rights_url": "www.fourleafdata.com",
+   "rights_url": "https://www.fourleafdata.com/contact/",
    "same_as": "ca-1202",
    "source": "oregon registry",
-   "website": "www.fourleafdata.com"
+   "website": "https://www.fourleafdata.com/contact/"
   },
   "or-data-00250": {
    "email": "privacy@unearthcampaigns.com",
@@ -8273,10 +8273,10 @@
   "or-data-00274": {
    "email": "privacy@revoptimal.com",
    "name": "REVOPTIMAL LLC",
-   "rights_url": "https://revoptimal.com/",
+   "rights_url": "https://revoptimal.com/dsar-form/",
    "same_as": "ca-1323",
    "source": "oregon registry",
-   "website": "https://revoptimal.com/"
+   "website": "https://revoptimal.com/dsar-form/"
   },
   "or-data-00275": {
    "email": "",
@@ -8478,9 +8478,9 @@
    "website": "https://eltoro.com/do-not-sell-my-personal-information/"
   },
   "or-data-00312": {
-   "email": "privacy@brandwatch.com",
+   "email": "privacy@cision.com",
    "name": "CRIMSON HEXAGON INC",
-   "rights_url": "https://www.brandwatch.com/p/legal-data/",
+   "rights_url": "https://privacy.cision.com/data-subject-request",
    "same_as": "ca-1049",
    "source": "oregon registry",
    "website": "www.brandwatch.com"
@@ -8621,7 +8621,7 @@
    "website": "https://site.possiblenow.com/do-not-sell-my-personal-information-new"
   },
   "or-data-00330": {
-   "email": "piprivacy@altrata.com",
+   "email": "privacy@altrata.com",
    "name": "ALTRATA INC",
    "rights_url": "www.altrata.com",
    "same_as": "ca-1102",
@@ -8701,13 +8701,13 @@
   "or-data-00341": {
    "email": "privacy@acronymix.com",
    "name": "ACRONYMIX LLC",
-   "rights_url": "https://app.termly.io/notify/9f01e1ad-6846-46ec-8f9f-3f2155e8392c",
+   "rights_url": "https://acronymix.com/privacy-request",
    "same_as": "ca-1002",
    "source": "oregon registry",
-   "website": "https://app.termly.io/notify/9f01e1ad-6846-46ec-8f9f-3f2155e8392c"
+   "website": "https://acronymix.com/privacy-request"
   },
   "or-data-00342": {
-   "email": "optout@multimedialists.com",
+   "email": "",
    "name": "MULTIMEDIA LISTS INC",
    "rights_url": "www.multimedialists.com",
    "same_as": "ca-1081",
@@ -8826,7 +8826,7 @@
    "website": "https://nexxen.com/privacy-data-subject-rights-request/"
   },
   "or-data-00361": {
-   "email": "privacy.inbox@lob.com",
+   "email": "",
    "name": "LOB.COM INC.",
    "rights_url": "https://www.lob.com/privacy",
    "same_as": "ca-1215",
@@ -9012,10 +9012,10 @@
   "or-data-00390": {
    "email": "privacy@upcell.io",
    "name": "UPCELL LLC",
-   "rights_url": "https://www.upcell.io/data-claim",
+   "rights_url": "https://www.upcell.io/legal/data-claim",
    "same_as": "ca-1063",
    "source": "oregon registry",
-   "website": "https://www.upcell.io/data-claim"
+   "website": "https://www.upcell.io/legal/data-claim"
   },
   "or-data-00391": {
    "email": "consumercare@autoweb.com",
@@ -9144,7 +9144,7 @@
    "website": "https://cybba-requests.my.onetrust.com/webform/a4a1351e-d293-4305-bde4-b9cf8f5c0989/f89c576a-b5c6-498e-bad5-698f084ffd30"
   },
   "or-data-00408": {
-   "email": "platformprivacy@triplelift.com",
+   "email": "privacy@triplelift.com",
    "name": "TRIPLE LIFT INC",
    "rights_url": "https://triplelift.com/user-rights-policy-and-opt-out/",
    "same_as": "ca-1054",
@@ -9218,9 +9218,9 @@
   "or-data-00421": {
    "email": "privacy@partech.com",
    "name": "DB SUB, LLC",
-   "rights_url": "https://partech.com/dbsubllc/",
+   "rights_url": "https://www.bridg.com/privacy-policy",
    "source": "oregon registry",
-   "website": "https://partech.com/dbsubllc/"
+   "website": "https://www.bridg.com/privacy-policy"
   },
   "or-data-00422": {
    "email": "privacy@amplemarket.com",
@@ -9565,7 +9565,7 @@
    "website": ""
   },
   "or-data-00466": {
-   "email": "privacy@growthcode.io",
+   "email": "delete@growthcode.io",
    "name": "GROWTHCODE LLC",
    "rights_url": "https://www.growthcode.io/do-not-sell",
    "same_as": "ca-1633",
@@ -9575,14 +9575,14 @@
   "or-data-00467": {
    "email": "privacy@winrdata.com",
    "name": "WINR ALCHEMIST PTY LTD",
-   "rights_url": "https://www.winrdata.com/privacy-policy-us/",
+   "rights_url": "https://privacy.winrcorp.com/",
    "source": "oregon registry",
    "website": "https://www.winrdata.com/privacy-policy-us/"
   },
   "or-data-00468": {
    "email": "privacy@winrdata.com",
    "name": "WINR DATA PTY LTD",
-   "rights_url": "https://www.winrdata.com/privacy-policy-us/",
+   "rights_url": "https://privacy.winrcorp.com/",
    "same_as": "ca-1173",
    "source": "oregon registry",
    "website": "https://www.winrdata.com/privacy-policy-us/"
@@ -9650,11 +9650,11 @@
    "website": "https://www.dice.com"
   },
   "or-data-00477": {
-   "email": "privacy@firmable.com",
+   "email": "privacy@firmable.ai",
    "name": "FIRMABLE INC",
-   "rights_url": "https://www.trustsuperset.com/dsrs'orgId=4392fc55-6b3f-4b3d-82ca-b424aa96eb2a",
+   "rights_url": "https://firmable.ai/privacy-policy-remove/",
    "source": "oregon registry",
-   "website": "https://www.trustsuperset.com/dsrs'orgId=4392fc55-6b3f-4b3d-82ca-b424aa96eb2a"
+   "website": "https://firmable.ai/privacy-policy-remove/"
   },
   "or-data-00478": {
    "email": "privacy@leveragedigital.ai",
@@ -9781,6 +9781,21 @@
    "source": "oregon registry",
    "website": "https://privacyrequest.dealmachine.com/remove"
   },
+  "or-data-00498": {
+   "email": "privacy@skydeo.com",
+   "name": "SKYDEO INC",
+   "rights_url": "www.skydeo.com",
+   "same_as": "ca-1619",
+   "source": "oregon registry",
+   "website": "www.skydeo.com"
+  },
+  "or-data-00499": {
+   "email": "optout@teamdms.com",
+   "name": "DIRECT MARKETING SOLUTIONS INC",
+   "rights_url": "www.teamdms.com/opt-out",
+   "source": "oregon registry",
+   "website": "www.teamdms.com/opt-out"
+  },
   "or-data-00500": {
    "email": "support@phantomdata.io",
    "name": "PHANTOM DATA LLC",
@@ -9810,6 +9825,13 @@
    "source": "oregon registry",
    "website": "https://livewire.group/privacy-policy/"
   },
+  "or-data-00506": {
+   "email": "support@reqev.com",
+   "name": "EVOLVE COMMERCIAL DEVELOPMENT GROUP INC",
+   "rights_url": "https://www.reqev.com/privacy-choices",
+   "source": "oregon registry",
+   "website": "https://www.reqev.com/privacy-choices"
+  },
   "or-data-00507": {
    "email": "compliance@tracerfy.com",
    "name": "TRACERFY LLC",
@@ -9817,6 +9839,21 @@
    "same_as": "ca-1940",
    "source": "oregon registry",
    "website": "https://www.tracerfy.com/privacy-choices"
+  },
+  "or-data-00510": {
+   "email": "privacy@statsocial.com",
+   "name": "STATSOCIAL INC",
+   "rights_url": "www.statsocial.com",
+   "same_as": "ca-1255",
+   "source": "oregon registry",
+   "website": "www.statsocial.com"
+  },
+  "or-data-00511": {
+   "email": "privacy@rotto.com",
+   "name": "MIGRATE MATE INC",
+   "rights_url": "https://rotto.com/privacy-request",
+   "source": "oregon registry",
+   "website": "https://rotto.com/privacy-request"
   },
   "tx-20240001": {
    "email": "tgibson@healthwisedata.com",
@@ -9833,14 +9870,6 @@
    "same_as": "ca-1144",
    "source": "texas registry",
    "website": "deloitte.com"
-  },
-  "tx-20240003": {
-   "email": "consumercare@liveramp.com",
-   "name": "LiveRamp Holdings Inc.",
-   "rights_url": "https://liveramp.com/privacy/my-privacy-choices",
-   "same_as": "ca-1089",
-   "source": "texas registry",
-   "website": "www.liveramp.com"
   },
   "tx-20240007": {
    "email": "usprivacyquestions@deloitte.com",
@@ -9891,7 +9920,7 @@
    "website": "www.hireez.com"
   },
   "tx-20240018": {
-   "email": "ben@swordfishapp.com",
+   "email": "contact@swordfish.ai",
    "name": "SWORDFISH AI INC",
    "rights_url": "https://swordfish.ai/texas-privacy-rights",
    "same_as": "ca-1293",
@@ -9899,7 +9928,7 @@
    "website": "https://swordfish.ai/"
   },
   "tx-20240019": {
-   "email": "ben@swordfishapp.com",
+   "email": "contact@heartbeat.ai",
    "name": "Heartbeat.ai Inc",
    "rights_url": "https://heartbeat.ai/texas-privacy-rights",
    "same_as": "ca-1294",
@@ -10172,14 +10201,6 @@
    "source": "texas registry",
    "website": "www.spokeo.com"
   },
-  "tx-20240087": {
-   "email": "privacy@catalist.us",
-   "name": "Catalist LLC",
-   "rights_url": "https://catalist.us/privacy-policy/",
-   "same_as": "ca-1344",
-   "source": "texas registry",
-   "website": "www.catalist.us"
-  },
   "tx-20240088": {
    "email": "psobel@datalinedata.com",
    "name": "Dataline, Inc.",
@@ -10299,14 +10320,6 @@
    "source": "texas registry",
    "website": "www.wiland.com"
   },
-  "tx-20240133": {
-   "email": "privacy.compliance@accudata.com",
-   "name": "AccuData Integrated Marketing, Inc.",
-   "rights_url": "https://deepsync.com/privacy-policy/",
-   "same_as": "ca-1261",
-   "source": "texas registry",
-   "website": "www.accudata.com"
-  },
   "tx-20240134": {
    "email": "compliance@alliantdata.com",
    "name": "Alliant Cooperative Data Solutions, LLC",
@@ -10323,14 +10336,6 @@
    "source": "texas registry",
    "website": "https://deepsync.com/student-marketing-data/"
   },
-  "tx-20240137": {
-   "email": "privacy.compliance@deepsync.com",
-   "name": "Compact Information Systems, LLC d/b/a Deep Sync",
-   "rights_url": "https://deepsync.com/privacy-policy/",
-   "same_as": "ca-1009",
-   "source": "texas registry",
-   "website": "https://deepsync.com/"
-  },
   "tx-20240138": {
    "email": "privacy.compliance@deepsync.com",
    "name": "Compact Information Systems, LLC dba HomeData",
@@ -10346,14 +10351,6 @@
    "same_as": "ca-1149",
    "source": "texas registry",
    "website": "https://www.blackbaud.com/"
-  },
-  "tx-20240145": {
-   "email": "steve@alescodata.com",
-   "name": "The Alesco Group, L.L.C.",
-   "rights_url": "https://mydataprivacy.com/upload-csv",
-   "same_as": "ca-1135",
-   "source": "texas registry",
-   "website": "https://alescodata.com"
   },
   "tx-20240147": {
    "email": "jo.bergstrom@attomdata.com",
@@ -10498,48 +10495,16 @@
    "source": "texas registry",
    "website": "https://www.experian.com/healthcare/"
   },
-  "tx-20240179": {
-   "email": "compliance@propertyreach.com",
-   "name": "Property Reach LP",
-   "rights_url": "https://www.propertyreach.com/privacy",
-   "same_as": "ca-1206",
-   "source": "texas registry",
-   "website": "propertyreach.com"
-  },
-  "tx-20240180": {
-   "email": "databroker@enformion.com",
-   "name": "Enformion, LLC",
-   "rights_url": "https://www.enformion.com/privacy-policy/",
-   "same_as": "ca-1245",
-   "source": "texas registry",
-   "website": "enformion.com"
-  },
-  "tx-20240183": {
-   "email": "databroker@peoplefinders.com",
-   "name": "Peoplefinders, LLC",
-   "rights_url": "https://www.peoplefinders.com/about/privacy",
-   "same_as": "ca-1180",
-   "source": "texas registry",
-   "website": "peoplefinders.com"
-  },
   "tx-20240185": {
-   "email": "privacycompliance@zoominfo.com",
+   "email": "privacy@clickagy.com",
    "name": "Clickagy LLC",
    "rights_url": "https://www.clickagy.com/privacy-statement",
    "same_as": "ca-1195",
    "source": "texas registry",
    "website": "www.clickagy.com"
   },
-  "tx-20240186": {
-   "email": "privacycompliance@zoominfo.com",
-   "name": "Datanyze, LLC",
-   "rights_url": "https://www.datanyze.com/privacy-center",
-   "same_as": "ca-1200",
-   "source": "texas registry",
-   "website": "www.datanyze.com"
-  },
   "tx-20240187": {
-   "email": "privacycompliance@zoominfo.com",
+   "email": "privacy@zoominfo.com",
    "name": "ZoomInfo Technologies LLC",
    "rights_url": "https://www.zoominfo.com/legal/privacy-statement-for-residents-of-specified-states",
    "same_as": "ca-1137",
@@ -10548,8 +10513,8 @@
   },
   "tx-20240192": {
    "email": "privacyteam@data-axle.com",
-   "name": "Data Axle Inc.",
-   "rights_url": "https://www.data-axle.com/do-not-sell-my-data/",
+   "name": "Data Axle, Inc.",
+   "rights_url": "https://www.data-axle.com/privacy-rights-request/",
    "same_as": "ca-1024",
    "source": "texas registry",
    "website": "https://www.data-axle.com/"
@@ -10650,14 +10615,6 @@
    "source": "texas registry",
    "website": "www.eltoro.com"
   },
-  "tx-20240253": {
-   "email": "privacy@foursquare.com",
-   "name": "Foursquare Labs, Inc.",
-   "rights_url": "https://foursquare.com/legal/privacy-center/us-state-consumer-privacy-notice/",
-   "same_as": "ca-1129",
-   "source": "texas registry",
-   "website": "https://foursquare.com/"
-  },
   "tx-20240255": {
    "email": "privacy@blis.com",
    "name": "Blis Global Ltd",
@@ -10721,14 +10678,6 @@
    "source": "texas registry",
    "website": "https://www.apollo.io/"
   },
-  "tx-20250003": {
-   "email": "privacyteam@anchorcomputer.com",
-   "name": "Anchor Computer Inc.",
-   "rights_url": "https://www.anchorcomputer.com/privacy-policy/",
-   "same_as": "ca-1104",
-   "source": "texas registry",
-   "website": "https://anchorcomputer.com/"
-  },
   "tx-20250004": {
    "email": "privacyofficer@dnb.com",
    "name": "Dun & Bradstreet, Inc.",
@@ -10752,22 +10701,6 @@
    "same_as": "ca-1436",
    "source": "texas registry",
    "website": "https://loopme.com/"
-  },
-  "tx-20250011": {
-   "email": "legal-requests@clearview.ai",
-   "name": "Clearview AI, Inc.",
-   "rights_url": "https://www.clearview.ai/privacy-policy",
-   "same_as": "ca-1071",
-   "source": "texas registry",
-   "website": "https://www.clearview.ai/"
-  },
-  "tx-20250015": {
-   "email": "legal@narvar.com",
-   "name": "Narvar, Inc.",
-   "rights_url": "https://corp.narvar.com/",
-   "same_as": "ca-1331",
-   "source": "texas registry",
-   "website": "https://corp.narvar.com/"
   },
   "tx-20250016": {
    "email": "privacy@messagedigital.com",
@@ -10841,14 +10774,6 @@
    "source": "texas registry",
    "website": "www.datadecisionsgroup.com"
   },
-  "tx-20250030": {
-   "email": "databroker@quad.com",
-   "name": "Quad/Graphics, Inc",
-   "rights_url": "https://www.quad.com/legal/privacy-policy",
-   "same_as": "ca-1073",
-   "source": "texas registry",
-   "website": "www.quad.com"
-  },
   "tx-20250031": {
    "email": "jgreer@semcasting.com",
    "name": "Semcasting, Inc.",
@@ -10897,14 +10822,6 @@
    "source": "texas registry",
    "website": "https://www.nielsen.com/"
   },
-  "tx-20250041": {
-   "email": "privacy@mtalley.zendesk.com",
-   "name": "Mississippi Tornado Alley LLC",
-   "rights_url": "https://www.fastpeoplesearch.com/privacy",
-   "same_as": "ca-1366",
-   "source": "texas registry",
-   "website": "Usa-people-search.com; Advancedbackgroundchecks.com; Peoplesearchnow.com; USphonebook.com; Fastpeoplesearch.com; Searchpeoplefree.com; Smartbackgroundchecks.com; Cyberbackgroundchecks.com; Fastbackgroundcheck.com; Phonebooks.com"
-  },
   "tx-20250042": {
    "email": "privacy@amplemarket.com",
    "name": "Tagis, Inc.",
@@ -10912,14 +10829,6 @@
    "same_as": "ca-1090",
    "source": "texas registry",
    "website": "https://www.amplemarket.com"
-  },
-  "tx-20250046": {
-   "email": "privacy@familytreenow.zendesk.com",
-   "name": "Family Tree Now, LLC",
-   "rights_url": "https://www.familytreenow.com/privacy",
-   "same_as": "ca-1347",
-   "source": "texas registry",
-   "website": "familytreenow.com"
   },
   "tx-20250048": {
    "email": "privacy@consumercanvas.net",
@@ -10937,14 +10846,6 @@
    "source": "texas registry",
    "website": "https://snov.io/"
   },
-  "tx-20250051": {
-   "email": "privacy@redmob.io",
-   "name": "Redmob Limited Liability Company",
-   "rights_url": "www.redmob.io/privacy-policy",
-   "same_as": "ca-1145",
-   "source": "texas registry",
-   "website": "www.redmob.io"
-  },
   "tx-20250052": {
    "email": "privacy@datadelivers.com",
    "name": "DataDelivers LLC",
@@ -10960,14 +10861,6 @@
    "same_as": "ca-1879",
    "source": "texas registry",
    "website": "crexi.com"
-  },
-  "tx-20250056": {
-   "email": "privacy@truepeoplesearch.com",
-   "name": "Free Data Services, LLC",
-   "rights_url": "https://www.truepeoplesearch.com/privacy",
-   "same_as": "ca-1346",
-   "source": "texas registry",
-   "website": "truepeoplesearch.com"
   },
   "tx-20250058": {
    "email": "privacy@monitorbase.com",
@@ -11183,14 +11076,6 @@
    "same_as": "ca-1158",
    "source": "texas registry",
    "website": "https://usmarketinggrp.com/"
-  },
-  "tx-20250108": {
-   "email": "info@salutarydata.com",
-   "name": "Salutary Data LLC.",
-   "rights_url": "https://salutarydata.com/privacy-opt-out-and-disclosure-form/",
-   "same_as": "ca-1189",
-   "source": "texas registry",
-   "website": "https://salutarydata.com/"
   },
   "tx-20250109": {
    "email": "compliance_privacy@leadspace.com",
@@ -11526,14 +11411,6 @@
    "source": "texas registry",
    "website": "www.carneydirect.com"
   },
-  "tx-20250167": {
-   "email": "oshrat@explorium.ai",
-   "name": "Explorium Inc.",
-   "rights_url": "https://www.explorium.ai/do-not-sell-my-personal-info/",
-   "same_as": "ca-1043",
-   "source": "texas registry",
-   "website": "www.explorium.ai"
-  },
   "tx-20250168": {
    "email": "legal@buyerlink.com",
    "name": "Buyerlink Inc.",
@@ -11748,14 +11625,6 @@
    "source": "texas registry",
    "website": "https://www.atdata.com"
   },
-  "tx-20250200": {
-   "email": "privacy@proxima.ai",
-   "name": "Innovation Brands Corp",
-   "rights_url": "www.proxima.ai/privacy",
-   "same_as": "ca-1487",
-   "source": "texas registry",
-   "website": "www.proxima.ai"
-  },
   "tx-20250203": {
    "email": "kgraves@dcsinfosys.com",
    "name": "Dallas Computer Services, Inc",
@@ -11770,14 +11639,6 @@
    "same_as": "ca-1105",
    "source": "texas registry",
    "website": "https://www.stirista.com/"
-  },
-  "tx-20250205": {
-   "email": "sam@wealthfeed.com",
-   "name": "WealthFeed, Inc.",
-   "rights_url": "https://www.wealthfeed.com/privacy-choices/",
-   "same_as": "ca-1426",
-   "source": "texas registry",
-   "website": "www.wealthfeed.com"
   },
   "tx-20250206": {
    "email": "privacy@allantgroup.com",
@@ -11794,14 +11655,6 @@
    "same_as": "ca-1157",
    "source": "texas registry",
    "website": "rorpartners.com"
-  },
-  "tx-20250208": {
-   "email": "legal@collective.io",
-   "name": "Collective Data Solutions, LLC",
-   "rights_url": "https://www.collectivedata.io/website-visitor-privacy-policy/",
-   "same_as": "ca-1069",
-   "source": "texas registry",
-   "website": "https://www.collective data.io/"
   },
   "tx-20250209": {
    "email": "support@decisionlinks.com",
@@ -11985,7 +11838,7 @@
    "website": "aggknowledge.ai"
   },
   "tx-20260014": {
-   "email": "david.mason@aristotle.com",
+   "email": "dpo@aristotle.com",
    "name": "Aristotle International, Inc.",
    "rights_url": "https://www.aristotle.com/privacy/",
    "same_as": "ca-1126",
@@ -12000,7 +11853,7 @@
    "website": "www.outkeep.com"
   },
   "tx-20260016": {
-   "email": "privacy@boam.com",
+   "email": "privacy@boam.ai",
    "name": "Gigabite Inc",
    "rights_url": "https://boam.ai/privacy-policy",
    "same_as": "ca-1196",
@@ -12018,7 +11871,7 @@
   "tx-20260018": {
    "email": "privacy@gsdsi.com",
    "name": "Global Source Data Solutions Inc",
-   "rights_url": "https://gsdsi.com/privacy",
+   "rights_url": "https://www.gsdsi.com/privacy-policy",
    "same_as": "ca-1006",
    "source": "texas registry",
    "website": "gsdsi.com"
@@ -12040,12 +11893,12 @@
    "website": "idmap.ai"
   },
   "tx-20260021": {
-   "email": "josh.torres@partech.com",
+   "email": "bridg.privacy@partech.com",
    "name": "DB SUB, LLC",
-   "rights_url": "https://partech.com/dbsubllc",
+   "rights_url": "https://datagrail.bridg.com/",
    "same_as": "or-data-00421",
    "source": "texas registry",
-   "website": "https://partech.com/dbsubllc"
+   "website": "https://www.bridg.com/privacy-policy"
   },
   "tx-20260022": {
    "email": "dpo@circana.com",
@@ -12262,7 +12115,7 @@
    "website": "www.cinqdi.com"
   },
   "tx-20260049": {
-   "email": "hannah@reveliolabs.com",
+   "email": "privacy@reveliolabs.com",
    "name": "Revelio Labs, Inc.",
    "rights_url": "www.reveliolabs.com/privacy",
    "same_as": "ca-1423",
@@ -12294,9 +12147,9 @@
    "website": "https://www.transunion.com"
   },
   "tx-20260053": {
-   "email": "trudie@neptuneops.com",
+   "email": "privacy@neptuneops.com",
    "name": "Neptune Ops LLC",
-   "rights_url": "https://neptuneaii.com/legal/privacy-policy",
+   "rights_url": "https://neptuneops.com/privacy-policy",
    "same_as": "ca-1115",
    "source": "texas registry",
    "website": "https://www.neptuneops.com/"
@@ -12601,13 +12454,6 @@
    "same_as": "ca-1198",
    "source": "texas registry",
    "website": "https://www.marriott.com/default.mi"
-  },
-  "tx-20260093": {
-   "email": "shane@tripwiredata.com",
-   "name": "HGOnline, LLC",
-   "rights_url": "https://www.tripwiredata.com/texas-data-broker-notice",
-   "source": "texas registry",
-   "website": "tripwiredata.com"
   },
   "tx-20260094": {
    "email": "privacy-team@leadfeeder.com",
@@ -13384,6 +13230,7 @@
    "email": "dataanalytics@teamdms.com",
    "name": "Direct Marketing Solutions, Inc.",
    "rights_url": "https://teamdms.com/state-privacy-notice#texas",
+   "same_as": "or-data-00499",
    "source": "texas registry",
    "website": "www.teamdms.com"
   },
@@ -13391,6 +13238,7 @@
    "email": "lyt@dogfooddev.com",
    "name": "Evolve Commercial Development Group, Inc",
    "rights_url": "https://www.reqev.com/privacy-choices",
+   "same_as": "or-data-00506",
    "source": "texas registry",
    "website": "https://www.reqev.com/"
   },
@@ -13400,6 +13248,151 @@
    "rights_url": "https://rmtlabs.ai/privacy",
    "source": "texas registry",
    "website": "www.rmtlabs.ai"
+  },
+  "tx-20260196": {
+   "email": "hello@texaslistingwatch.com",
+   "name": "HD Signals LLC",
+   "rights_url": "https://texaslistingwatch.com/privacy-rights",
+   "source": "texas registry",
+   "website": "https://texaslistingwatch.com"
+  },
+  "tx-20260197": {
+   "email": "jimmy@glasshouse.biz",
+   "name": "GlassHouse Inc",
+   "rights_url": "https://www.glasshousepro.com/content-policy",
+   "source": "texas registry",
+   "website": "https://glasshousepro.com"
+  },
+  "tx-20260198": {
+   "email": "jb@telgrow.ai",
+   "name": "Telgrow LLC",
+   "rights_url": "https://telgrow.ai/#v4-security",
+   "source": "texas registry",
+   "website": "telgrow.ai"
+  },
+  "tx-20260199": {
+   "email": "teri.ettelson@locatesmarter.com",
+   "name": "LocateSmarter LLC",
+   "rights_url": "https://locatesmarter.com/privacy-policy/",
+   "same_as": "ca-1585",
+   "source": "texas registry",
+   "website": "www.locatesmarter.com"
+  },
+  "tx-20260200": {
+   "email": "datarequest@exactmatch.io",
+   "name": "Exact Match Marketing Inc",
+   "rights_url": "https://exactmatch.io/legal/customer-data-policy",
+   "same_as": "ca-1477",
+   "source": "texas registry",
+   "website": "https://exactmatch.io"
+  },
+  "tx-20260201": {
+   "email": "dylan@rotto.com",
+   "name": "Migrate Mate Inc.",
+   "rights_url": "https://rotto.com/privacy-request",
+   "same_as": "or-data-00511",
+   "source": "texas registry",
+   "website": "https://rotto.com"
+  },
+  "tx-20260202": {
+   "email": "legal@demandscience.com",
+   "name": "Demand Science Group, LLC",
+   "rights_url": "https://demandscience.com/privacy-policy/",
+   "source": "texas registry",
+   "website": "https://demandscience.com"
+  },
+  "tx-20260203": {
+   "email": "lsmith@cmimediagroup.com",
+   "name": "CMI Media, LLC",
+   "rights_url": "https://cmimediagroup.com/your-privacy-choices/",
+   "source": "texas registry",
+   "website": "https://cmimediagroup.com/"
+  },
+  "tx-20260204": {
+   "email": "dataethics@liveramp.com",
+   "name": "LiveRamp Holding, Inc.",
+   "rights_url": "https://liveramp.com/privacy",
+   "same_as": "ca-1089",
+   "source": "texas registry",
+   "website": "www.liveramp.com"
+  },
+  "tx-20260205": {
+   "email": "privacy@aidentified.com",
+   "name": "Aidentified, Inc.",
+   "rights_url": "https://www.aidentified.com/privacy--policy",
+   "same_as": "ca-1017",
+   "source": "texas registry",
+   "website": "www.aidentified.com"
+  },
+  "tx-20260206": {
+   "email": "mark@marketapproach.net",
+   "name": "Market Approach Consulting LLC",
+   "rights_url": "https://www.marketapproach.net/Privacy",
+   "source": "texas registry",
+   "website": "www.marketapproach.net"
+  },
+  "tx-20260207": {
+   "email": "ulysses@vintelai.com",
+   "name": "Vintel AI Corp",
+   "rights_url": "https://vintelai.com/optout",
+   "source": "texas registry",
+   "website": "www.vintelai.com"
+  },
+  "tx-20260208": {
+   "email": "support@findymail.com",
+   "name": "Peanuts SaaS Studio SAS",
+   "rights_url": "https://www.findymail.com/privacy/texas/",
+   "same_as": "ca-1827",
+   "source": "texas registry",
+   "website": "https://www.findymail.com"
+  },
+  "tx-20260209": {
+   "email": "legal@crunchbase.com",
+   "name": "Crunchbase, Inc.",
+   "rights_url": "https://preferences.crunchbase.com/privacy",
+   "same_as": "ca-1079",
+   "source": "texas registry",
+   "website": "www.crunchbase.com"
+  },
+  "tx-20260210": {
+   "email": "privacy@delivr.ai",
+   "name": "Delivr.ai Inc.",
+   "rights_url": "delivr.ai/privacy",
+   "same_as": "ca-1782",
+   "source": "texas registry",
+   "website": "www.delivr.ai"
+  },
+  "tx-20260211": {
+   "email": "james.kinzer@cdk.com",
+   "name": "CDK Global, LLC",
+   "rights_url": "https://www.cdkglobal.com/privacy-policy",
+   "same_as": "ca-1584",
+   "source": "texas registry",
+   "website": "www.cdkglobal.com"
+  },
+  "tx-20260212": {
+   "email": "privacy@mediawallah.com",
+   "name": "MediaWallah Inc",
+   "rights_url": "https://mediawallah.com/privacy-policy/",
+   "same_as": "ca-1233",
+   "source": "texas registry",
+   "website": "www.mediawallah.com"
+  },
+  "tx-20260213": {
+   "email": "privacy@taboola.com",
+   "name": "Taboola, Inc.",
+   "rights_url": "https://accessrequest.taboola.com/access",
+   "same_as": "ca-1354",
+   "source": "texas registry",
+   "website": "https://www.taboola.com/"
+  },
+  "tx-20260214": {
+   "email": "privacy@catalist.us",
+   "name": "Catalist LLC",
+   "rights_url": "https://catalist.us/privacy-policy/",
+   "same_as": "ca-1344",
+   "source": "texas registry",
+   "website": "www.catalist.us"
   }
  },
  "credit": "Official registries: California Privacy Protection Agency data broker registry; Oregon Division of Financial Regulation data broker registry; Texas Secretary of State data broker registry.\nAdditional sources: reviewed international broker reports and platforms checked against their own pages.",
@@ -13414,8 +13407,8 @@
    "url": "https://cppa.ca.gov/data_broker_registry/registry.csv"
   },
   "or": {
-   "brokers": 397,
-   "captured": "2026-11-26",
+   "brokers": 402,
+   "captured": "2026-12-18",
    "etag": "",
    "last_modified": "",
    "name": "Oregon Division of Financial Regulation data broker registry",
@@ -13423,8 +13416,8 @@
    "url": ""
   },
   "tx": {
-   "brokers": 455,
-   "captured": "2026-11-19",
+   "brokers": 450,
+   "captured": "2026-12-18",
    "etag": "",
    "last_modified": "",
    "name": "Texas Secretary of State data broker registry",

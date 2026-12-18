@@ -336,6 +336,8 @@ class BrokerListTests(FdbCase):
         self.assertEqual(sorted(texas), ['tx-20240001', 'tx-20240002'])
         self.assertEqual(texas['tx-20240002'], {'name': 'Texas Only Broker LLC', 'email': 'privacy@texasonly.example.com', 'website': 'www.texasonly.example.com',
                                                 'rights_url': 'https://texasonly.example.com/optout', 'source': 'texas registry'})
+        exported = 'Record Name:,Data Broker Registrations\nExported On:,"Dec 17, 2026 11:31 PM"\n' + TEXAS
+        self.assertEqual(registry.read_texas(exported), texas, "Texas's export opens with two lines about itself; the heading under them is found")
         for reader in (registry.read_oregon, registry.read_texas):
             with self.assertRaises(errors.Oops):
                 reader('Wrong,Columns\n1,2\n')
