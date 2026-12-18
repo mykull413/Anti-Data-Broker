@@ -76,7 +76,8 @@ class UpdateLineTests(FdbCase):
     def test_the_program_line_follows_what_the_last_check_found(self):
         from unittest import mock
         from anti_data_broker import VERSION, updater
-        self.assertIn('Anti Data Broker: ' + VERSION + ', no update source', report.text(self.state))
+        with mock.patch.object(updater, 'repo', return_value=''):
+            self.assertIn('Anti Data Broker: ' + VERSION + ', no update source', report.text(self.state))
         self.assertIn('Auto update: Off', report.text(self.state))
         with mock.patch.object(updater, 'repo', return_value='someone/repo'):
             self.assertIn('not checked yet', report.text(self.state))
