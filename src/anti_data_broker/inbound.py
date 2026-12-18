@@ -25,9 +25,9 @@ def reading_server(sending):
 
 def imap_host(profile):  # the reading server is the sending server's twin: smtp.example.com, imap.example.com
     outbound.check_sign_in(profile)
-    host = os.environ.get('FDB_IMAP_HOST') or reading_server(outbound.smtp_host(profile))
+    host = os.environ.get('FDB_IMAP_HOST') or outbound.saved_servers(profile).get('imap') or reading_server(outbound.smtp_host(profile))
     if not host:
-        raise errors.Oops('I do not know your provider\'s mail server. Set FDB_IMAP_HOST, or paste replies with "reply".')
+        raise errors.Oops('I do not know your provider\'s mail server. Run "mailbox" with your address to set it up, or paste replies with "reply".')
     return host
 
 
@@ -154,7 +154,7 @@ def provider_domains(profile):
     """The domains your own mail provider writes from: your addresses', your sending and reading servers' (mail.example.org
     is example.org's), and their sister domains."""
     found = {addresses.email_domain(address) for address in person.own_emails(profile)}
-    for host in (outbound.smtp_host(profile), os.environ.get('FDB_IMAP_HOST')):
+    for host in (outbound.smtp_host(profile), os.environ.get('FDB_IMAP_HOST'), outbound.saved_servers(profile).get('imap')):
         labels = str(host or '').strip().strip('.').lower().split('.')
         if len(labels) >= 2:
             found.add('.'.join(labels[1:] if len(labels) >= 3 else labels))
@@ -551,10 +551,11 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     are also a customer of, is listed for you to read and changes nothing."""
     ctx = reading_context(state)
     profile, out, seen, mine, sent, domains = ctx['profile'], [], ctx['seen'], ctx['mine'], ctx['sent'], ctx['domains']
-    host = imap_host(profile)
+    main_here = not mailboxes.main_via_thunderbird(state)  # else Thunderbird's add-on hands that mailbox's mail over itself
+    host = imap_host(profile) if main_here else ''
     problem, watch = None, timings.Stopwatch('inbox check')
     try:
-        if mailboxes.main_via_thunderbird(state):  # Thunderbird's add-on hands that mailbox's mail over itself
+        if not main_here:
             raise Skip()
         with reach(connect, host, watch) as box:
             box.login(os.environ.get('FDB_SMTP_USER') or profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '')
@@ -572,7 +573,7 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     except Skip:
         pass
     except imaplib.IMAP4.error as said:
-        problem = errors.Oops('Your mailbox said no (' + str(said)[:120] + '). It wants an app password, and mail-app access (IMAP) switched on in your email settings.')
+        problem = errors.Oops('Your mailbox said no (' + str(said)[:120] + '). It wants an app password, and mail-app access (IMAP) switched on in your email settings. ' + outbound.USE_THUNDERBIRD)
     except Exception as failed:  # the other addresses are still read; then this is raised as it was
         problem = failed
     finally:  # mail already acted on stays recorded when a run stops partway; read again, a refusal would count twice
@@ -754,7 +755,7 @@ def read_other_addresses(state, profile, sent, mine, seen, domains, out, connect
                     scan(state, profile, box, sent, mine, seen, domains, out, lookup=True)
             reader.update(problem='', last_read=int(clock.now()))
         except imaplib.IMAP4.error as said:
-            reader['problem'] = reader['host'] + ' said no (' + str(said)[:100] + '). Make a new app password and run Setup.cmd again.'
+            reader['problem'] = reader['host'] + ' said no (' + str(said)[:100] + '). Make a new app password, or choose the Mozilla Thunderbird Add-on for it.'
         except OSError as failed:
             reader['problem'] = 'Could not reach ' + reader['host'] + ' (' + (str(failed) or type(failed).__name__)[:100] + '). It is tried again next time.'
         except Exception as failed:

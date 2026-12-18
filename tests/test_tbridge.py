@@ -25,7 +25,7 @@ def raw_mail(sender, subject, body, ident='<reply-1@broker1.example.com>', date=
 
 
 class RoutingTests(FdbCase):
-    def test_each_provider_goes_the_way_it_can(self):
+    def test_an_address_set_up_before_the_choice_was_recorded_keeps_its_way(self):
         person.set_profile(self.state, 'Avery Exampleton', GMAIL, '', '', '', 'other', email2=YAHOO + ',' + HOTMAIL + ',avery@' + 'proton.me')
         self.assertEqual(mailboxes.route(self.state, GMAIL), 'direct')
         self.assertEqual(mailboxes.route(self.state, HOTMAIL), 'thunderbird', 'Microsoft takes no app password')
@@ -35,7 +35,7 @@ class RoutingTests(FdbCase):
         self.assertFalse(mailboxes.main_via_thunderbird(self.state))
         mailboxes.set_route(self.state, YAHOO, 'direct')
         mailboxes.set_route(self.state, HOTMAIL, 'direct')
-        self.assertEqual(mailboxes.via_thunderbird(self.state), [HOTMAIL], 'a Yahoo app password can be chosen; Microsoft cannot')
+        self.assertEqual(mailboxes.via_thunderbird(self.state), [], 'an app password can be chosen for any address')
 
     def test_a_yahoo_address_with_a_saved_app_password_is_read_as_before(self):
         person.set_profile(self.state, 'Avery Exampleton', GMAIL, '', '', '', 'other', email2=YAHOO)
@@ -188,7 +188,7 @@ class HostTests(BridgeCase):
         self.assertIsNone(tbridge.wake_up(self.state, 'read'), 'nothing goes through Thunderbird: nothing to wait for')
 
     def test_you_can_send_and_read_your_gmail_through_thunderbird_and_switch_back(self):
-        from anti_data_broker import commands, errors
+        from anti_data_broker import commands, outbound, winsys
         person.set_profile(self.state, 'Avery Exampleton', GMAIL, 'Sampleville', 'CA', 'USA', 'california', email2=HOTMAIL)
         self.assertFalse(mailboxes.main_via_thunderbird(self.state))
         with mock.patch.object(tbridge, 'register'), mock.patch('builtins.print') as said:
@@ -200,10 +200,10 @@ class HostTests(BridgeCase):
         tracker.prepare(self.state, 1)
         tracker.send_all(self.state, 5)
         self.assertEqual(self.ask('outgoing')['letter']['identity'], GMAIL, 'sent as Gmail sent it, only through Thunderbird')
-        with self.assertRaises(errors.Oops):
-            commands.do_mailbox(self.state, HOTMAIL, 'direct')  # Microsoft lets only its own window in
-        with mock.patch('builtins.print'):
-            commands.do_mailbox(self.state, GMAIL, 'direct')
+        with mock.patch('builtins.print'), mock.patch.object(winsys, 'read_password', return_value='abcdefghijklmnop'), \
+                mock.patch.object(winsys, 'save_password'), mock.patch('anti_data_broker.prompts.read_prompt', return_value=''), \
+                mock.patch.object(mailboxes, 'test_login'), mock.patch.object(outbound, 'test_login', return_value=587):
+            commands.do_mailbox(self.state, GMAIL, 'direct')  # the app password saved before is tested and used again
         self.assertFalse(mailboxes.main_via_thunderbird(self.state))
 
     def test_a_test_letter_goes_to_yourself(self):

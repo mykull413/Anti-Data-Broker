@@ -1,6 +1,6 @@
 """Manual mode, for humans: the paged menu."""
 
-from . import commands, pages, prompts, report, roster, storage
+from . import commands, mailsetup, pages, prompts, report, roster, storage
 
 
 BANNER = '''
@@ -53,4 +53,6 @@ def menu():
                 commands.attempt(lambda: MENU[number - 1][2](state), '\n')
                 storage.save(state)
 
-        commands.attempt(turn, '\n')  # another run at work, or a state file that cannot be read, is said in plain words too
+        done = commands.attempt(turn, '\n')  # another run at work, or a state file that cannot be read, is said in plain words too
+        if MENU[number - 1][0] == 'setup' and not done:  # how to reach each new address, with your records let go
+            commands.attempt(mailsetup.follow_up, '\n')

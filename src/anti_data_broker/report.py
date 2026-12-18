@@ -26,18 +26,18 @@ def counted(state):
     return counts
 
 
-HOW = {'thunderbird': 'Thunderbird', 'direct': 'app password', 'none': 'not read'}
+HOW = {'thunderbird': 'Mozilla Thunderbird Add-on', 'direct': 'App Password', 'none': 'not read'}
 
 
 def addresses(state, profile):
     """Your addresses, each on a line of its own with how it is reached under it: they are too long to share a line."""
     main = str(profile.get('email', '')).strip().lower()
     others = [a for a in mailboxes.own_addresses(state) if a != main]
-    rows = ['  Sends from:', '  ' + profile['email'], '  - ' + HOW[mailboxes.route(state, profile['email'])]] if main else []
+    rows = ['  Sends from:', '  ' + profile['email'], '  - ' + HOW[mailboxes.reached(state, profile['email'])]] if main else []
     if others:
         rows.append('  Read only:')
         for address in others:
-            rows += ['  ' + address, '  - ' + HOW[mailboxes.route(state, address)]]
+            rows += ['  ' + address, '  - ' + HOW[mailboxes.reached(state, address)]]
     return rows
 
 

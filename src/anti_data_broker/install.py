@@ -1,17 +1,16 @@
 """Setup on Windows (Setup.cmd runs this with the Python inside the program folder) and the daily run the task starts.
 
 Setup: check where the folder sits, clear the download mark, bring over an earlier version's records if asked, your
-details, the app password (saved encrypted), a mailbox test, Thunderbird and its add-on for the addresses that need
-it, the daily task and a desktop shortcut."""
+details, how each address is reached (an app password, tested and saved encrypted, or Thunderbird and its add-on),
+the daily task and a desktop shortcut."""
 
-import getpass
 import os
 import shutil
 import subprocess
 import sys
 import time
 
-from . import errors, mailboxes, moving, storage, tbridge, updater, winsys
+from . import errors, mailboxes, mailsetup, moving, storage, tbridge, updater, winsys
 
 
 def ask(question, default=True):
@@ -55,55 +54,22 @@ def install(limit=40, at='09:00'):
     heading('1. Your details')
     print('Best: make a new free Gmail account just for this. It sends the letters and gets the brokers\' replies,\n'
           'so none of it lands in your own inbox. Your real email addresses go under "other email addresses".')
-    if cli.main(['setup']) != 0 or not storage.load().get('profile'):
+    if cli.main(['setup', '--details-only']) != 0 or not storage.load().get('profile'):
         print('Setup stopped before your details were saved. Run Setup.cmd again.')
         return 1
 
     main = storage.load()['profile']['email']
-    if mailboxes.can_choose(main):
-        print('\nThe tool sends your letters from ' + main + ' and reads the replies there. It can do that with an app password\n'
-              '(a code you make in your account settings), or through Thunderbird, the free mail app, which signs in with\n'
-              'your provider\'s own window and needs no app password. Either way it works the same.')
-        through = ask('Use Thunderbird for ' + main + '?', mailboxes.main_via_thunderbird(storage.load()))
-        with storage.one_at_a_time():
-            current = storage.load()
-            mailboxes.set_route(current, main, 'thunderbird' if through else 'direct')
-            storage.save(current)
-    if mailboxes.main_via_thunderbird(storage.load()):
-        heading('2. Your address sends and reads through Thunderbird')
-        print(storage.load()['profile']['email'] + ' takes no app password from this tool. Thunderbird signs in to it and our add-on'
-              ' sends and reads for the tool; that is step 4.')
-    else:
-        heading('2. App password for the sending mailbox')
-        print('The tool sends from that mailbox with an "app password": a code just for this tool, not your normal password.\n'
-              'For Gmail:\n'
-              '  1. Sign in to the sending Gmail account in your browser.\n'
-              '  2. Turn on 2-Step Verification:  https://myaccount.google.com/signinoptions/twosv\n'
-              '  3. Create an app password:       https://myaccount.google.com/apppasswords\n'
-              '     Name it ' + winsys.APP_NAME + ' and copy the 16-letter code it shows.\n'
-              '  4. Paste it below (right-click pastes). Nothing shows as you type; that is normal.\n'
-              'Other providers: Yahoo, AOL and iCloud have app passwords in their security settings too.\n'
-              'The code is saved encrypted, so only your Windows account on this PC can read it.')
-        if winsys.secret_file().is_file() and not ask('An app password is already saved. Replace it?', False):
-            print('Keeping the saved one.')
-        else:
-            while True:
-                typed = ''.join(getpass.getpass('App password: ').split())
-                if typed:
-                    break
-                print('Nothing was pasted. Paste the code, then press Enter.')
-            winsys.save_password(typed)
-            typed = None
-            print('Saved.')
-
-        print('\n-- Test the mailbox (reads only, sends nothing) --')
-        os.environ.pop('FDB_SMTP_PASS', None)
-        winsys.with_saved_password()
-        try:
-            if cli.main(['inbox']) != 0:
-                print('The mailbox test did not pass. Check the app password and run Setup.cmd again.')
-        finally:
-            os.environ.pop('FDB_SMTP_PASS', None)
+    heading('2. How the program reads and sends your mail')
+    print('Your letters go out from ' + main + ', and brokers reply there. Any email address works, in one of two ways:\n'
+          '  App Password: a code you make in your account\'s security settings. The program signs in by itself.\n'
+          '  Mozilla Thunderbird Add-on: Thunderbird, a free mail app, signs in with your provider\'s own window, and our\n'
+          '  add-on for it reads and sends for this program. No app password needed.\n'
+          'The one marked (default) is our suggestion for that address. You can pick either.')
+    done = mailsetup.set_up(None, main)
+    if done == 'thunderbird':
+        print(main + ' sends and reads through Thunderbird. Setting that up is step 4.')
+    elif not done:
+        print('To change it later, run Setup.cmd again, or use "Your email addresses" on the dashboard.')
 
     heading('3. Replies at your other addresses (read only)')
     other_addresses()
@@ -155,11 +121,11 @@ def pause(seconds):
 
 
 def thunderbird_step(read_line=input, wait=THUNDERBIRD_WAIT):
-    """For the addresses the tool cannot sign in to itself: Thunderbird, our add-on, and a check that they talk."""
+    """For the addresses that go through it: Thunderbird, our add-on, and a check that they talk."""
     state = storage.load()
     wanted = mailboxes.via_thunderbird(state)
     if not wanted:
-        print('Every address of yours is read directly: Thunderbird is not needed.')
+        print('None of your addresses uses Thunderbird, so there is nothing to set up here.')
         return True
     print('These go through Thunderbird: ' + ', '.join(wanted) + '.\n' + mailboxes.THUNDERBIRD_HELP + '\n'
           'The add-on reads their Inbox and Junk folders' + (' and sends your letters from ' + state['profile']['email'] if mailboxes.main_via_thunderbird(state) else '') +
@@ -209,76 +175,18 @@ def thunderbird_step(read_line=input, wait=THUNDERBIRD_WAIT):
     return False
 
 
-def other_addresses(read_line=input, read_secret=None):
+def other_addresses():
     """Offer to read each of your other addresses: brokers write there, above all to confirm your email after a form.
     Read only: nothing is ever sent from them."""
-    read_secret = read_secret or getpass.getpass
-    state = storage.load()
-    others = mailboxes.other_addresses(state.get('profile') or {})
+    others = mailboxes.other_addresses(storage.load().get('profile') or {})
     if not others:
         print('You gave no other addresses, so there is nothing more to read.')
         return
     print('Brokers know you by your other addresses, and forms give them one, so they often write there: "please confirm\n'
           'your email", "your data is deleted". The tool can read those mailboxes too, to keep the dashboard up to date.\n'
-          'It only looks: nothing is sent from them, and nothing in them is moved, deleted or marked as read.\n'
-          'Each needs an app password of its own, made in that account\'s security settings.')
+          'It only looks: nothing is sent from them, and nothing in them is moved, deleted or marked as read.')
     for address in others:
-        print('')
-        if mailboxes.route(state, address) == 'thunderbird':
-            if mailboxes.known(mailboxes.domain_of(address)) == mailboxes.MICROSOFT or not ask(address + ' is read through Thunderbird (the next step). Do you have an app password for it instead?', False):
-                print(address + ': through Thunderbird.')
-                continue
-            with storage.one_at_a_time():
-                current = storage.load()
-                mailboxes.set_route(current, address, 'direct')
-                storage.save(current)
-        if mailboxes.route(state, address) == 'none':
-            print(mailboxes.known(mailboxes.domain_of(address)) + ' Skipped.')
-            continue
-        if address in mailboxes.readers(state) and mailboxes.password(address):
-            if not ask(address + ' is read already. Give it a new app password?', False):
-                continue
-        elif not ask('Read replies sent to ' + address + '?'):
-            continue
-        found = mailboxes.find_server(address)
-        if found is None and ask('Its provider is not one I know. Ask Thunderbird\'s public list of providers? Only "'
-                                 + mailboxes.domain_of(address) + '" is sent, not your address.', False):
-            found = mailboxes.find_server(address, online=True)
-        if isinstance(found, str):
-            print(found + ' Skipped.')
-            continue
-        if found:
-            host, how = found
-        else:
-            guess = 'imap.' + mailboxes.domain_of(address)
-            host = read_line('Its reading (IMAP) server, from your provider\'s help pages [' + guess + ']: ').strip() or guess
-            how = 'Look in that account\'s security settings for an "app password"; some providers take your normal password.'
-        print('Reading server: ' + host + '\n' + how + '\nPaste the app password below (right-click pastes). Nothing shows as you type.')
-        for attempt in range(3):
-            typed = ''.join(read_secret('App password for ' + address + ': ').split())
-            if not typed:
-                print('Nothing was pasted. Skipped.')
-                break
-            try:
-                mailboxes.test_login(host, address, typed)
-            except errors.Oops as problem:
-                print(problem)
-                if attempt < 2 and ask('Try again?'):
-                    continue
-                if ask('Read it through Thunderbird instead?'):
-                    with storage.one_at_a_time():
-                        current = storage.load()
-                        mailboxes.set_route(current, address, 'thunderbird')
-                        storage.save(current)
-                break
-            with storage.one_at_a_time():
-                current = storage.load()
-                mailboxes.add(current, address, host)
-                storage.save(current)
-            mailboxes.save_password(address, typed)
-            print('Signed in, read only. Saved encrypted, for your Windows account only.')
-            break
-        typed = None
+        mailsetup.offer(None, address)
 
 
 def remove(ask_first=False):

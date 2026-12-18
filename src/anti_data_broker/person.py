@@ -28,7 +28,8 @@ def set_profile(state, name, email, city, region, country, place, email2='', rep
     if not all(fine for fine, _ in checks):
         raise errors.Oops(next(why for fine, why in checks if not fine))
     state['profile'] = {'name': name, 'email': email, **({'email2': email2} if email2 else {}), **({'alias_domain': alias_domain} if alias_domain else {}), 'city': ' '.join(str(city).split()), 'region': ' '.join(str(region).split()), 'country': ' '.join(str(country).split()), 'place': place, **({'reply_only': True} if reply_only else {}),
-                        **{key: value for key, value in extra.items() if value}, **({'uses': old['uses']} if old.get('uses') else {})}
+                        **{key: value for key, value in extra.items() if value}, **({'uses': old['uses']} if old.get('uses') else {}),
+                        **({'servers': old['servers']} if old.get('servers') else {})}
     return state['profile']
 
 

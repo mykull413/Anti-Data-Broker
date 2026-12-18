@@ -46,8 +46,9 @@ COMMANDS = {
     'again': {'ref': REF, 'address': TEXT}, 'undo': {'text': TEXT},
     'broken': {'ref': REF, 'blocked': FLAG}, 'notlisted': {'ref': REF},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
+    'mailbox': {'address': TEXT, 'how': TEXT},
 }
-WINDOWS = {'setup': ['setup'], 'menu': []}  # these need you at the keyboard
+WINDOWS = {'setup': ['setup'], 'menu': [], 'mailbox': ['mailbox']}  # these need you at the keyboard
 
 
 def arguments(command, given):
@@ -84,6 +85,10 @@ def arguments(command, given):
         if value.get('detail') not in dict(person.DETAILS) or value.get('where') not in person.PLACES_USED or value.get('on') not in ('on', 'off'):
             raise errors.Oops('Choose a detail, letters or forms, and on or off.')
         return ['use', value['detail'], value['where'], value['on']]
+    if command == 'mailbox':  # only this way: an app password is typed in a window of its own
+        if not value.get('address') or value['address'].startswith('-') or value.get('how') != 'thunderbird':
+            raise errors.Oops('Choose one of your addresses and how to reach it.')
+        return ['mailbox', value['address'], 'thunderbird']
     if command == 'update':
         if value.get('switch', '') not in ('', 'check', 'on', 'off'):
             raise errors.Oops('Update: check, on or off.')
@@ -162,10 +167,17 @@ def through_thunderbird(main=False):
     return mailboxes.main_via_thunderbird(state) if main else bool(mailboxes.via_thunderbird(state))
 
 
+def take_up_password():
+    """An app password saved since this dashboard started is used from now on, without starting it again."""
+    if os.name == 'nt':
+        winsys.with_saved_password()
+
+
 def run(command, given, runner=subprocess.run):
     """Run one button's command and return what it printed. One at a time: the tool keeps a lock of its own as well."""
     line = arguments(command, given)
     given = dict(given or {})
+    take_up_password()
     if command == 'send' or command == 'auto' and given.get('send'):
         if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird(main=True):
             raise errors.Oops('No app password in this dashboard, so it cannot send. Start the dashboard with its shortcut '
@@ -203,15 +215,21 @@ def run(command, given, runner=subprocess.run):
                 pass
 
 
-def open_window(name):
+def open_window(name, address=''):
     """Start an interactive command in a console window of its own, in the project folder."""
     if name not in WINDOWS:
         raise errors.Oops('Not a dashboard window: ' + str(name)[:40])
-    words = ' '.join(WINDOWS[name])
+    line = list(WINDOWS[name])
+    if name == 'mailbox':  # an app password for one of your addresses: you type it there yourself
+        address = str(address).strip().lower()
+        if address not in mailboxes.own_addresses(storage.load()) or address.startswith('-') or '"' in address:
+            raise errors.Oops('That is not one of your addresses. Add it with Edit my details first.')
+        line += [address, 'app-password']
+    words = ' '.join(line)
     if os.name != 'nt':
         return {'command': name, 'code': 0, 'output': 'Run this in a terminal: python anti_data_broker.py ' + words}
     script = ('$env:PYTHONPATH = ' + ps_quote(str(PACKAGE_PARENT)) + '; Set-Location -LiteralPath ' + ps_quote(str(PROJECT)) + '; & '
-              + ' '.join(ps_quote(part) for part in tool_command(WINDOWS[name], console=True)))
+              + ' '.join(ps_quote(part) for part in tool_command(line, console=True)))
     subprocess.Popen(['powershell.exe', '-NoExit', '-NoProfile', '-Command', script], cwd=str(PROJECT), creationflags=subprocess.CREATE_NEW_CONSOLE)
     return {'command': name, 'code': 0, 'output': 'Opened in a new window: ' + (words or 'the menu') + '. Come back here and press Refresh when you are done.'}
 
@@ -365,6 +383,7 @@ def warned(state, ref):
 
 def snapshot():
     """Everything the page shows, read from the saved state. Reading only: nothing is changed."""
+    take_up_password()
     state = storage.load()
     profile = state.get('profile') or {}
     now = clock.now()
@@ -413,13 +432,11 @@ def snapshot():
         'strangers': [{'key': s['key'], 'ref': s['ref'], 'company': (state['brokers'].get((state['requests'].get(s['ref']) or {}).get('broker')) or {}).get('name', s['ref']),
                        'sender': s.get('sender', ''), 'subject': s.get('subject', ''), 'day': clock.day(s['at']) if s.get('at') else ''}
                       for s in state.get('strangers', []) if s['ref'] in state['requests']],
-        'readers': [{'address': a, 'host': r.get('host', ''), 'problem': r.get('problem', ''), 'read': clock.day(r['last_read']) if r.get('last_read') else ''}
-                    for a, r in sorted((state.get('readers') or {}).items()) if mailboxes.route(state, a) == 'direct'],
+        'mail': mail_panel(state),
         'thunderbird': thunderbird_panel(state),
         'changes': history.recent(state),
-        'main_mail': {'address': profile.get('email', ''), 'way': mailboxes.way(state, profile['email'])} if profile.get('email') else None,
         'update': {'auto': updater.is_on(state), 'source': bool(updater.repo()), 'restart': updater.running_old()},
-        'password': bool(os.environ.get('FDB_SMTP_PASS')), 'next_run': next_run(), 'log': latest_log(), 'today': clock.day(now),
+        'mail_on': bool(os.environ.get('FDB_SMTP_PASS')) or mailboxes.main_via_thunderbird(state), 'next_run': next_run(), 'log': latest_log(), 'today': clock.day(now),
     }
 
 
@@ -429,14 +446,28 @@ def ago(when):
             str(int(gone // 3600)) + ' hours ago' if gone < 2 * clock.DAY else str(int(gone // clock.DAY)) + ' days ago')
 
 
+def mail_panel(state):
+    """Each of your addresses: how it is reached now, the two ways it can be, when it was last read and what is wrong.
+    One read without being in your details (readers add) is listed with nothing to choose."""
+    main, readers, own = mailboxes.main_address(state), state.get('readers') or {}, mailboxes.own_addresses(state)
+    through, rows = (state.get('thunderbird') or {}).get('addresses') or {}, []
+    for address in own + sorted(a for a in readers if a not in own):
+        how, reader = mailboxes.reached(state, address), readers.get(address) or {}
+        read = ((through.get(address) or {}) if how == 'thunderbird' else reader).get('last_read')
+        problem = reader.get('problem', '') if how == 'direct' else ''
+        if how == 'direct' and address == main and not os.environ.get('FDB_SMTP_PASS'):
+            problem = 'No app password is saved for it yet.'
+        rows.append({'address': address, 'main': address == main, 'how': how, 'choices': mailboxes.choices(address) if address in own else [],
+                     'usual': mailboxes.default_way(address), 'problem': problem, 'read': ago(read) if read else ''})
+    return rows
+
+
 def thunderbird_panel(state):
-    """Your addresses through Thunderbird: when its add-on last spoke, when each was read, and what is wrong."""
+    """The Thunderbird add-on, when any address goes through it: when it last spoke, and what is wrong."""
     found = tbridge.status(state)
     if not found:
         return None
-    main = str((state.get('profile') or {}).get('email', '')).lower()
-    return {'seen': ago(found['seen_at']) if found['seen_at'] else '', 'problem': found['problem'], 'waiting': found['waiting'],
-            'addresses': [{'address': a['email'], 'main': a['email'] == main, 'read': ago(a['last_read']) if a['last_read'] else ''} for a in found['addresses']]}
+    return {'seen': ago(found['seen_at']) if found['seen_at'] else '', 'problem': found['problem'], 'waiting': found['waiting']}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -499,7 +530,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return self.answer(200, {'command': 'stop', 'code': 0, 'output': 'The dashboard has stopped.'})
             if what == 'window':
-                return self.answer(200, open_window(str(given.get('name', ''))))
+                return self.answer(200, open_window(str(given.get('name', '')), str(given.get('address', ''))))
             if what == 'page':
                 return self.answer(200, open_page(str(given.get('name', ''))))
             if what == 'seen':  # the browser button said hello: remember its version, for Status
@@ -581,7 +612,8 @@ def serve(port=0, open_browser=True):
     known.write_text(json.dumps({'port': server.server_address[1], 'key': Handler.key, 'pid': os.getpid()}), encoding='utf-8')
     storage.only_you(known, 0o600)
     print('The dashboard is running on this computer only.' + chr(10) + ('It can send and read mail with your saved app password.' + chr(10)
-          if os.environ.get('FDB_SMTP_PASS') else 'No app password here: sending and reading mail are off. Run Setup.cmd to save one.' + chr(10))
+          if os.environ.get('FDB_SMTP_PASS') else 'It sends and reads mail through Thunderbird.' + chr(10) if through_thunderbird(main=True)
+          else 'No app password here: sending and reading mail are off. Run Setup.cmd to save one.' + chr(10))
           + 'Open: ' + address + chr(10) + 'Press Stop on the page, close this window, or press Ctrl+C, to stop it.')
     if open_browser:
         webbrowser.open(address)
@@ -717,8 +749,8 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
       <div class="muted small">Brokers the tool sends nothing more.</div>
       <div id="ignored" class="small"></div>
     </div>
-    <div class="group"><h2>Your other addresses</h2>
-      <div class="muted small">Read only, for broker replies. Add one with Setup.</div>
+    <div class="group"><h2>Your email addresses</h2>
+      <div class="muted small">Any email address works. Choose how the program reaches each one; (default) is only our suggestion. To add an address, press Edit my details.</div>
       <div id="readers" class="small"></div>
     </div>
     <div class="group"><h2>You and the tool</h2>
@@ -748,7 +780,7 @@ async function load(){
   const p=data.profile;$('who').innerHTML='';
   infoBox();
   $('who').append((p.law?p.law:''),
-    el('span',{className:data.password?'':'err',textContent:data.password?' · mail on':' · no app password: sending and inbox off'}));
+    el('span',{className:data.mail_on?'':'err',textContent:data.mail_on?' · mail on':' · no app password: sending and inbox off'}));
   const t=$('tiles');t.innerHTML='';
   const tile=(key,label,cls,n)=>{const d=el('div',{className:'tile '+cls+(filter===key?' on':'')},el('div',{className:'n',textContent:n}),el('div',{className:'l',textContent:label}));d.onclick=()=>{filter=filter===key?'':key;$('f').value=filter;load()};t.append(d)};
   const total={brokers:data.all_brokers.length,'':data.requests.length,late:data.overdue,ignored:data.ignored.length};
@@ -823,12 +855,21 @@ function strangersPanel(){
 function readersPanel(){
   const box=$('readers');box.innerHTML='';
   const t=data.thunderbird;
-  const m=data.main_mail;
-  if(m&&!(t&&t.addresses.some(a=>a.main)))box.append(el('div',{},el('b',{textContent:m.address}),' ',el('span',{className:'muted',textContent:'sends your letters and is read '+m.way+'. To use Thunderbird for it instead, run: mailbox '+m.address+' thunderbird'})));
-  if(!data.readers.length&&!t){if(!m)box.append(el('div',{className:'muted',textContent:'None set up yet.'}));return}
-  for(const r of data.readers)box.append(el('div',{},el('b',{textContent:r.address}),' ',el('span',{className:r.problem?'err':'muted',textContent:r.problem||(r.read?'read '+r.read+', OK':'not read yet')})));
+  if(!data.mail.length){box.append(el('div',{className:'muted',textContent:'None set up yet.'}));return}
+  for(const m of data.mail){
+    const now=m.how==='none'?'Not read':(m.main?'Sends your letters and gets the replies':'Read only')+(m.read?', read '+m.read:m.main&&m.how==='direct'?'':', not read yet');
+    const line=el('div',{style:'margin:8px 0 12px'},el('b',{textContent:m.address}),el('div',{className:'muted',textContent:now}));
+    if(m.problem)line.append(el('div',{className:'err',textContent:m.problem}));
+    if(m.choices.length){
+      const pick=el('select',{title:'How the program reaches '+m.address}),set=el('button',{});pick.setAttribute('aria-label',pick.title);
+      for(const [how,label] of m.choices)pick.append(el('option',{value:how,textContent:label}));
+      pick.value=m.how==='none'?m.usual:m.how;
+      const say=()=>{set.textContent=pick.value!==m.how?'Use this':pick.value==='direct'?'New app password':'In use';set.disabled=pick.value===m.how&&pick.value!=='direct'};
+      pick.onchange=say;say();
+      set.onclick=()=>pick.value==='direct'?win('mailbox',m.address):go('mailbox',{address:m.address,how:'thunderbird'},m.address+': use the Mozilla Thunderbird Add-on from now on?');
+      line.append(el('div',{className:'row'},pick,set))}
+    box.append(line)}
   if(!t)return;
-  for(const a of t.addresses)box.append(el('div',{},el('b',{textContent:a.address}),' ',el('span',{className:'muted',textContent:'via Thunderbird'+(a.main?', sends your letters':'')+', '+(a.read?'read '+a.read:'not read yet')})));
   box.append(el('div',{className:'muted',textContent:'Thunderbird add-on: '+(t.seen?'connected '+t.seen:'not connected yet')}));
   if(t.waiting)box.append(el('div',{textContent:'Waiting for Thunderbird to send: '+t.waiting+(t.waiting==1?' letter':' letters')}));
   if(t.problem)box.append(el('div',{className:'err',textContent:t.problem}));
@@ -882,9 +923,9 @@ async function go(command,args,ask){
   const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('out').textContent='Running '+command+'...';busy(command);
   try{const r=await api('/api/run',{do:command,args:args||{}});$('out').textContent=(r.command?'> '+r.command+'\n\n':'')+r.output;$('out').className='out'+(r.code?' err':'');await load();return r}
   catch(e){$('out').textContent='The dashboard did not answer. Is its window still open?'}
-  finally{busy('');buttons.forEach(b=>b.disabled=false)}
+  finally{busy('');buttons.forEach(b=>b.disabled=false);if(data&&data.mail)readersPanel()}
 }
-async function win(name){const r=await api('/api/run',{do:'window',args:{name}});$('out').textContent=r.output}
+async function win(name,address){const r=await api('/api/run',{do:'window',args:{name,address:address||''}});$('out').textContent=r.output}
 function logLines(r){const box=el('div',{className:'log'});
   const line=(text,name)=>{const row=el('div',{className:'logline'},el('span',{textContent:text}));
     if(name){const b=el('button',{className:'view',textContent:'View',title:'Open the saved email in your mail program'});b.onclick=e=>{e.stopPropagation();view(r.ref,name)};row.append(b)}

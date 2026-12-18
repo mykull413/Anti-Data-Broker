@@ -1,0 +1,288 @@
+"""Choosing how an address is reached: App Password or Mozilla Thunderbird Add-on, for any address."""
+
+import contextlib
+import io
+import os
+import smtplib
+from unittest import mock
+
+from anti_data_broker import cli, commands, dashboard, errors, inbound, install, mailboxes, mailsetup, outbound, person, prompts, storage, tbridge, winsys
+
+from .support import FdbCase
+
+GMAIL = 'avery@' + 'gmail.com'
+YAHOO = 'avery@' + 'yahoo.com'
+OUTLOOK = 'avery@' + 'outlook.com'
+OWN = 'avery@small-isp.example'
+SECRET = 'abcdefghijklmnop'
+
+
+class FlowCase(FdbCase):
+    """The questions answered by a list, the mail servers by stand-ins, and passwords kept in a dictionary."""
+
+    def setUp(self):
+        super().setUp()
+        self.asked, self.answers, self.tested, self.saved, self.refuse = [], [], [], {}, set()
+
+        def read_prompt(question, secret=False):
+            self.asked.append(question)
+            if not self.answers:
+                self.fail('a question too many: ' + question)
+            return self.answers.pop(0)
+
+        def reading(host, address, secret, connect=None):
+            self.tested.append((host, address, secret))
+            if host in self.refuse or secret in self.refuse:
+                raise errors.Oops(host + ' said no.')
+
+        def sending(host, port, address, secret):
+            self.tested.append((host, address, secret))
+            if host in self.refuse:
+                raise errors.Oops('The sending server ' + host + ' refused the app password.')
+            return port or 587
+
+        self.directory = mock.Mock(return_value={'imap': '', 'smtp': '', 'port': None})
+        for target, name, stand_in in [
+                (prompts, 'read_prompt', read_prompt), (mailboxes, 'test_login', reading), (outbound, 'test_login', sending),
+                (mailboxes, 'mail_record', lambda domain, run=None: []), (mailboxes, 'directory_servers', self.directory),
+                (mailboxes, 'password', self.saved.get), (mailboxes, 'save_password', self.saved.__setitem__),
+                (winsys, 'read_password', lambda: self.saved.get('main')), (winsys, 'save_password', lambda text: self.saved.__setitem__('main', text)),
+                (tbridge, 'register', lambda *a, **k: None), (tbridge, 'build_xpi', lambda *a, **k: 'addon.xpi')]:
+            patcher = mock.patch.object(target, name, stand_in)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def me(self, email, others=''):
+        person.set_profile(self.state, 'Avery Exampleton', email, '', '', '', 'other', email2=others)
+        storage.save(self.state)
+
+    def go(self, act, *answers):
+        """What was printed, with every answer used."""
+        self.answers, out = list(answers), io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.result = act()
+        self.assertEqual(self.answers, [], 'every answer was asked for')
+        self.state = storage.load()
+        return out.getvalue()
+
+    def set_up(self, address, *answers, how=''):
+        return self.go(lambda: mailsetup.set_up(None, address, how), *answers)
+
+
+class DefaultTests(FlowCase):
+    def test_gmail_starts_with_an_app_password_and_every_other_address_with_thunderbird(self):
+        self.assertEqual([label for _, label in mailboxes.choices(GMAIL)], ['App Password (default)', 'Mozilla Thunderbird Add-on'])
+        for address in (YAHOO, OUTLOOK, OWN, 'avery@' + 'proton.me'):
+            self.assertEqual([label for _, label in mailboxes.choices(address)], ['App Password', 'Mozilla Thunderbird Add-on (default)'], address)
+
+    def test_enter_takes_the_default(self):
+        self.me(OWN)
+        mailboxes.start_new(self.state, {})
+        storage.save(self.state)
+        said = self.set_up(OWN, '')
+        self.assertIn('2. Mozilla Thunderbird Add-on (default)', said)
+        self.assertEqual(self.result, 'thunderbird')
+        self.assertTrue(mailboxes.main_via_thunderbird(self.state))
+        self.me(GMAIL)
+        self.set_up(GMAIL, '', SECRET)
+        self.assertEqual((self.result, self.saved['main']), ('direct', SECRET))
+
+    def test_only_new_addresses_get_a_default_and_the_ones_you_had_stay_as_they_are(self):
+        self.me(OWN, YAHOO)
+        mailboxes.add(self.state, YAHOO, 'imap.mail.yahoo.com')
+        before = dict(self.state['profile'])
+        routes = [mailboxes.route(self.state, a) for a in (OWN, YAHOO)]
+        self.state['profile']['email2'] = YAHOO + ',' + OUTLOOK
+        self.assertEqual(mailboxes.start_new(self.state, before), [OUTLOOK])
+        self.assertEqual([mailboxes.route(self.state, a) for a in (OWN, YAHOO)], routes)
+        self.assertEqual(self.state['routes'], {OUTLOOK: 'thunderbird'})
+
+    def test_another_address_made_the_sending_one_is_asked_about_again(self):
+        self.me(GMAIL, OWN)
+        before = dict(self.state['profile'])
+        self.state['profile'].update(email=OWN, email2=GMAIL)
+        self.assertEqual(mailboxes.start_new(self.state, before), [OWN])
+        self.saved['main'] = SECRET
+        self.assertIsNone(mailsetup.saved_password(self.state, OWN), 'the saved password is the earlier address\'s')
+
+
+class AppPasswordTests(FlowCase):
+    def test_an_app_password_can_be_used_for_outlook_and_is_then_used_to_send_and_read(self):
+        self.me(OUTLOOK)
+        self.set_up(OUTLOOK, '1', 'abcd efgh ijkl mnop')
+        self.assertEqual(self.result, 'direct')
+        self.assertEqual(self.tested, [('outlook.office365.com', OUTLOOK, SECRET), ('smtp-mail.outlook.com', OUTLOOK, SECRET)])
+        self.assertEqual(outbound.smtp_host(self.state['profile']), 'smtp-mail.outlook.com')
+        self.assertEqual(inbound.imap_host(self.state['profile']), 'outlook.office365.com')
+        self.assertFalse(mailboxes.main_via_thunderbird(self.state))
+
+    def test_a_failed_test_says_so_saves_nothing_and_offers_thunderbird(self):
+        self.me(YAHOO)
+        self.refuse.add('imap.mail.yahoo.com')
+        said = self.set_up(YAHOO, '1', SECRET, '')
+        self.assertIn('The app password did not work for ' + YAHOO, said)
+        self.assertIn('1. Use the Mozilla Thunderbird Add-on', said)
+        self.assertEqual((self.result, self.saved), ('thunderbird', {}))
+        self.assertTrue(mailboxes.main_via_thunderbird(self.state))
+
+    def test_a_password_that_reads_but_cannot_send_has_failed(self):
+        self.me(YAHOO)
+        self.refuse.add('smtp.mail.yahoo.com')
+        self.assertIn('refused the app password', self.set_up(YAHOO, '1', SECRET, '1'))
+        self.assertEqual(self.saved, {})
+
+    def test_trying_again_works(self):
+        self.me(GMAIL)
+        self.refuse.add('wrongwrongwrongw')
+        self.set_up(GMAIL, '1', 'wrongwrongwrongw', '2', SECRET)
+        self.assertEqual((self.result, self.saved), ('direct', {'main': SECRET}))
+
+    def test_leaving_it_keeps_the_password_and_the_way_that_worked(self):
+        self.me(GMAIL)
+        self.saved['main'] = SECRET
+        self.refuse.add('wrongwrongwrongw')
+        self.set_up(GMAIL, '1', 'y', 'wrongwrongwrongw', '3')
+        self.assertIsNone(self.result)
+        self.assertEqual(self.saved, {'main': SECRET})
+        self.assertEqual(mailboxes.route(self.state, GMAIL), 'direct')
+
+    def test_pressing_enter_for_the_password_offers_thunderbird(self):
+        self.me(GMAIL)
+        self.assertIn('No app password was typed', self.set_up(GMAIL, '1', '', '1'))
+        self.assertEqual(self.result, 'thunderbird')
+
+    def test_another_address_is_read_with_its_own_password_or_not_at_all(self):
+        self.me(GMAIL, YAHOO)
+        self.go(lambda: mailsetup.offer(None, YAHOO), 'y', '1', SECRET)
+        self.assertEqual(self.saved, {YAHOO: SECRET})
+        self.assertEqual(self.state['readers'][YAHOO]['host'], 'imap.mail.yahoo.com')
+        self.assertEqual([t[0] for t in self.tested], ['imap.mail.yahoo.com'], 'no sending server: nothing is sent from it')
+        self.go(lambda: mailsetup.offer(None, YAHOO), 'n')
+        self.assertEqual(mailboxes.reached(self.state, YAHOO), 'none')
+
+
+class UnknownProviderTests(FlowCase):
+    def test_the_directory_is_asked_only_with_your_ok(self):
+        self.me(OWN)
+        self.directory.return_value = {'imap': 'in.small-isp.example', 'smtp': 'out.small-isp.example', 'port': 465}
+        said = self.set_up(OWN, '1', 'y', SECRET)
+        self.assertNotIn('help pages', said)
+        self.directory.assert_called_once_with('small-isp.example')
+        self.assertEqual(self.state['profile']['servers'], {'for': OWN, 'imap': 'in.small-isp.example', 'smtp': 'out.small-isp.example', 'port': 465})
+
+    def test_you_can_type_the_servers_and_correct_them_after_a_failed_test(self):
+        self.me(OWN)
+        self.refuse.add('imap.small-isp.example')
+        self.set_up(OWN, '1', 'n', '', '', SECRET, '2', 'not a server', 'mail.small-isp.example', 'smtp.small-isp.example', SECRET)
+        self.directory.assert_not_called()
+        self.assertEqual(self.result, 'direct')
+        self.assertEqual((inbound.imap_host(self.state['profile']), outbound.smtp_host(self.state['profile'])),
+                         ('mail.small-isp.example', 'smtp.small-isp.example'))
+
+    def test_t_goes_to_thunderbird_instead_of_a_server_name(self):
+        self.me(OWN)
+        self.set_up(OWN, '1', 'n', 'T')
+        self.assertEqual((self.result, self.tested), ('thunderbird', []))
+
+    def test_check_inbox_through_thunderbird_never_asks_for_a_server(self):
+        self.me(OWN)
+        mailboxes.set_route(self.state, OWN, 'thunderbird')
+        inbound.inbox(self.state, None, mock.Mock(side_effect=AssertionError('signed in itself')))
+
+    def test_the_tested_servers_are_used_only_for_the_address_they_were_tested_with(self):
+        self.me(OWN)
+        self.state['profile']['servers'] = {'for': OWN, 'imap': 'in.small-isp.example', 'smtp': 'out.small-isp.example', 'port': 465}
+        storage.save(self.state)
+        self.me(GMAIL)
+        self.assertEqual(outbound.smtp_host(self.state['profile']), 'smtp.gmail.com')
+
+
+class SendingTestTests(FdbCase):
+    def test_the_other_usual_port_is_tried_and_a_refused_password_is_not_tried_twice(self):
+        tried = []
+
+        @contextlib.contextmanager
+        def signed_out(host, port):
+            tried.append(port)
+            if port == 587:
+                raise OSError('timed out')
+            yield server
+        server = mock.Mock()
+        with mock.patch.object(outbound, 'signed_out', signed_out):
+            self.assertEqual(outbound.test_login('smtp.small-isp.example', None, OWN, SECRET), 465)
+            server.login.side_effect = smtplib.SMTPAuthenticationError(535, b'no')
+            tried.clear()
+            with self.assertRaisesRegex(errors.Oops, 'refused the app password'):
+                outbound.test_login('smtp.small-isp.example', 465, OWN, SECRET)
+        self.assertEqual(tried, [465])
+        server.send_message.assert_not_called()
+
+
+class CommandTests(FlowCase):
+    def test_mailbox_shows_the_two_choices_and_changes_one(self):
+        self.me(GMAIL, YAHOO)
+        said = self.go(lambda: cli.main(['mailbox']))
+        self.assertIn('App Password (default) or Mozilla Thunderbird Add-on\n', said)
+        self.assertIn('App Password or Mozilla Thunderbird Add-on (default)\n', said)
+        self.go(lambda: cli.main(['mailbox', YAHOO, 'app-password']), SECRET)
+        self.assertEqual((self.result, mailboxes.reached(self.state, YAHOO)), (0, 'direct'))
+        self.assertIn('To finish, once:', self.go(lambda: cli.main(['mailbox', YAHOO, 'thunderbird'])))
+        self.assertEqual(mailboxes.reached(self.state, YAHOO), 'thunderbird')
+
+    def test_readers_add_takes_a_server_you_name(self):
+        self.me(GMAIL, OWN)
+        self.go(lambda: cli.main(['readers', 'add', OWN, '--server', 'in.small-isp.example']), SECRET)
+        self.assertEqual(self.state['readers'][OWN]['host'], 'in.small-isp.example')
+        self.go(lambda: cli.main(['readers', 'remove', OWN]))
+        self.assertEqual(mailboxes.reached(self.state, OWN), 'none')
+
+    def test_setup_offers_both_ways_for_every_address(self):
+        self.me(GMAIL, OUTLOOK)
+        said = self.go(install.other_addresses, 'y', '')
+        self.assertIn('Mozilla Thunderbird Add-on (default)', said)
+        self.assertEqual(mailboxes.reached(self.state, OUTLOOK), 'thunderbird')
+
+    def test_edit_my_details_asks_about_each_new_address(self):
+        self.me(GMAIL, OUTLOOK)
+        mailsetup.NEW[:] = [OUTLOOK]
+        self.assertIn('To finish, once:', self.go(mailsetup.follow_up, 'y', '2'))
+        self.assertEqual(mailsetup.NEW, [])
+
+
+class DashboardTests(FlowCase):
+    def test_every_address_is_listed_with_both_labelled_choices(self):
+        self.me(GMAIL, OUTLOOK + ',' + OWN)
+        rows = dashboard.mail_panel(self.state)
+        self.assertEqual([r['address'] for r in rows], [GMAIL, OUTLOOK, OWN])
+        self.assertEqual([r['how'] for r in rows], ['direct', 'thunderbird', 'none'])
+        self.assertEqual(rows[0]['choices'], mailboxes.choices(GMAIL))
+        self.assertEqual(rows[2]['usual'], 'thunderbird')
+        self.assertIn('No app password', rows[0]['problem'])
+
+    def test_thunderbird_is_one_press_and_an_app_password_is_typed_in_a_window(self):
+        self.me(GMAIL, OWN)
+        self.assertEqual(dashboard.arguments('mailbox', {'address': OWN, 'how': 'thunderbird'}), ['mailbox', OWN, 'thunderbird'])
+        for given in ({'address': OWN, 'how': 'direct'}, {'address': '--help', 'how': 'thunderbird'}, {'how': 'thunderbird'}):
+            with self.assertRaises(errors.Oops):
+                dashboard.arguments('mailbox', given)
+        for address in ('someone@else.example', '', '" & calc'):
+            with self.assertRaises(errors.Oops):
+                dashboard.open_window('mailbox', address)
+
+    def test_a_password_saved_while_the_dashboard_is_open_is_taken_up(self):
+        with mock.patch.object(winsys, 'LOADED', None):
+            for saved in ('first', 'second'):
+                self.saved['main'] = saved
+                winsys.with_saved_password()
+                self.assertEqual(os.environ['FDB_SMTP_PASS'], saved)
+            self.saved.clear()
+            winsys.with_saved_password()
+            self.assertNotIn('FDB_SMTP_PASS', os.environ)
+            os.environ['FDB_SMTP_PASS'] = 'set by you'
+            self.saved['main'] = 'third'
+            winsys.with_saved_password()
+            self.assertEqual(os.environ['FDB_SMTP_PASS'], 'set by you')
+
+    def test_mailbox_with_no_address_yet_says_to_set_up_first(self):
+        with self.assertRaises(errors.Oops):
+            commands.do_mailbox(None)

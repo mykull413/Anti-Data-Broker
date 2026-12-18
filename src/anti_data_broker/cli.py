@@ -4,12 +4,12 @@ import argparse
 import os
 import sys
 
-from . import commands, dashboard, errors, extension, formfill, history, install, mcp_server, menu, moving, person, prompts, registry, replies, report, roster, storage, tbridge, tracker, winsys
+from . import commands, dashboard, errors, extension, formfill, history, install, mailsetup, mcp_server, menu, moving, person, prompts, registry, replies, report, roster, storage, tbridge, tracker, winsys
 
 
 # Every command: its name, what it does, and what it takes.
 COMMANDS = [
-    ('setup', 'tell it who you are', []), ('brokers', 'download the public list of data brokers', []),
+    ('setup', 'tell it who you are', [('--details-only', dict(action='store_true', help='do not ask how to reach new addresses'))]), ('brokers', 'download the public list of data brokers', []),
     ('add', 'add one broker by hand', [('name', {}), ('email', {}), ('website', dict(nargs='?', default=''))]),
     ('letters', 'write deletion letters as drafts', [('--limit', dict(type=int, default=20)), ('--match', dict(default='', help='only brokers whose name contains this text')), ('--everything', dict(action='store_true', help='for a platform you name with --match: ask for all of it, your account included'))]),
     ('apps', 'social media, shops and big tech: their pages, and how to write to one', [('text', dict(nargs='?', default=''))]),
@@ -35,7 +35,7 @@ COMMANDS = [
     ('confirmed', 'you clicked their "confirm your email" link: the request goes back to waiting on them', [('ref', {})]),
     ('readers', 'your other addresses, which brokers know you by: read their replies too (read only)', [('action', dict(nargs='?', default='list', choices=['list', 'add', 'remove'])),
                                                                                                          ('address', dict(nargs='?', default='')), ('--server', dict(default='', help='the reading (IMAP) server, if it is not found by itself'))]),
-    ('mailbox', 'how each of your addresses is read and sent from: with an app password, or through Thunderbird', [('address', dict(nargs='?', default='')), ('how', dict(nargs='?', default='', choices=['', 'thunderbird', 'direct']))]),
+    ('mailbox', 'choose how each of your addresses is read and sent from: App Password, or Mozilla Thunderbird Add-on', [('address', dict(nargs='?', default='')), ('how', dict(nargs='?', default='', choices=['', 'app-password', 'thunderbird', 'direct']))]),
     ('checkform', 'read a broker\'s form and say what it would take from you, before you fill it', [('ref', {}), ('url', dict(nargs='?', default='', help='another page of their form, if the one on record is wrong'))]),
     ('send', 'send the drafts from your own mailbox', [('--limit', dict(type=int, default=20))]),
     ('forms', 'brokers with no email: their form and your details, ready to paste', [('--limit', dict(type=int, default=10)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
@@ -113,6 +113,8 @@ def run_cli(argv=None):
         return install.daily(args.limit)
     if args.command == 'bring-over':  # moves a whole state in: loading and saving one here would write over it
         return commands.attempt(lambda: print(moving.bring_over(args.old or None)))
+    if args.command == 'mailbox':  # takes the lock only to write: you may be a while making an app password
+        return commands.attempt(lambda: commands.do_mailbox(None, args.address, args.how))
     if args.command == 'password':  # touches no state
         return commands.attempt(commands.do_password)
     try:
@@ -121,6 +123,8 @@ def run_cli(argv=None):
     except errors.Oops as problem:  # another run is at work, or the state file cannot be read
         print(problem)
         return 1
+    if args.command == 'setup' and not args.details_only and not code:
+        return commands.attempt(mailsetup.follow_up)  # how to reach each new address, with your records let go too
     tbridge.follow_up()  # a round asked of Thunderbird: waited for with your records let go, so it can write them
     return code
 
@@ -163,7 +167,6 @@ def run_command(args):
         'tbtest': lambda: print(tbridge.do_test(state)),
         'opened': lambda: print(formfill.form_opened(state, args.ref)),
         'readers': lambda: commands.do_readers(state, args.action, args.address, args.server),
-        'mailbox': lambda: commands.do_mailbox(state, args.address, args.how),
         'sent': lambda: print('Marked as sent: ' + (', '.join(tracker.record_sent(state, args.refs)) or 'nothing')), 'reply': lambda: commands.do_reply(state, args.ref, args.file), 'auto': lambda: commands.do_auto(state, args.limit, args.send, args.inbox), 'inbox': lambda: commands.do_inbox(state),
         'teach': lambda: print('Learned. Rules you taught it: ' + str(replies.teach(state, args.kind, args.phrase)['rules_you_taught']) + '. Run "share" to give them to everyone.'),
         'share': lambda: print('\n'.join(replies.share(state)) or 'Nothing taught yet.'),

@@ -64,29 +64,34 @@ def servers(boxes, calls, refuse=()):
 
 
 class ServerTests(FdbCase):
-    def test_the_big_providers_come_from_the_table_and_two_cannot_be_read(self):
-        self.assertEqual(mailboxes.find_server('someone@' + 'yahoo.com')[0], 'imap.mail.yahoo.com')
-        self.assertEqual(mailboxes.find_server('Someone@' + 'GMAIL.com')[0], 'imap.gmail.com')
-        self.assertIsInstance(mailboxes.find_server('someone@' + 'outlook.com'), str, 'Outlook: a reason, not a server')
-        self.assertIsInstance(mailboxes.find_server('someone@' + 'proton.me'), str)
+    def test_the_big_providers_come_from_the_table(self):
+        self.assertEqual(mailboxes.find_servers('someone@' + 'yahoo.com')['imap'], 'imap.mail.yahoo.com')
+        google = mailboxes.find_servers('Someone@' + 'GMAIL.com')
+        self.assertEqual((google['imap'], google['smtp'], google['port']), ('imap.gmail.com', 'smtp.gmail.com', 587))
+        self.assertIn('Thunderbird', mailboxes.find_servers('someone@' + 'outlook.com')['help'], 'it can be tried, with a warning')
+        self.assertEqual(mailboxes.find_servers('someone@' + 'proton.me')['imap'], '')
+        for host, _ in list(mailboxes.KNOWN.values()):
+            self.assertTrue(not host or host in mailboxes.SENDING, host)
 
     def test_a_domain_run_by_google_is_found_by_its_mail_record(self):
         said = 'own-domain.example\tMX preference = 1, mail exchanger = aspmx.l.google.com.\n'
         run = mock.Mock(return_value=subprocess.CompletedProcess([], 0, stdout=said))
-        self.assertEqual(mailboxes.find_server('me@own-domain.example', run=run)[0], 'imap.gmail.com')
+        self.assertEqual(mailboxes.find_servers('me@own-domain.example', run=run)['imap'], 'imap.gmail.com')
         self.assertEqual(run.call_args[0][0], ['nslookup', '-type=mx', 'own-domain.example'], 'only the domain is looked up')
 
     def test_the_public_directory_is_asked_only_when_you_agree_and_gets_only_the_domain(self):
         quiet = mock.Mock(return_value=subprocess.CompletedProcess([], 0, stdout=''))
         page = (b'<clientConfig><emailProvider><incomingServer type="imap"><hostname>mail.%EMAILDOMAIN%</hostname>'
-                b'<port>993</port><socketType>SSL</socketType></incomingServer></emailProvider></clientConfig>')
+                b'<port>993</port><socketType>SSL</socketType></incomingServer><outgoingServer type="smtp"><hostname>out.%EMAILDOMAIN%</hostname>'
+                b'<port>465</port><socketType>SSL</socketType></outgoingServer></emailProvider></clientConfig>')
         fetch = mock.Mock(return_value=page)
-        self.assertIsNone(mailboxes.find_server('me@small-isp.example', run=quiet, fetch=fetch))
+        self.assertEqual(mailboxes.find_servers('me@small-isp.example', run=quiet, fetch=fetch)['imap'], '')
         fetch.assert_not_called()
-        self.assertEqual(mailboxes.find_server('me@small-isp.example', online=True, run=quiet, fetch=fetch)[0], 'mail.small-isp.example')
+        found = mailboxes.find_servers('me@small-isp.example', online=True, run=quiet, fetch=fetch)
+        self.assertEqual((found['imap'], found['smtp'], found['port']), ('mail.small-isp.example', 'out.small-isp.example', 465))
         self.assertEqual(fetch.call_args[0][0], mailboxes.DIRECTORY + 'small-isp.example')
         plain = page.replace(b'SSL', b'plain')
-        self.assertIsNone(mailboxes.from_directory('small-isp.example', lambda url: plain), 'never a server without encryption')
+        self.assertEqual(mailboxes.directory_servers('small-isp.example', lambda url: plain), {'imap': '', 'smtp': '', 'port': None}, 'never a server without encryption')
 
     def test_the_password_file_does_not_name_the_address_and_the_request_mailbox_is_refused(self):
         self.assertNotIn('avery', mailboxes.secret_file(OTHER).name)

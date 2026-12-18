@@ -1,8 +1,7 @@
-"""The bridge to Thunderbird, for the addresses the tool cannot sign in to itself (Outlook.com, Hotmail, and Yahoo or
-AOL accounts with no app password), and for any address you chose to use through Thunderbird instead of an app
-password, Gmail too: then it reads and sends exactly as with Gmail, only through Thunderbird.
+"""The bridge to Thunderbird, for every address you reach through it instead of with an app password: the suggested way
+for any address but a Gmail one, whatever its provider. It reads and sends exactly as with an app password.
 
-Thunderbird signs in to those with the provider's own window. Our add-on for it hands their mail to the tool and sends
+Thunderbird signs in to them with the provider's own window. Our add-on for it hands their mail to the tool and sends
 the tool's letters from the address of your requests. They talk the way browsers let add-ons talk to a program on the
 same computer ("native messaging"): Thunderbird starts this program itself and passes messages over its input and
 output. Nothing listens on the network.

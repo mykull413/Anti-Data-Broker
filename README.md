@@ -11,7 +11,7 @@ Anti Data Broker does that for you on your Windows PC. It writes each broker a d
 ## What you need
 
 - Windows 10 or 11. Nothing else to install: the Python that runs it comes inside the folder.
-- An email address to send the letters from. A new free Gmail account made just for this is best, so broker replies stay out of your own inbox. Gmail needs an app password (Setup shows you how). Outlook.com, Hotmail, and Yahoo or AOL addresses without an app password work through the free [Thunderbird](https://www.thunderbird.net) mail app instead.
+- An email address to send the letters from. A new free Gmail account made just for this is best, so broker replies stay out of your own inbox. Any other address can be used too, whatever its provider. For each address you choose **App Password** (the default for Gmail; Setup shows you how to make one) or **Mozilla Thunderbird Add-on** (the default for every other address), which uses the free [Thunderbird](https://www.thunderbird.net) mail app. Gmail is the only provider known to work with app passwords so far, but you can try one for any address.
 - Chrome, Edge or Opera, for the forms some brokers insist on.
 
 ## Get started
@@ -20,7 +20,7 @@ Anti Data Broker does that for you on your Windows PC. It writes each broker a d
 2. Move the **AntiDataBroker** folder where you want it installed, such as Documents, Desktop or User. Not in Program Files, Downloads and preferably not a OneDrive folder.
 3. Double-click **Setup.cmd**. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
 
-Setup asks for your name, your email addresses and where you live, sets up the sending mailbox, schedules a daily run, and puts an **Anti Data Broker** shortcut on your desktop. That is all: from then on it works by itself.
+Setup asks for your name, your email addresses and where you live, asks how to reach each address (App Password or Mozilla Thunderbird Add-on), schedules a daily run, and puts an **Anti Data Broker** shortcut on your desktop. That is all: from then on it works by itself.
 
 ## What it does every day
 
@@ -49,7 +49,7 @@ Some brokers accept requests only through a form on their website. The **Form Su
 
 - **Your sending mailbox** is read every day. It is only read: nothing is moved, deleted or marked as read.
 - **Your other addresses**, the ones brokers already know you by, can be read too, so replies and "confirm your email" messages sent there are not missed.
-- **Thunderbird** handles Outlook.com, Hotmail, and Yahoo or AOL addresses. A small Anti Data Broker add-on reads those inboxes for the tool and can send your letters from them.
+- **Thunderbird** handles every address you set to **Mozilla Thunderbird Add-on**. A small Anti Data Broker add-on reads those inboxes for the tool and can send your letters from the sending address.
 
 | They say | The tool does |
 |---|---|

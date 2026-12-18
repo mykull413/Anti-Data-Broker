@@ -1,9 +1,12 @@
-"""Your other email addresses, read only: the ones brokers know you by.
+"""How each of your email addresses is reached, and reading your other ones: the ones brokers know you by.
+
+Any address works, whatever its provider. For each you choose one of two ways: an app password, with which the tool
+signs in itself, or the Mozilla Thunderbird add-on. The choosing and testing is in mailsetup.py.
 
 Letters go out from the mailbox made for these requests, and forms give brokers the address they already hold, so a
 broker's "please confirm your email" or "we deleted your data" often lands at that other address. The tool can read
-those mailboxes too, the way a mail app does (IMAP), with an app password of their own. It only ever looks: nothing
-is sent from them, and nothing in them is moved, deleted or marked as read.
+those mailboxes too, the way a mail app does. It only ever looks: nothing is sent from them, and nothing in them is
+moved, deleted or marked as read.
 
 Which server reads an address: a table of the big providers, then the domain's own mail record (a domain whose mail
 Google runs is read like Gmail), then, if you agree, Thunderbird's public directory of providers (it is sent only the
@@ -20,13 +23,13 @@ from . import errors, storage
 
 GOOGLE = ('imap.gmail.com', 'Google: turn on 2-Step Verification, then make an app password at https://myaccount.google.com/apppasswords')
 YAHOO = ('imap.mail.yahoo.com', 'Yahoo: Account security, then "Generate app password": https://login.yahoo.com/account/security' + chr(10) +
-         'Many Yahoo accounts no longer show that button. If yours does not, Yahoo will not let this tool read it: press Enter to skip it.')
+         'Many Yahoo accounts no longer show that button. If yours does not, use the Thunderbird add-on instead.')
 AOL = ('imap.aol.com', 'AOL: Account security, then "Generate app password": https://login.aol.com/account/security')
 APPLE = ('imap.mail.me.com', 'Apple: Sign-In and Security, then "App-Specific Passwords": https://account.apple.com')
-MICROSOFT = 'Outlook.com, Hotmail and Live addresses cannot be read yet: Microsoft no longer accepts app passwords, only its own sign-in window.'
-PROTON = 'Proton Mail addresses cannot be read: Proton lets mail apps in only through its paid Bridge program.'
+MICROSOFT = ('outlook.office365.com', 'Outlook.com, Hotmail and Live: Microsoft normally refuses app passwords here and accepts only its own sign-in window. You can try one, but expect to need the Thunderbird add-on.')
+PROTON = ('', 'Proton Mail: Proton has no server that takes an app password from this tool. It lets mail apps in only through its paid Bridge program, which works with Thunderbird.')
 
-# Domain: (reading server, where to make the app password), or a reason it cannot be read.
+# Domain: (reading server, where to make the app password). No server: the provider has none this tool can sign in to.
 KNOWN = {
     'gmail.com': GOOGLE, 'googlemail.com': GOOGLE,
     'yahoo.com': YAHOO, 'ymail.com': YAHOO, 'rocketmail.com': YAHOO, 'yahoo.co.uk': YAHOO, 'yahoo.ca': YAHOO,
@@ -50,6 +53,14 @@ BY_MAIL_RECORD = [('google.com', GOOGLE), ('googlemail.com', GOOGLE), ('yahoodns
                   ('protonmail.ch', PROTON), ('zoho.com', ('imap.zoho.com', 'Zoho: My Account, Security, then "App Passwords"')),
                   ('messagingengine.com', ('imap.fastmail.com', 'Fastmail: Settings, Privacy & Security, then "App passwords"')),
                   ('icloud.com', APPLE)]
+# The sending server (and its port) that goes with each reading server above, for the address your letters go out from.
+SENDING = {
+    'imap.gmail.com': ('smtp.gmail.com', 587), 'imap.mail.yahoo.com': ('smtp.mail.yahoo.com', 587), 'imap.aol.com': ('smtp.aol.com', 587),
+    'imap.mail.me.com': ('smtp.mail.me.com', 587), 'outlook.office365.com': ('smtp-mail.outlook.com', 587), 'imap.mail.att.net': ('smtp.mail.att.net', 465),
+    'imap.fastmail.com': ('smtp.fastmail.com', 587), 'imap.zoho.com': ('smtp.zoho.com', 587), 'imap.gmx.com': ('mail.gmx.com', 587),
+    'imap.gmx.net': ('mail.gmx.net', 587), 'imap.mail.com': ('smtp.mail.com', 587), 'imap.comcast.net': ('smtp.comcast.net', 587),
+    'imap.yandex.com': ('smtp.yandex.com', 465),
+}
 DIRECTORY = 'https://autoconfig.thunderbird.net/v1.1/'
 
 
@@ -58,7 +69,7 @@ def domain_of(address):
 
 
 def known(domain):
-    """What the table says about a domain: (server, help), a reason it cannot be read, or None."""
+    """What the table says about a domain: (server, help), or None."""
     return KNOWN.get(domain)
 
 
@@ -80,27 +91,45 @@ def by_mail_record(domain, run=subprocess.run):
     return None
 
 
-def from_directory(domain, fetch=None):
-    """The reading server Thunderbird's public directory gives for a domain, when it takes an encrypted connection
-    (port 993). Only the domain is sent."""
+HOST = r'[a-z0-9.-]+\.[a-z]{2,}'
+
+
+def directory_servers(domain, fetch=None):
+    """What Thunderbird's public directory gives for a domain: {'imap', 'smtp', 'port'}, each server only when it takes
+    an encrypted connection ('' or None when it does not say). Only the domain is sent."""
     fetch = fetch or (lambda url: urllib.request.urlopen(url, timeout=15).read(256 * 1024))  # nosec B310: a fixed https address
+    found = {'imap': '', 'smtp': '', 'port': None}
     try:
-        page = fetch(DIRECTORY + urllib.parse.quote(domain))
-        root = ElementTree.fromstring(page)
+        root = ElementTree.fromstring(fetch(DIRECTORY + urllib.parse.quote(domain)))
     except Exception:
-        return None
+        return found
+
+    def name(server):
+        host = (server.findtext('hostname') or '').replace('%EMAILDOMAIN%', domain).strip().lower()
+        return host if re.fullmatch(HOST, host) else ''
+
     for server in root.iter('incomingServer'):
-        if server.get('type') == 'imap' and (server.findtext('socketType') or '').upper() == 'SSL' and (server.findtext('port') or '993') == '993':
-            host = (server.findtext('hostname') or '').replace('%EMAILDOMAIN%', domain).strip().lower()
-            if re.fullmatch(r'[a-z0-9.-]+\.[a-z]{2,}', host):
-                return (host, 'Look in your provider\'s security settings for an "app password"; some take your normal password.')
-    return None
+        if not found['imap'] and server.get('type') == 'imap' and (server.findtext('socketType') or '').upper() == 'SSL' and (server.findtext('port') or '993') == '993':
+            found['imap'] = name(server)
+    for server in root.iter('outgoingServer'):
+        kind, port = (server.findtext('socketType') or '').upper(), (server.findtext('port') or '').strip()
+        if not found['smtp'] and server.get('type') == 'smtp' and (kind, port) in (('SSL', '465'), ('STARTTLS', '587')) and name(server):
+            found['smtp'], found['port'] = name(server), int(port)
+    return found
 
 
-def find_server(address, online=False, run=subprocess.run, fetch=None):
-    """(server, help) for reading this address, a reason it cannot be read (a string), or None when nothing could tell."""
+ASK_PROVIDER = 'Look in your provider\'s security settings for an "app password"; some take your normal password.'
+
+
+def find_servers(address, online=False, run=subprocess.run, fetch=None):
+    """The servers for an address: {'imap', 'smtp', 'port', 'help'}, each '' (or None) when nothing could tell. The
+    table first, then the domain's mail record, then (online, only when you agreed) Thunderbird's directory."""
     domain = domain_of(address)
-    return known(domain) or by_mail_record(domain, run) or (from_directory(domain, fetch) if online else None)
+    found = known(domain) or by_mail_record(domain, run)
+    if found:
+        smtp, port = SENDING.get(found[0], ('', None))
+        return {'imap': found[0], 'smtp': smtp, 'port': port, 'help': found[1]}
+    return dict(directory_servers(domain, fetch) if online else {'imap': '', 'smtp': '', 'port': None}, help='')
 
 
 # --- The app passwords, one encrypted file each, named by a fingerprint of the address --------------------------------
@@ -142,7 +171,7 @@ def add(state, address, host):
     address = str(address).strip().lower()
     if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', address):
         raise errors.Oops('That does not look like an email address.')
-    if not re.fullmatch(r'[a-z0-9.-]+\.[a-z]{2,}', str(host).strip().lower()):
+    if not re.fullmatch(HOST, str(host).strip().lower()):
         raise errors.Oops('That does not look like a mail server name, such as imap.example.com.')
     if address == str((state.get('profile') or {}).get('email', '')).lower():
         raise errors.Oops('That is the mailbox for your requests; it is read already.')
@@ -153,6 +182,8 @@ def add(state, address, host):
 def remove(state, address):
     address = str(address).strip().lower()
     gone = readers(state).pop(address, None)
+    if address in other_addresses(state.get('profile') or {}):
+        set_route(state, address, 'none')
     file = secret_file(address)
     if file.is_file():
         file.unlink()
@@ -180,53 +211,85 @@ def other_addresses(profile):
     return [a.strip().lower() for a in str(profile.get('email2') or '').split(',') if a.strip() and a.strip().lower() != mine]
 
 
-# --- Which addresses go through Thunderbird ----------------------------------------------------------------------------
-# Some providers let in only their own sign-in window (Microsoft), and many Yahoo and AOL accounts can no longer make an
-# app password. Thunderbird is a mail app those providers accept, and our add-on for it reads and sends for the tool.
+# --- The two ways to reach an address -----------------------------------------------------------------------------------
+# Gmail is the only provider known to work with app passwords so far, so it starts there; every other address starts
+# with Thunderbird, a mail app the providers let in with their own sign-in window. Either can be chosen for any address.
 
+WAYS = (('direct', 'App Password'), ('thunderbird', 'Mozilla Thunderbird Add-on'))
+GMAIL = ('gmail.com', 'googlemail.com')
 THUNDERBIRD_HELP = ('Thunderbird (free, from https://www.thunderbird.net) signs in to this address with the provider\'s own window, '
                     'and the Anti Data Broker add-on for it reads and sends for this tool.')
 
 
+def default_way(address):
+    """The way suggested for an address. Only a suggestion: either can be chosen."""
+    return 'direct' if domain_of(address) in GMAIL else 'thunderbird'
+
+
+def choices(address):
+    """The two ways as shown wherever one is chosen, the suggested one marked: [('direct', 'App Password (default)'), ...]"""
+    return [(how, label + (' (default)' if how == default_way(address) else '')) for how, label in WAYS]
+
+
+def main_address(state):
+    """The address for your requests: the one that sends the letters."""
+    return str((state.get('profile') or {}).get('email', '')).strip().lower()
+
+
 def route(state, address):
-    """'direct' (the tool signs in itself, with an app password), 'thunderbird', or 'none' (Proton: no mail app gets in)."""
+    """'direct' (the tool signs in itself, with an app password), 'thunderbird', or 'none' (you chose not to read it)."""
     address = str(address).strip().lower()
+    chosen = (state.get('routes') or {}).get(address)
+    if chosen in ('direct', 'thunderbird', 'none'):
+        return chosen
+    # Set up before the choice was recorded for every address: it stays the way it was.
     found = known(domain_of(address))
     if found == PROTON:
         return 'none'
     if found == MICROSOFT:
         return 'thunderbird'
-    chosen = (state.get('routes') or {}).get(address)
-    if chosen in ('direct', 'thunderbird'):
-        return chosen
     if found in (YAHOO, AOL):  # unless an app password for it is saved already: then it is read as before
-        main = address == str((state.get('profile') or {}).get('email', '')).strip().lower()
-        saved = (storage.home() / storage.SECRET_NAME) if main else secret_file(address)
+        saved = (storage.home() / storage.SECRET_NAME) if address == main_address(state) else secret_file(address)
         return 'direct' if saved.is_file() else 'thunderbird'
     return 'direct'
 
 
-def can_choose(address):
-    """Whether you may pick for this address: Microsoft's go through Thunderbird only, and no mail app reaches Proton's."""
-    return known(domain_of(address)) not in (MICROSOFT, PROTON)
+def reached(state, address):
+    """route(), but 'none' for one of your other addresses that has no app password set up: nothing reads it."""
+    address = str(address).strip().lower()
+    how = route(state, address)
+    return 'none' if how == 'direct' and address != main_address(state) and address not in (state.get('readers') or {}) else how
 
 
 def way(state, address):
     """How an address is reached, in words."""
-    return {'thunderbird': 'through Thunderbird', 'direct': 'with an app password', 'none': 'not at all'}[route(state, address)]
+    return {'thunderbird': 'through Thunderbird', 'direct': 'with an app password', 'none': 'not read'}[reached(state, address)]
 
 
 def set_route(state, address, how):
-    if how not in ('direct', 'thunderbird'):
-        raise errors.Oops('An address is read directly or through Thunderbird.')
+    if how not in ('direct', 'thunderbird', 'none'):
+        raise errors.Oops('An address is reached with an app password or through Thunderbird.')
     state.setdefault('routes', {})[str(address).strip().lower()] = how
+
+
+def start_new(state, before):
+    """After your details were saved: an address that is new starts with its default way, until you choose. `before` is
+    the profile as it was. Returns the new addresses. The ones you had keep the way they have."""
+    had = own_addresses({'profile': before})
+    moved = bool(had) and main_address(state) != had[0]  # another address sends now: it needs a password tested for sending
+    new = [a for a in own_addresses(state) if a not in had or (moved and a == main_address(state))]
+    for address in new:
+        if address not in (state.get('routes') or {}) and address not in readers(state):
+            set_route(state, address, default_way(address))
+    if moved:  # the saved app password is the earlier address's
+        state.setdefault('password_for', had[0])
+    return new
 
 
 def own_addresses(state):
     """The address for your requests, then your other addresses."""
-    profile = state.get('profile') or {}
-    main = str(profile.get('email', '')).strip().lower()
-    return ([main] if main else []) + other_addresses(profile)
+    main = main_address(state)
+    return ([main] if main else []) + other_addresses(state.get('profile') or {})
 
 
 def via_thunderbird(state):
@@ -235,5 +298,5 @@ def via_thunderbird(state):
 
 
 def main_via_thunderbird(state):
-    main = str((state.get('profile') or {}).get('email', '')).strip().lower()
+    main = main_address(state)
     return bool(main) and route(state, main) == 'thunderbird'

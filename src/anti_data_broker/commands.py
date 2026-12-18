@@ -9,7 +9,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbridge, tracker
+from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, mailsetup, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbridge, tracker
 
 
 def pick_place(default, guess=''):
@@ -79,13 +79,14 @@ def do_use(state, key, where, on):
 
 
 def do_setup(state):
-    old = dict(state.get('profile') or {})
+    before = state.get('profile') or {}
+    old = dict(before)
     print('\nWhose details should the brokers remove? Your answers are saved on this computer.')
     print('When you send a request, the broker receives the details in that letter.')
     print('Enter to continue | Ctrl+Q to quit')
     print('Location details are optional: give as much or as little as you like (just your state is fine). Leave a blank to skip it, or type - to clear a saved value.')
     print('A street address, ZIP, phone number and date of birth are left out of letters unless you choose; the browser button can fill them into forms.')
-    fields = [('name', 'Your full legal name'), ('email', 'The email address that sends the letters (brokers reply here)'),
+    fields = [('name', 'Your full legal name'), ('email', 'The email address that sends the letters, from any provider (brokers reply here)'),
               ('email2', 'Your other email addresses brokers may know you by, separated by commas (optional; - to clear)'),
               ('reply_only', 'Did you make the sending address just for this? Then brokers are only given your other addresses (y/n)'),
               ('alias_domain', 'Your own catch-all domain, to give each broker its own address (optional; - to clear)'),
@@ -138,6 +139,7 @@ def do_setup(state):
             break
         except errors.Oops as problem:
             print('\n' + str(problem) + ' Try again; press Enter to keep an answer.\n')
+    mailsetup.NEW[:] = mailboxes.start_new(state, before)
     saved, known = state['profile'], person.lookup_emails(state['profile'])
     print('Saved. No ID, ever. ' + uses_line(state['profile']) + ' Change what goes where in the dashboard, under Your info and data.'
           + ('\nEach broker is written from an address of its own at ' + saved['alias_domain'] + ', which it is asked not to add to your records. Letters give brokers '
@@ -317,7 +319,7 @@ def do_chase(state):
 
 def do_inbox(state):
     missing = []
-    found = inbound.inbox(state, None if not inbound.imap_host(person.need_profile(state)) or os.environ.get('FDB_SMTP_PASS') or mailboxes.main_via_thunderbird(state) else prompts.read_prompt('App password for ' + state['profile']['email'] + ' (not saved): ', secret=True), missing=missing)
+    found = inbound.inbox(state, None if mailboxes.main_via_thunderbird(state) or not inbound.imap_host(person.need_profile(state)) or os.environ.get('FDB_SMTP_PASS') else prompts.read_prompt('App password for ' + state['profile']['email'] + ' (not saved): ', secret=True), missing=missing)
     print('\n\n'.join(item['broker'] + ': ' + item['meaning'] for item in found) or 'No new replies.')
     if missing:
         print('\n' + inbound.MISSING_FOLDERS + ', '.join(missing))
@@ -518,40 +520,20 @@ def do_stranger(state, key, answer):
 
 def do_mailbox(state, address='', how=''):
     """How each of your addresses is read (and, for the address of your requests, sent from): with an app password, or
-    through Thunderbird. With an address and a way, switch it."""
-    main = str(person.need_profile(state).get('email', '')).strip().lower()
+    through the Mozilla Thunderbird add-on. With an address, choose for it. `state` None: see mailsetup."""
+    saved = mailsetup.look(state)
+    main = str(person.need_profile(saved).get('email', '')).strip().lower()
     if not address:
-        for each in mailboxes.own_addresses(state):
-            print(each + (' (your address for requests: sends and reads)' if each == main else ' (read only)') + ': ' + mailboxes.way(state, each))
-        print('\nSwitch one: mailbox ADDRESS thunderbird   or   mailbox ADDRESS direct')
+        for each in mailboxes.own_addresses(saved):
+            print(each + (' (your address for requests: sends and reads)' if each == main else ' (read only)') + ': ' + mailboxes.way(saved, each)
+                  + '\n    Choices: ' + ' or '.join(label for _, label in mailboxes.choices(each)))
+        print('\nChange one: mailbox ADDRESS\nOr without the question: mailbox ADDRESS app-password   or   mailbox ADDRESS thunderbird')
         return
     address = address.strip().lower()
-    if address not in mailboxes.own_addresses(state):
+    if address not in mailboxes.own_addresses(saved):
         raise errors.Oops(address + ' is not one of your addresses. Run "setup" to add it first.')
-    if not how:
-        print(address + ': ' + mailboxes.way(state, address))
-        return
-    if not mailboxes.can_choose(address):
-        raise errors.Oops(mailboxes.known(mailboxes.domain_of(address)))
-    mailboxes.set_route(state, address, how)
-    if how == 'direct':
-        if address == main:
-            print(address + ' now sends and reads with its app password again. Setup.cmd saves one if none is saved yet.')
-        else:
-            print(address + ' is now read with an app password: run "readers add ' + address + '" to give it one.')
-        return
-    tbridge.register()
-    xpi = tbridge.build_xpi()
-    ready = address in ((state.get('thunderbird') or {}).get('accounts') or [])
-    print(address + ' now ' + ('sends and reads' if address == main else 'is read') + ' through Thunderbird, the way it did with an app password.')
-    if not ready:
-        print('To finish, once:\n'
-              '  1. In Thunderbird, add ' + address + ': Account Settings, then Add Mail Account. It signs in with ' +
-              ('Google\'s' if mailboxes.known(mailboxes.domain_of(address)) == mailboxes.GOOGLE else 'your provider\'s') + ' own window.\n'
-              '  2. Install the add-on if it is not there yet (or to update it): Add-ons Manager, the gear, Install Add-on From File:\n     ' + str(xpi) + '\n'
-              '  3. Restart Thunderbird. The dashboard\'s mailbox panel then says the add-on is connected.')
-    if address == main:
-        print('Then run "tbtest" to send a test letter to yourself through it.')
+    if mailsetup.set_up(state, address, 'direct' if how == 'app-password' else how) == 'thunderbird':
+        mailsetup.thunderbird_steps(state, address)
 
 
 def do_readers(state, action='list', address='', server=''):
@@ -566,23 +548,19 @@ def do_readers(state, action='list', address='', server=''):
     if action == 'remove':
         print(('No longer read: ' if mailboxes.remove(state, address) else 'It was not being read: ') + address + '. Its saved password is deleted.')
         return
-    host, how = server, ''
-    if not host:
-        found = mailboxes.find_server(address, online=prompts.read_prompt('Ask Thunderbird\'s public list of providers which server reads ' + mailboxes.domain_of(address) + '? Only the domain is sent. [y/N] ').strip().lower().startswith('y'))
-        if isinstance(found, str):
-            raise errors.Oops(found)
-        if found:
-            host, how = found
-        else:
-            host = prompts.read_prompt('Its reading (IMAP) server, such as imap.' + mailboxes.domain_of(address) + ': ').strip()
-    print('Reading server: ' + host + ('\n' + how if how else ''))
-    secret = prompts.read_prompt('App password for ' + address + ' (typed, not shown): ', secret=True)
-    if not ''.join(secret.split()):
-        raise errors.Oops('No password typed; nothing was added.')
-    mailboxes.test_login(host, address, ''.join(secret.split()))
-    mailboxes.add(state, address, host)
-    mailboxes.save_password(address, secret)
-    print('Signed in, read only. Replies at ' + address + ' are read with every inbox check from now on. Nothing is ever sent from it.')
+    address, server, own = address.strip().lower(), server.strip().lower(), mailboxes.own_addresses(state)
+    if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', address):
+        raise errors.Oops('That does not look like an email address.')
+    if address == mailboxes.main_address(state):
+        raise errors.Oops('That is the mailbox for your requests; it is read already. To change how, run: mailbox ' + address)
+    if server and not re.fullmatch(mailboxes.HOST, server):
+        raise errors.Oops('That does not look like a mail server name, such as imap.example.com.')
+    if mailsetup.set_up(state, address, '' if address in own and not server else 'direct', server) != 'thunderbird':
+        return
+    if address in own:
+        return mailsetup.thunderbird_steps(state, address)
+    state['routes'].pop(address)  # the add-on reads only the addresses in your details
+    raise errors.Oops('To read ' + address + ' through Thunderbird, add it to your other email addresses first: run "setup".')
 
 
 def do_again(state, ref, address=''):

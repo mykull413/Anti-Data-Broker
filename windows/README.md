@@ -15,13 +15,13 @@ Setup needs nothing installed: the Python that runs it comes inside the folder. 
 - **Checks where the folder is.** It stops if you ran it from inside the zip or from Program Files, and warns about Downloads and OneDrive.
 - **Asks for your details:**
   - your full legal name
-  - the email address that sends the letters. Best: a new free Gmail account made just for this, so broker replies stay out of your own inbox.
+  - the email address that sends the letters. Best: a new free Gmail account made just for this, so broker replies stay out of your own inbox. Any other address works too.
   - your other email addresses brokers may know you by: your real, long-used ones
   - whether you made the sending address just for this. Say yes, and brokers look you up by your real addresses only.
   - your country, town and state. These pick the law your letters quote; if it can't tell, it shows a list.
-- **Asks for an app password for the sending mailbox**, with step-by-step Gmail instructions. It is saved encrypted with Windows DPAPI, so only your Windows account on this PC can read it.
-- **Checks it can log in to the mailbox** (read-only).
-- **Offers to read your other addresses** (read-only). See [Replies at your other addresses](#replies-at-your-other-addresses).
+- **Asks how to reach the sending mailbox**: App Password or Mozilla Thunderbird Add-on. See [App Password or Thunderbird](#app-password-or-thunderbird).
+- **Tests an app password before saving it**, by signing in to read and to send. Nothing is sent or changed. It is saved encrypted with Windows DPAPI, so only your Windows account on this PC can read it.
+- **Offers to read your other addresses** (read-only), with the same two choices for each. See [Replies at your other addresses](#replies-at-your-other-addresses).
 - **Sets up the daily run** in Task Scheduler.
 - **Puts an "Anti Data Broker" shortcut on your desktop** that opens the dashboard.
 
@@ -103,21 +103,50 @@ The bookmark holds your name, emails, place and the request texts, and sends the
 - On the dashboard, open a request: each line of its log about a letter or a reply has a **View** button that opens the saved email in your mail program. Replies saved but not named in the log are listed at the end of it.
 - Replies read before copies were kept are fetched once more from your mailboxes, saved, and not acted on again. Through Thunderbird this happens over the next few days, while Thunderbird is open.
 
+### App Password or Thunderbird
+
+Any email address works, whatever its provider. For each one you choose how the program reaches it:
+
+| | What it is | Marked (default) for |
+|---|---|---|
+| **App Password** | A code you make in that account's security settings. The program signs in by itself. | Gmail |
+| **Mozilla Thunderbird Add-on** | Thunderbird, a free mail app, signs in with the provider's own window, and our add-on for it reads and sends. No app password needed. | Every other address |
+
+The default is only a suggestion. Gmail is the only provider known to work with app passwords so far, but you can try one for any address. The program tests it first. If the test fails, it tells you, keeps whatever worked before, and offers Thunderbird.
+
+For an app password the program needs the provider's mail servers. It knows the big providers, and checks the domain's mail record for others. With your OK it also asks Thunderbird's public list of providers, which is sent only the domain. If nothing finds them, you can type the server names from your provider's help pages, or type `T` to use Thunderbird, which finds them itself.
+
+- **Outlook.com, Hotmail, Live and MSN** normally refuse app passwords.
+- Many **Yahoo** accounts no longer offer them.
+- **Proton Mail** lets mail apps in only through its paid Bridge program, which you would add to Thunderbird.
+
+To change it later, use **Your email addresses** on the dashboard, or a command prompt in this folder:
+
+```powershell
+.\Setup.cmd mailbox
+```
+
+```powershell
+.\Setup.cmd mailbox you@example.com app-password
+```
+
+```powershell
+.\Setup.cmd mailbox you@example.com thunderbird
+```
+
+The first one lists your addresses and how each is reached.
+
 ### Replies at your other addresses
 
 Forms give brokers the address they already know you by, so their replies often go there, not to the sending mailbox. Many ask you to **confirm your email** by clicking a link before they act.
 
-Setup can read those addresses too, with an app password for each one. It finds the provider's server itself and shows where to make the app password. It only looks: nothing is ever sent from those addresses, and nothing in them is moved, deleted or marked as read. It reads the inbox and the spam folder.
+Setup can read those addresses too, each with its own app password or through Thunderbird. It only looks: nothing is ever sent from those addresses, and nothing in them is moved, deleted or marked as read. It reads the inbox and the spam folder.
 
 - A **"confirm your email"** reply shows as **Confirm Your Email**. Click the request to see where its link goes. Press **Open link**, confirm on their site, then press **I confirmed it**. The tool never clicks links itself. A link that goes somewhere other than the broker's own site, or the privacy-form service it uses, is not kept.
 - A **"your data is deleted"** or **"we have nothing on you"** reply updates the request, as with letters.
-- **Your other addresses** on the dashboard shows when each was last read, or what went wrong.
+- **Your email addresses** on the dashboard shows when each was last read, or what went wrong.
 
-Many Yahoo and AOL accounts no longer offer app passwords, and Outlook.com and Hotmail take none at all. Those addresses go **through Thunderbird** instead (below).
-
-Gmail, Yahoo, AOL, AT&T, iCloud, Fastmail, Zoho, GMX, mail.com and Comcast are known. For other providers it checks the domain's mail record. With your OK it also asks Thunderbird's public list of providers, which is sent only the domain. As a last step it asks you for the server name. **Proton Mail** can't be read, except through its paid Bridge app.
-
-To add or remove one later without running Setup again, from a command prompt in this folder:
+To add one later, press **Edit my details** on the dashboard. To read one with an app password without adding it to your details, from a command prompt in this folder:
 
 ```powershell
 .\Setup.cmd readers add you@example.com
@@ -125,11 +154,11 @@ To add or remove one later without running Setup again, from a command prompt in
 
 ### Addresses through Thunderbird
 
-Outlook.com, Hotmail, Live and MSN addresses, and Yahoo or AOL addresses with no app password, are handled by **Thunderbird**. Any other address can be too, Gmail included, if you'd rather not make an app password: setup asks for the address of your requests, and it works exactly as with an app password. Thunderbird is the free mail app from https://www.thunderbird.net. Those providers let Thunderbird sign in with their own window, and the tool's **Anti Data Broker add-on** for Thunderbird does the rest:
+Every address you set to **Mozilla Thunderbird Add-on** is handled by **Thunderbird**, the free mail app from https://www.thunderbird.net. It works exactly as with an app password. Thunderbird signs in with the provider's own window, and the tool's **Anti Data Broker add-on** for Thunderbird does the rest:
 
 - It shows the tool the sender and subject of the mail in those addresses' **Inbox and Junk** folders, and hands over the messages the tool picks, as an inbox check in Gmail does. Replies are read exactly as Gmail replies are. A sender you later say is a broker's is picked up at the next round.
 - **Check inbox** and **Send** act right away: the add-on checks every 30 seconds whether you pressed one (on this computer only), and the button waits up to two and a half minutes to show what Thunderbird read and sent. Thunderbird is started, minimised, if it is closed.
-- If the address for your requests is one of these, it also **sends your letters** from it, automatically, as the tool does with Gmail. One letter at a time, only the ones the tool hands it, and each is recorded with its message ID.
+- If the sending address is one of these, it also **sends your letters** from it, automatically, as the tool does with Gmail. One letter at a time, only the ones the tool hands it, and each is recorded with its message ID.
 - It never moves, deletes, flags or marks a message, and it talks only to the tool, on this computer. Nothing listens on the network.
 
 Setup (step 4) checks Thunderbird is installed, builds the add-on, and shows you how to add each address in Thunderbird and install the add-on from its file. It then waits for the add-on to connect. The daily run starts Thunderbird minimised when it is not open. Thunderbird has to be open for mail to be read and letters to go; the dashboard shows when the add-on last connected, and anything that went wrong.
@@ -138,13 +167,6 @@ To send yourself a test letter through Thunderbird, and later see whether it wen
 
 ```powershell
 .\Setup.cmd tbtest
-```
-
-Setup also offers Thunderbird for any address whose app password does not work, and lets you use an app password for Yahoo or AOL if you have one. To see or switch how each address is reached later:
-
-```powershell
-.\Setup.cmd mailbox
-.\Setup.cmd mailbox ADDRESS thunderbird
 ```
 
 ## Uninstall

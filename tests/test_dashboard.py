@@ -121,7 +121,7 @@ class RunTest(FdbCase):
         self.assertEqual(len(got['requests']), 3)
         self.assertEqual(got['counts'], {'draft': 3})
         self.assertEqual(got['profile']['name'], 'Avery Exampleton')
-        self.assertFalse(got['password'])
+        self.assertFalse(got['mail_on'])
 
 
 class ServerTest(FdbCase):

@@ -78,12 +78,20 @@ def save_password(text):
     save_secret(secret_file(), text)
 
 
+LOADED = None  # the saved password this process put in its environment, if it did
+
+
 def with_saved_password():
-    """Put the saved app password in this process's environment, for the commands that send and read mail."""
-    if not os.environ.get('FDB_SMTP_PASS'):
-        password = read_password()
-        if password:
-            os.environ['FDB_SMTP_PASS'] = password
+    """Put the saved app password in this process's environment, for the commands that send and read mail. Called again
+    it takes up one saved since (the dashboard stays open while you change it). One you set yourself is left alone."""
+    global LOADED
+    if os.environ.get('FDB_SMTP_PASS') and os.environ['FDB_SMTP_PASS'] != LOADED:
+        return
+    LOADED = read_password()
+    if LOADED:
+        os.environ['FDB_SMTP_PASS'] = LOADED
+    else:
+        os.environ.pop('FDB_SMTP_PASS', None)
 
 
 # --- Which Python, and which program file ---------------------------------------------------------------------------

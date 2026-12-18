@@ -1,5 +1,6 @@
 """Sending through your own mailbox: drafts on disk, and SMTP with an app password that is never saved."""
 
+import contextlib
 import email
 import email.utils
 import os
@@ -21,8 +22,18 @@ SMTP_HELP = ('Sending from here uses your own free mailbox. Create an "app passw
              'For a provider it does not know, "send" asks for the sending server too (FDB_SMTP_HOST skips that question; add FDB_SMTP_PORT=465 if the server only takes encrypted connections there). No app password? Use the send page instead; it needs nothing.')
 
 
+def saved_servers(profile):
+    """The mail servers an app password was tested with in setup, for the address that sends now: {'imap', 'smtp', 'port'},
+    or nothing."""
+    saved = profile.get('servers') or {}
+    return saved if saved.get('for') == str(profile.get('email', '')).strip().lower() else {}
+
+
+USE_THUNDERBIRD = 'Choose the Mozilla Thunderbird Add-on for this address instead: on the dashboard under "Your email addresses", or with the command "mailbox".'
+
+
 def smtp_host(profile):
-    return os.environ.get('FDB_SMTP_HOST') or FREE_MAIL.get(addresses.email_domain(profile['email']), '')
+    return os.environ.get('FDB_SMTP_HOST') or saved_servers(profile).get('smtp') or FREE_MAIL.get(addresses.email_domain(profile['email']), '')
 
 
 # Your own provider refusing to send more is not a dead broker address (issue 139). Posteo answers a new account's 51st
@@ -53,9 +64,9 @@ def check_sign_in(profile):
     """Outlook.com, Hotmail and Live take only Microsoft's own sign-in (Modern Auth, OAuth2), never a password or an app
     password: https://support.microsoft.com/office/d088b986-291d-42b8-9564-9c414e2aa040 (issue 52). Say so before
     asking for a password the mailbox refuses whatever it is."""
-    if smtp_host(profile) == FREE_MAIL['outlook.com']:
+    if smtp_host(profile) == FREE_MAIL['outlook.com'] and not saved_servers(profile):  # unless setup signed in there with one
         raise errors.Oops('Outlook.com, Hotmail and Live mailboxes take only Microsoft\'s own sign-in, not a password or app password, '
-                   'so this tool cannot send or read mail there. Use the send page instead; it needs nothing.')
+                   'so this tool cannot send or read mail there. ' + USE_THUNDERBIRD + ' Or use the send page; it needs nothing.')
 
 
 def make_email(profile, to, subject, body, cte=None):
@@ -72,6 +83,34 @@ def write_draft(profile, to, subject, body, ref, label):
     return str(storage.outbox(ref + '-' + label + '.eml'))
 
 
+@contextlib.contextmanager
+def signed_out(host, port):
+    """An encrypted connection to a sending server, its identity checked, before signing in."""
+    context, implicit = ssl.create_default_context(), port == 465 or os.environ.get('FDB_SMTP_SSL') == '1'  # 465 is encrypted from the first byte (SMTPS); 587 upgrades with STARTTLS
+    with (smtplib.SMTP_SSL(host, port, local_hostname='localhost', timeout=60, context=context) if implicit
+          else smtplib.SMTP(host, port, local_hostname='localhost', timeout=60)) as server:  # your computer's name is never given; outlook.com also refuses some names
+        if not implicit:
+            server.starttls(context=context)
+        yield server
+
+
+def test_login(host, port, address, secret):
+    """Sign in to a sending server and leave: nothing is sent. Tries `port`, then the other usual one. Returns the port
+    that worked, or raises errors.Oops saying what went wrong."""
+    trouble = None
+    for each in dict.fromkeys([port or 587, 587, 465]):
+        try:
+            with signed_out(host, each) as server:
+                server.login(address, secret)
+            return each
+        except smtplib.SMTPAuthenticationError as problem:
+            said = problem.smtp_error.decode('utf-8', 'replace') if isinstance(problem.smtp_error, bytes) else str(problem.smtp_error)
+            raise errors.Oops('The sending server ' + host + ' refused the app password (' + ' '.join(said.split())[:120] + ').') from None
+        except (OSError, smtplib.SMTPException) as problem:
+            trouble = trouble or problem
+    raise errors.Oops('Could not sign in to the sending server ' + host + ' (' + (str(trouble) or type(trouble).__name__)[:120] + ').')
+
+
 def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: None):
     """Send through your own mailbox. The password is read from the environment or asked for, and never saved.
     The connection is encrypted and the server's identity is checked before the password is given.
@@ -81,7 +120,7 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
         raise errors.Oops('This tool does not know the sending server for ' + (addresses.email_domain(profile['email']) or 'your address') + '. Your provider\'s help pages list it (search its name and "SMTP server"). '
                    'Type it when "send" asks, or set FDB_SMTP_HOST to it. No server or app password? Use the send page instead; it needs nothing.')
     check_sign_in(profile)
-    raw_port = os.environ.get('FDB_SMTP_PORT') or '587'
+    raw_port = os.environ.get('FDB_SMTP_PORT') or (not os.environ.get('FDB_SMTP_HOST') and saved_servers(profile).get('port')) or '587'
     try:
         port = int(raw_port)
     except ValueError:
@@ -89,11 +128,7 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
     if not 1 <= port <= 65535:
         raise errors.Oops('FDB_SMTP_PORT must be a port number between 1 and 65535.')
     host = smtp_host(profile)
-    context, implicit = ssl.create_default_context(), port == 465 or os.environ.get('FDB_SMTP_SSL') == '1'  # 465 is encrypted from the first byte (SMTPS); 587 upgrades with STARTTLS
-    with (smtplib.SMTP_SSL(host, port, local_hostname='localhost', timeout=60, context=context) if implicit
-          else smtplib.SMTP(host, port, local_hostname='localhost', timeout=60)) as server:  # your computer's name is never given; outlook.com also refuses some names
-        if not implicit:
-            server.starttls(context=context)
+    with signed_out(host, port) as server:
         server.login(os.environ.get('FDB_SMTP_USER') or profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '')
         for number, item in enumerate(items):
             if number:
@@ -119,7 +154,7 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
 
 def explain(problem):
     if isinstance(problem, smtplib.SMTPAuthenticationError):
-        return 'Your email provider refused that password. It wants an app password, not your normal one. ' + SMTP_HELP
+        return 'Your email provider refused that password. It wants an app password, not your normal one. ' + SMTP_HELP + ' If your provider has no app passwords: ' + USE_THUNDERBIRD
     if limited(problem):
         said = problem.smtp_error if isinstance(problem, smtplib.SMTPResponseException) else next(iter(problem.recipients.values()))[1]
         said = ' '.join((said.decode('utf-8', 'replace') if isinstance(said, bytes) else str(said)).split())[:300]
