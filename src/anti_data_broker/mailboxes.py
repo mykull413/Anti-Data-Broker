@@ -10,7 +10,6 @@ Google runs is read like Gmail), then, if you agree, Thunderbird's public direct
 domain), and last the server name you type."""
 
 import hashlib
-import os
 import re
 import subprocess
 import urllib.parse

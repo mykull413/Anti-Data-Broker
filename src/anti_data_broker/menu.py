@@ -1,6 +1,6 @@
 """Manual mode, for humans: the paged menu."""
 
-from . import commands, pages, prompts, report, roster, storage, tracker
+from . import commands, pages, prompts, report, roster, storage
 
 
 BANNER = '''

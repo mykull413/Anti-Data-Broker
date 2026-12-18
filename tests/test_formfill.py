@@ -1,6 +1,6 @@
 """The form helper: what it fills in, what it leaves for you, and how it records a form you submitted. No browser."""
 
-from anti_data_broker import formfill, records, tracker
+from anti_data_broker import formfill, tracker
 
 from .support import FdbCase
 

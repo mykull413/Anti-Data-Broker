@@ -10,7 +10,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import clock, mailboxes, person, records, roster, storage, tbridge, tracker
+from anti_data_broker import clock, mailboxes, person, roster, storage, tbridge, tracker
 from tests.support import REGISTRY, FdbCase
 
 YAHOO = 'avery@' + 'yahoo.com'
