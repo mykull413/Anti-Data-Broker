@@ -11,7 +11,7 @@ from .support import FdbCase
 
 class LetterTests(FdbCase):
     def test_each_place_gets_its_own_law_and_the_letter_carries_no_street_address(self):
-        cites = {'california': '1798.105', 'new_jersey': 'N.J.S.A. 56:8-166.10(a)(3)', 'us_other': 'any privacy law that applies where I live', 'quebec': 'section 28.1', 'canada_other': 'Principle 4.3.8', 'eu': 'Article 17(1) of the General Data Protection Regulation',
+        cites = {'california': '1798.105', 'new_jersey': 'N.J.S.A. 56:8-166.10(a)(3)', 'us_other': 'Under your own privacy policy and any privacy law that applies, I request', 'quebec': 'section 28.1', 'canada_other': 'Principle 4.3.8', 'eu': 'Article 17(1) of the General Data Protection Regulation',
                  'uk': 'UK General Data Protection Regulation', 'brazil': 'Law No. 13,709/2018', 'australia': 'Australian Privacy Principle 7.6',
                  'switzerland': 'Article 30 paragraph 2 letter b', 'mexico': 'Article 24 of Mexico', 'south_africa': 'section 11(3)(b)', 'japan': 'Article 27, paragraph (2)',
                  'chile': 'Law No. 19.628', 'argentina': 'Law No. 25,326', 'colombia': 'Law 1581 of 2012', 'ecuador': 'Organic Law on Personal Data Protection',
@@ -45,13 +45,19 @@ class LetterTests(FdbCase):
                 self.assertRegex(regulator[1], r'https://', 'and where')
                 if place not in ('california', 'new_jersey', 'us_other'):
                     self.assertIn('I am a resident of ' + laws.PLACES[place][0], text)
-                    self.assertIn('treat this as a request under your own privacy policy', text, 'a company outside the Act is still asked')
+                if place != 'us_other':
+                    self.assertIn('I also ask that you follow your own privacy policy in handling this request.', text, place)
+                # A letter asks; it does not invite the broker to argue that the law misses it.
+                for invite in ('not apply', 'you believe', 'nothing in', 'applies to', 'takes effect'):
+                    self.assertNotIn(invite, text, place)
         # Iowa gives 90 days, and its deletion right and opt-out are narrower: the letter does not claim more.
         self.assertEqual(laws.DEADLINE_DAYS['ia_icdpa'], 90)
         self.assertIn('within 90 days', laws.LAW_TEXT['ia_icdpa'])
         self.assertIn('delete personal data I provided to you', laws.LAW_TEXT['ia_icdpa'])
         self.assertNotIn('targeted advertising', laws.LAW_TEXT['ia_icdpa'])
         self.assertIn('delete personal data I provided to you', laws.LAW_TEXT['ut_ucpa'])
+        for law in ('ia_icdpa', 'ut_ucpa'):
+            self.assertIn('I also request that you delete any other personal data you hold about me.', laws.LAW_TEXT[law])
         self.assertNotIn('profiling', laws.LAW_TEXT['ut_ucpa'].split('I opt out')[1].split('.')[0])
         self.assertNotIn('appeal', laws.LAW_TEXT['ut_ucpa'], 'Utah gives no appeal')
         # Only where the statute says an opt-out needs no authentication does the letter say so.
@@ -61,8 +67,6 @@ class LetterTests(FdbCase):
             self.assertNotIn('not required to authenticate', laws.LAW_TEXT[law])
         self.assertIn('extend that once, by 15 days', laws.LAW_TEXT['fl_fdbr'])
         self.assertIn('$1 billion', laws.REGULATOR['fl_fdbr'][1])
-        for law in ('la_ldpa', 'ok_ocdpa'):
-            self.assertIn('takes effect on January 1, 2027', laws.LAW_TEXT[law])
         self.assertIn('the specific third parties', laws.LAW_TEXT['mn_mcdpa'])
         self.assertIn('"customer"', laws.LAW_TEXT['ri_dtppa'])
 
@@ -134,7 +138,7 @@ class LetterTests(FdbCase):
         self.assertEqual(laws.PLACES['australia'], ('Australia', 'au_privacy'))
         self.assertEqual(list(laws.PLACES)[-1], 'other', 'the catch-all stays last')
         request = self.sent_request('australia')
-        for words in ('Privacy Act 1988 (Cth)', 'APP 7.7', 'free of charge', 'source of my personal information', 'section 6D(4)', 'APP 11.2', 'section 5B'):
+        for words in ('Privacy Act 1988 (Cth)', 'APP 7.7', 'free of charge', 'source of my personal information', 'section 6D(4)', 'APP 11.2'):
             self.assertIn(words, request['body'])
         self.assertNotRegex(request['body'].lower(), r'right to (erasure|be forgotten|deletion)', 'Australian law gives no general right to erasure, so the letter claims none')
         self.assertEqual(laws.DEADLINE_DAYS['au_privacy'], 30)
@@ -245,7 +249,7 @@ class LetterTests(FdbCase):
         request = self.sent_request('new_jersey')
         for words in ('P.L.2023, c.266', 'N.J.S.A. 56:8-166.4 et seq.', 'New Jersey Data Privacy Act', '56:8-166.10(a)(3)', 'delete personal data concerning me',
                       '56:8-166.10(a)(5)', 'targeted advertising, the sale of personal data, and profiling', '56:8-166.7(a)', 'within 45 days', '56:8-166.7(d)', 'free of charge',
-                      '56:8-166.7(c)', 'how to appeal', '56:8-166.7(e)', 'not required to authenticate an opt-out request', '56:8-166.10(b)', '56:8-166.5(b)'):
+                      '56:8-166.7(c)', 'how to appeal', '56:8-166.7(e)', 'not required to authenticate an opt-out request', '56:8-166.10(b)', 'follow your own privacy policy'):
             self.assertIn(words, request['body'])
         self.assertNotRegex(request['body'].lower(), r'attach|enclos|copy of my|identity document', 'the letter offers no identity document')
         self.assertNotIn('General Data Protection Regulation', request['body'])
