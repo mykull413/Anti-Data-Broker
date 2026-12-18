@@ -27,7 +27,7 @@ class GitHub:
 
 
 def shipped():
-    return {name: (storage.DATA / name).read_bytes() for name in brokerlists.DEFAULT_KINDS}
+    return {name: (storage.DATA / name).read_bytes() for name in [*brokerlists.DEFAULT_KINDS, 'our_brokers.json']}
 
 
 class BrokerListTests(FdbCase):
@@ -43,7 +43,7 @@ class BrokerListTests(FdbCase):
         index = brokerlists.read_index(storage.DATA)
         self.assertIsNotNone(index, 'index.json is missing or not valid: run "py anti_data_broker.py index-lists"')
         self.assertTrue(brokerlists.complete(storage.DATA, index), 'a list changed without its index: run "py anti_data_broker.py index-lists"')
-        self.assertEqual(set(index['files']), set(brokerlists.DEFAULT_KINDS))
+        self.assertEqual(set(index['files']), set(brokerlists.DEFAULT_KINDS) | {'our_brokers.json'})
 
     def test_a_newer_set_on_github_is_downloaded_checked_and_used(self):
         files = shipped()

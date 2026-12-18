@@ -5875,16 +5875,6 @@
    "source": "reported, with evidence",
    "website": "https://www.publicrecords.us"
   },
-  "more-quadress": {
-   "email": "datenschutz@quadress.de",
-   "name": "QUADRESS GmbH",
-   "only": [
-    "eu"
-   ],
-   "rights_url": "https://www.quadress.de/daten-sperren.html",
-   "source": "reported, with evidence",
-   "website": "https://www.quadress.de"
-  },
   "more-ramper-desenvolvimento-de-software-ltda": {
    "email": "privacidade@ramper.com.br",
    "name": "Ramper Desenvolvimento de Software Ltda",
@@ -5949,16 +5939,6 @@
    "rights_url": "https://www.reversecanada.com/contact.php",
    "source": "reported, with evidence",
    "website": "https://www.reversecanada.com"
-  },
-  "more-reworld-media-unify-group": {
-   "email": "dpd@reworldmedia.com",
-   "name": "Reworld Media (Unify Group)",
-   "only": [
-    "eu"
-   ],
-   "rights_url": "",
-   "source": "reported, with evidence",
-   "website": "https://www.reworldmedia.com"
   },
   "more-sagacity-solutions-my-data-choices": {
    "email": "dpo@sagacitysolutions.co.uk",

@@ -1,0 +1,26 @@
+{
+ "about": "What this project keeps of its own, beside more_brokers.json, which follows the project this one is a fork of. \"brokers\" and the corrections (\"dead\", \"found\", \"same\", \"left_out\") are written as in more_brokers.json and win over it. \"not_taken\" names companies in that project's list that are not wanted here, each with the reason: {\"Company name\": \"why\"}. The weekly check never changes this file.",
+ "brokers": [
+  {
+   "name": "Clodura.AI",
+   "email": "privacy@clodura.ai",
+   "website": "https://www.clodura.ai",
+   "rights_url": "https://www.clodura.ai/do-not-sell-my-info/",
+   "evidence": "https://www.clodura.ai/gdpr/",
+   "checked": "2026-12-16",
+   "business": true
+  }
+ ],
+ "dead": {},
+ "found": {},
+ "same": {
+  "tx-20260204": {
+   "name": "LiveRamp Holding, Inc.",
+   "as": "ca-1089",
+   "checked": "2026-12-18",
+   "why": "Texas spells it \"Holding\", California and Oregon \"Holdings\"; all three give the website liveramp.com. One company, one letter."
+  }
+ },
+ "left_out": {},
+ "not_taken": {}
+}

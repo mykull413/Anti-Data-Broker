@@ -76,10 +76,15 @@ BUNDLED_LIST = storage.DATA / 'brokers.json'
 MORE_LIST, APPS_LIST = storage.DATA / 'more_brokers.json', storage.DATA / 'platforms.json'
 
 
+def own_lists():
+    """The other lists of reported brokers: our_brokers.json, and any added to index.json. They win over more_brokers.json."""
+    return brokerlists.extra('reported') if MORE_LIST.parent == brokerlists.shipped_dir() else []  # a test's own list stands alone
+
+
 def shipped():
     """A fingerprint of the broker lists in use: the ones shipped with this copy, or newer ones downloaded from GitHub. An update,
     or a newer list pulled, changes it."""
-    files = [brokerlists.path(file) for file in (BUNDLED_LIST, MORE_LIST)] + brokerlists.extra('reported')
+    files = [brokerlists.path(file) for file in (BUNDLED_LIST, MORE_LIST)] + own_lists()
     return hashlib.sha256(b'\0'.join(file.read_bytes() if file.exists() else b'' for file in files)).hexdigest()[:16]
 
 
@@ -152,7 +157,7 @@ def read_more(problems=None):
     One that sells the contact details of people at work says so with "business": nobody writes to it unless they turn that on (issue #94).
     An entry that is left out is named in `problems`, when one is given, so a bad line in the list is seen instead of vanishing silently."""
     brokers = {}
-    lists = [(brokerlists.path(MORE_LIST), 'brokers', 'more-', 'reported, with evidence')] + [(file, 'brokers', 'more-', 'reported, with evidence') for file in brokerlists.extra('reported')]
+    lists = [(brokerlists.path(MORE_LIST), 'brokers', 'more-', 'reported, with evidence')] + [(file, 'brokers', 'more-', 'reported, with evidence') for file in own_lists()]
     for file, group, prefix, source in lists:
         for entry in json.loads(file.read_text(encoding='utf-8')).get(group, []) if file.exists() else []:
             name, email = ' '.join(addresses.printable(entry.get('name', '')).split()), addresses.clean_email(entry.get('email'))
@@ -241,9 +246,17 @@ def gather(old=None, fetcher=None, conditional=True, files=None):
 
 
 def corrections():
-    """What people found when a registry was wrong, kept in more_brokers.json: "dead", "found" and "same"."""
+    """What people found when a registry was wrong, kept in more_brokers.json: "dead", "found", "same" and "left_out".
+    Those in our own lists are added and win, and a broker of our own is not left out because more_brokers.json says so."""
     file = brokerlists.path(MORE_LIST)
-    return json.loads(file.read_text(encoding='utf-8')) if file.exists() else {}
+    out = json.loads(file.read_text(encoding='utf-8')) if file.exists() else {}
+    for file in own_lists():
+        own = json.loads(file.read_text(encoding='utf-8'))
+        kept = {'more-' + name_key(b.get('name', '')).replace(' ', '-') for b in own.get('brokers') or []}
+        out['left_out'] = {key: why for key, why in (out.get('left_out') or {}).items() if key not in kept}
+        for group in ('dead', 'found', 'same', 'left_out'):
+            out[group] = {**(out.get(group) or {}), **(own.get(group) or {})}
+    return out
 
 
 def check_lists(folder):

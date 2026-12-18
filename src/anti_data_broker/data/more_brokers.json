@@ -736,17 +736,6 @@
    "checked": "2026-12-02"
   },
   {
-   "name": "QUADRESS GmbH",
-   "email": "datenschutz@quadress.de",
-   "website": "https://www.quadress.de",
-   "rights_url": "https://www.quadress.de/daten-sperren.html",
-   "evidence": "https://www.quadress.de/leistungen/daten/zielgruppendaten.html",
-   "only": [
-    "eu"
-   ],
-   "checked": "2026-12-02"
-  },
-  {
    "name": "Ramper Desenvolvimento de Software Ltda",
    "email": "privacidade@ramper.com.br",
    "website": "https://www.ramper.com.br",
@@ -1654,16 +1643,6 @@
    "email": "dpo@prismamedia.com",
    "website": "https://www.prismamedia.com",
    "evidence": "https://www.prismamedia.com/espace-confidentialite/",
-   "only": [
-    "eu"
-   ],
-   "checked": "2026-12-08"
-  },
-  {
-   "name": "Reworld Media (Unify Group)",
-   "email": "dpd@reworldmedia.com",
-   "website": "https://www.reworldmedia.com",
-   "evidence": "https://www.reworldmedia.com/mentions-legales/politique-des-donnees-a-caractere-personnel-et-cookies",
    "only": [
     "eu"
    ],
@@ -2907,12 +2886,6 @@
    "as": "ca-1869",
    "checked": "2026-11-29",
    "why": "Both registries give the same website, lemlist.com, under the same name. One company, one letter."
-  },
-  "tx-20260204": {
-   "name": "LiveRamp Holding, Inc.",
-   "as": "ca-1089",
-   "checked": "2026-12-18",
-   "why": "Texas spells it \"Holding\", California and Oregon \"Holdings\"; all three give the website liveramp.com. One company, one letter."
   }
  },
  "left_out": {
@@ -2990,6 +2963,16 @@
    "name": "Baron App, Inc.",
    "checked": "2026-12-09",
    "why": "Read 2026-12-09. California lists Baron App, Inc., the company behind Cameo, with candl.app as its website. Cameo's privacy policy says its birthday reminder app, Candl, has been discontinued and all associated personal data deleted. Mail to safety@cameo.com, the address California gives, is answered that the address is no longer read and that Candl has been sunset and all data associated with it deleted. Reported with that answer in issue 114."
+  },
+  "more-quadress": {
+   "name": "QUADRESS GmbH",
+   "checked": "2026-12-18",
+   "why": "Left out by the project this one is a fork of, which reports that QUADRESS's managing director wrote on 2026-12-18 that it has no consumer (B2C) database and holds none of the data named in these requests, and asked that requests to its data protection address stop."
+  },
+  "more-reworld-media-unify-group": {
+   "name": "Reworld Media (Unify Group)",
+   "checked": "2026-12-16",
+   "why": "Left out by the project this one is a fork of, which reports that Reworld Media's data protection desk wrote on 2026-12-16 that it is not a data broker, that the people named are not necessarily its contacts and that it cannot verify their contact information, and asked to be taken off the list and sent no more of these requests."
   }
  }
 }

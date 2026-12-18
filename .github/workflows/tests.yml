@@ -60,5 +60,5 @@ jobs:
       - name: No unused imports, undefined names or other mistakes pyflakes can see
         run: |
           python -m pip install --quiet pyflakes==3.4.0
-          python -m pyflakes anti_data_broker.py src tests
+          python -m pyflakes anti_data_broker.py src tests tools
 

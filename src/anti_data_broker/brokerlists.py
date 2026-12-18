@@ -5,7 +5,9 @@ what kind it is, and holds its SHA-256 checksum and a version stamp:
 
   registries  brokers.json: the official registries, rebuilt with the update-list command
   reported    more_brokers.json, and any other list of companies in the same format: companies on no registry, each
-              with evidence, and in more_brokers.json the corrections ("dead", "found", "same", "left_out")
+              with evidence, and in more_brokers.json the corrections ("dead", "found", "same", "left_out").
+              our_brokers.json is the same, for what this project keeps itself: tools/sync_lists.py brings more_brokers.json
+              up to date with the project this one is a fork of, and never touches it
   platforms   platforms.json: companies that are not data brokers but may hold your data, with links to
               their own privacy pages. Only shown, never written to
 

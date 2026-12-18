@@ -1,0 +1,96 @@
+name: Broker lists
+
+# Once a week, and whenever someone presses "Run workflow": look at the list of reported brokers kept by the project this
+# one is a fork of (tools/sync_lists.py).
+# - What can only stop a letter goes in by itself: companies they took off, dead addresses, companies left out.
+# - What decides who gets people's names and addresses waits in one pull request: new brokers and changed addresses.
+# The tests run on the new lists before either. Nothing of theirs is run; their list is only read.
+#
+# Opening the pull request needs Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
+
+on:
+  schedule:
+    - cron: '17 14 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: broker-lists
+  cancel-in-progress: false
+
+jobs:
+  lists:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      BRANCH: reported-brokers
+      LISTS: src/anti_data_broker/data
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Take what can only stop a letter
+        run: |
+          python tools/sync_lists.py safe --report "$RUNNER_TEMP/safe.md"
+          git diff --quiet -- "$LISTS" || python -m unittest
+      - name: Put it on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git diff --quiet -- "$LISTS"; then echo 'Nothing to put on main.'; exit 0; fi
+          gh auth setup-git
+          { echo 'Broker lists: companies and addresses no longer written to'; echo; cat "$RUNNER_TEMP/safe.md"; } > "$RUNNER_TEMP/message.txt"
+          git commit -q -F "$RUNNER_TEMP/message.txt" -- "$LISTS"
+          git push origin HEAD:main
+      - name: Find what needs a person
+        id: rest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/sync_lists.py all --report "$RUNNER_TEMP/rest.md"
+          open=$(gh pr list --head "$BRANCH" --state open --json number,isCrossRepository --jq 'map(select(.isCrossRepository | not)) | .[0].number // empty')
+          echo "open=$open" >> "$GITHUB_OUTPUT"
+          if [ ! -s "$RUNNER_TEMP/rest.md" ]; then
+            echo 'Nothing needs a person.'
+            if [ -n "$open" ]; then gh pr close "$open" --comment 'Nothing is left to approve.'; fi
+            exit 0
+          fi
+          mark=$(grep -o '<!-- lists [0-9a-f]* -->' "$RUNNER_TEMP/rest.md")
+          closed=$(gh pr list --head "$BRANCH" --state closed --json body,mergedAt,isCrossRepository --jq 'map(select((.isCrossRepository | not) and .mergedAt == null)) | .[0].body // empty')
+          if [ -z "$open" ] && [[ "$closed" == *"$mark"* ]]; then
+            echo 'The same changes were closed without merging, so they are not proposed again.'
+            exit 0
+          fi
+          echo 'propose=yes' >> "$GITHUB_OUTPUT"
+      - name: Tests pass on the proposed lists
+        if: steps.rest.outputs.propose == 'yes'
+        run: python -m unittest
+      - name: Propose it
+        if: steps.rest.outputs.propose == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPEN: ${{ steps.rest.outputs.open }}
+        run: |
+          gh auth setup-git
+          git switch -q -C "$BRANCH"
+          git commit -q -m 'Reported brokers: new companies and changed addresses' -- "$LISTS"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          if [ -n "$OPEN" ]; then
+            gh pr edit "$OPEN" --body-file "$RUNNER_TEMP/rest.md"
+          elif ! gh pr create --base main --head "$BRANCH" --title 'Reported brokers: new companies and changed addresses' --body-file "$RUNNER_TEMP/rest.md"; then
+            echo '::error::The pull request could not be opened. Turn on "Allow GitHub Actions to create and approve pull requests" in Settings > Actions > General, then run this again.'
+            exit 1
+          fi

@@ -128,7 +128,8 @@ class BrokerListTests(FdbCase):
                 self.assertTrue(all(laws.covers(entry['only'], place) for place in laws.US_PLACES), entry['name'] + ': a broker for "another US state" is written to from every US place')
             self.assertIn(entry.get('business', True), (True,), entry['name'] + ': "business" is true or absent')
         found = registry.read_more()
-        self.assertEqual(len(found), len(shipped))
+        own = [entry['name'] for file in registry.own_lists() for entry in json.loads(file.read_text(encoding='utf-8'))['brokers']]
+        self.assertEqual(len(found), len({registry.name_key(name) for name in [entry['name'] for entry in shipped] + own}))
         local = {key for key, broker in found.items() if broker.get('only') == ['eu'] and broker['email'] and not broker.get('business')}  # work-contact sellers wait for "business on"
         self.assertTrue(local)
         self.person('california')
