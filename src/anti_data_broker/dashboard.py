@@ -37,7 +37,7 @@ COMMANDS = {
     'auto': {'limit': INT, 'send': FLAG, 'inbox': FLAG},
     'forms': {'limit': INT},
     'sent': {'ref': REF}, 'noid': {'ref': REF}, 'notmine': {'ref': REF}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'expired': {'ref': REF}, 'opened': {'ref': REF},
-    'ignore': {'ref': REF}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT}, 'link': {'ref': REF, 'address': TEXT, 'undo': FLAG},
+    'ignore': {'ref': REF, 'text': TEXT}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT}, 'link': {'ref': REF, 'address': TEXT, 'undo': FLAG},
     'skip': {'text': TEXT, 'undo': FLAG},
     'business': {'switch': TEXT}, 'update': {'switch': TEXT},
     'add': {'name': TEXT, 'email': TEXT, 'website': TEXT},
@@ -98,9 +98,9 @@ def arguments(command, given):
             raise errors.Oops('Work-contact sellers: on or off.')
         return ['business', value['switch']]
     if command == 'add':
-        if not value.get('name') or not value.get('email'):
-            raise errors.Oops('A broker needs a name and an email address.')
-        return ['add', value['name'], value['email']] + ([value['website']] if value.get('website') else [])
+        if not value.get('name'):
+            raise errors.Oops('A broker needs a name.')
+        return ['add', value['name'], value.get('email', '')] + ([value['website']] if value.get('website') else [])
     if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'expired', 'opened', 'broken', 'notlisted') and 'ref' not in value:
         raise errors.Oops('Pick a request first.')
     if command == 'again':
@@ -125,8 +125,11 @@ def arguments(command, given):
         if not re.fullmatch(r'[^\s-]\S*', value.get('address', '')):
             raise errors.Oops('Type the address the email came from.')
         return ['link', value['address'], value['ref']] + (['--undo'] if value.get('undo') else [])
-    if command == 'ignore' and 'ref' not in value:
-        raise errors.Oops('Pick a request first.')
+    if command == 'ignore':  # a request's broker, or one picked from the list by its key
+        which = value.get('ref') or value.get('text', '')
+        if not which or which.startswith('-'):
+            raise errors.Oops('Pick a request or a broker first.')
+        return ['ignore', which]
     if command == 'skip' and not value.get('text'):
         raise errors.Oops('Type part of the broker names to skip.')
     line = [command]
@@ -323,7 +326,7 @@ STATE_NOTES = {
     'no_record': 'They say they hold nothing on you. The tool asks again in a while, in case that changes.',
     'id_wall': 'Their only way to opt out wants a photo ID and there is no email to write to. Complain to the regulator.',
     'late': 'Their deadline has passed without an answer. Chase late brokers sends a reminder.',
-    'ignored': 'You chose to ignore this broker: the tool sends it nothing more. Unignore it from the Ignored box.',
+    'ignored': 'You chose to ignore this broker: the program sends it nothing and leaves its replies alone. Unignore it from the Ignored box.',
 }
 
 
@@ -359,7 +362,7 @@ def broker_statuses(state, latest):
         elif broker.get('same_as'):
             status, kind, note = 'Covered by Another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
         elif broker.get('business') and not roster.work_contacts_on(state):
-            status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; Brokers: Write to them turns them back on.'
+            status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; Write to them, under You and the tool, turns them back on.'
         elif profile.get('place') and not laws.covers(broker.get('only'), profile['place']):
             status, kind, note = "Doesn't Collect Data on You", 'skip', 'It works only in places other than the one you chose in setup.'
         elif broker.get('email'):
@@ -368,7 +371,7 @@ def broker_statuses(state, latest):
             status, kind, note = 'Form Only, Not Added', 'todo', 'It takes requests only by form. The daily run adds it to your Forms to Fill, up to 40 a day.'
         else:
             status, kind, note = 'No Email or Form', 'skip', 'No email address or form on record, so there is no way to write to it.'
-        out.append({'ref': row['ref'] if row else '', 'company': broker['name'], 'status': status, 'kind': kind, 'note': note,
+        out.append({'key': key, 'ref': row['ref'] if row else '', 'company': broker['name'], 'status': status, 'kind': kind, 'note': note,
                     'sent': row['sent'] if row else '', 'due': row['due'] if row else '', 'theirs': row['theirs'] if row else '',
                     'to': broker.get('email', ''), 'site': addresses.web_address(broker.get('website')) or '',
                     'form': row['form'] if row else '', 'queued': row['queued'] if row else [], 'log': row['log'] if row else [], 'request': row})
@@ -452,7 +455,7 @@ def snapshot():
                           key=lambda b: b['name'].lower()),
         'strangers': [{'key': s['key'], 'ref': s['ref'], 'company': (state['brokers'].get((state['requests'].get(s['ref']) or {}).get('broker')) or {}).get('name', s['ref']),
                        'sender': s.get('sender', ''), 'subject': s.get('subject', ''), 'day': clock.day(s['at']) if s.get('at') else ''}
-                      for s in state.get('strangers', []) if s['ref'] in state['requests']],
+                      for s in state.get('strangers', []) if s['ref'] in state['requests'] and state['requests'][s['ref']]['broker'] not in ignored],
         'linked': sorted(({'company': latest[key]['company'], 'ref': latest[key]['ref'], 'sender': said}
                           for key, senders in (state.get('also_from') or {}).items() if key in latest for said in senders), key=lambda s: (s['company'].lower(), s['sender'])),
         'others': roster.apps(),
@@ -758,18 +761,18 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
       <div class="row"><input id="againto" placeholder="New address (optional)" style="width:190px"><button onclick="selAgain()">Write again</button></div>
       <div class="muted small">Write again: the deletion letter is written again, to the address you type (or the one on record), and goes out with the next send. For a letter that bounced or went to the wrong place.</div>
     </div>
-    <div class="group"><h2>Recent changes</h2>
-      <div class="muted small">What you pressed, newest first. Undo puts a request back as it was, if nothing has happened to it since.</div>
+    <div class="group"><h2>User log</h2>
+      <div class="muted small">Your last 5 actions. If possible an Undo button will show next to the action to undo.</div>
       <div id="changes" class="small"></div>
     </div>
-    <div class="group"><h2>Brokers</h2>
-      <div class="row"><input id="skipt" placeholder="Part of a name" style="width:170px"><button onclick="go('skip',{text:v('skipt')},'Ignore every broker whose name contains this?')">Ignore</button><button onclick="go('skip',{text:v('skipt'),undo:true})">Unignore</button></div>
-      <div class="row"><input id="an" placeholder="Name" style="width:120px"><input id="ae" placeholder="privacy@..." style="width:150px"></div>
-      <div class="row"><input id="aw" placeholder="Website (optional)" style="width:200px"><button onclick="go('add',{name:v('an'),email:v('ae'),website:v('aw')})">Add broker</button></div>
-      <div class="row">Work-contact sellers: <button onclick="go('business',{switch:'on'})">Write to them</button><button onclick="go('business',{switch:'off'})">Leave them out</button></div>
+    <div class="group"><h2>Add new broker</h2>
+      <div class="muted small">Add a data broker that isn't on our lists. List updates never change or remove the ones you add.</div>
+      <div class="row"><input id="an" placeholder="Broker name" style="width:190px"><input id="ae" placeholder="Privacy email (optional)" style="width:190px"></div>
+      <div class="row"><input id="aw" placeholder="Website (optional)" style="width:190px"><button onclick="addIt()">Add broker</button></div>
     </div>
     <div class="group"><h2>Ignored</h2>
-      <div class="muted small">Brokers the tool sends nothing more.</div>
+      <div class="muted small">Brokers the program ignores and doesn't send to.</div>
+      <div class="row"><input id="ib" list="ibs" placeholder="Broker" style="width:190px"><datalist id="ibs"></datalist><button onclick="ignoreIt()">Ignore</button></div>
       <div id="ignored" class="small"></div>
     </div>
     <div class="group"><h2>Your email addresses</h2>
@@ -779,6 +782,7 @@ a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);bo
     <div class="group"><h2>You and the tool</h2>
       <div class="row"><button onclick="win('setup')">Edit my details</button></div>
       <div class="row"><button onclick="go('more')">Free official steps</button><button onclick="go('update',{},'Get the newest lists, and install a newer version of the program if there is one?')">Check for updates</button><button id="autobtn" onclick="go('update',{switch:data.update.auto?'off':'on'})">Auto update: Off</button></div>
+      <div class="row">Work-contact sellers: <button onclick="go('business',{switch:'on'})">Write to them</button><button onclick="go('business',{switch:'off'})">Leave them out</button></div>
     </div>
   </div>
 </aside>
@@ -867,20 +871,33 @@ function rows(){
 }
 const skipped=new Set();let showSetup=false;
 function ignoredPanel(){
-  const box=$('ignored');box.innerHTML='';
+  const list=$('ibs');list.innerHTML='';for(const b of data.all_brokers)if(b.kind!=='ignored')list.append(el('option',{value:b.company}));
+  const box=$('ignored'),was=box.querySelector('details');box.innerHTML='';
   if(!data.ignored.length){box.append(el('div',{className:'muted',textContent:'None.'}));return}
+  const all=el('details',{open:!!(was&&was.open)},el('summary',{textContent:'Brokers you ignore ('+data.ignored.length+')'}));box.append(all);
   for(const b of data.ignored){const u=el('button',{textContent:'Unignore'});u.onclick=()=>go('unignore',{text:b.key},'Unignore '+b.name+'? The tool carries on with it.');
-    box.append(el('div',{className:'row'},el('span',{textContent:b.name}),u))}
+    all.append(el('div',{className:'row'},el('span',{textContent:b.name}),u))}
+}
+function addIt(){
+  const name=v('an'),email=v('ae'),website=v('aw');
+  if(!name){$('out').textContent="Type the broker's name.";return}
+  go('add',{name,email,website},'Add '+name+'? '+(email?'The daily run will send your deletion letter to '+email+'.':website?'With no email address, it goes to your Forms to Fill.':'With no email address or website, nothing can be sent to it.')).then(r=>{if(r&&!r.code)for(const id of ['an','ae','aw'])$(id).value=''});
+}
+function ignoreIt(){
+  const typed=v('ib').toLowerCase(),b=typed&&data.all_brokers.find(b=>b.kind!=='ignored'&&b.company.toLowerCase()===typed);
+  if(!b){$('out').textContent='Pick a broker from the list first.';return}
+  go('ignore',{text:b.key},'Ignore '+b.company+'? The program sends it nothing more.').then(r=>{if(r&&!r.code)$('ib').value=''});
 }
 function changesPanel(){
-  const box=$('changes');box.innerHTML='';
-  if(!data.changes.length){box.append(el('div',{className:'muted',textContent:'None yet.'}));return}
-  for(const c of data.changes.slice(0,15)){
+  const box=$('changes'),was=box.querySelector('details'),last=data.changes.slice(0,5);box.innerHTML='';
+  if(!last.length){box.append(el('div',{className:'muted',textContent:'None yet.'}));return}
+  const all=el('details',{open:!!(was&&was.open)},el('summary',{textContent:'Your actions ('+last.length+')'}));box.append(all);
+  for(const c of last){
     const name=el('a',{href:'#',textContent:c.name});name.onclick=e=>{e.preventDefault();filter='';$('f').value='';$('q').value=c.name;rows()};
     const row=el('div',{className:'row'},el('span',{className:'muted',textContent:c.when+' '}),name,el('span',{textContent:': you '+c.what+'.'}));
     if(c.can_undo){const u=el('button',{textContent:'Undo'});u.onclick=()=>go('undo',{text:c.id},c.name+': undo "'+c.what+'"? The request goes back to how it was before.');row.append(u)}
     else row.append(el('span',{className:'muted',textContent:c.undone?' (undone)':' (changed since)'}));
-    box.append(row)}
+    all.append(row)}
 }
 function linkedPanel(){
   const list=$('lbs');list.innerHTML='';for(const r of data.requests)if(r.sent||r.form_waiting)list.append(el('option',{value:r.company+' · '+r.ref}));

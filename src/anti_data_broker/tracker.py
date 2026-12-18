@@ -275,7 +275,7 @@ def not_listed(state, ref):
     request.pop('verify_link', None)
     request['state'] = 'no_record'
     records.log(request, 'You searched their site and found no listing of yours: closed.')
-    return broker['name'] + ': closed as not holding you. Nothing more goes to them for it. If your listing turns up later, undo this from Recent changes.'
+    return broker['name'] + ': closed as not holding you. Nothing more goes to them for it. If your listing turns up later, undo this from User log on the dashboard.'
 
 
 SILENCE_DAYS, AGAIN_DAYS = 14, 180

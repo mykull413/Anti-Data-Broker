@@ -242,7 +242,7 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
     their policy gave."""
     found, watch = [], timings.Stopwatch('privacy pages read for form links')
     page_of = lambda address: watch.timed('page from their site', read or read_page, address, broker)
-    for request in [r for r in state['requests'].values() if records.form_waiting(r) and not r.get('policy_read')
+    for request in [r for r in state['requests'].values() if records.form_waiting(r) and not r.get('policy_read') and r['broker'] not in state.get('skip', [])
                     and (looks_like_policy(request_form(state, r)) or on_their_own_site(request_form(state, r), state['brokers'][r['broker']]))][:most]:
         broker, url = state['brokers'][request['broker']], request_form(state, request)
         request['policy_read'] = clock.day(clock.now())

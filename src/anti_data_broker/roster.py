@@ -16,9 +16,25 @@ def import_registry(state, text=None):
     return take(state, found)
 
 
+def by_hand(key):
+    """Whether this broker was added by hand: no list ever changes or removes it."""
+    return key.startswith('me-')
+
+
 def take(state, found):
+    found = {key: broker for key, broker in found.items() if not by_hand(key)}
     added = sum(1 for key in found if key not in state['brokers'])
+    mine = {broker['email']: key for key, broker in state['brokers'].items() if by_hand(key) and broker.get('email') and not broker.get('unseen')}
+    named = {broker['name'].lower(): key for key, broker in state['brokers'].items() if by_hand(key) and not broker.get('unseen')}
     for key, broker in found.items():
+        if key not in state['brokers'] and broker.get('email') in mine:  # a list now has one you added: yours stays, and it is not written to twice
+            broker = {**broker, 'same_as': mine[broker['email']]}
+        elif key not in state['brokers'] and broker['name'].lower() in named:
+            yours = named[broker['name'].lower()]
+            if state['brokers'][yours].get('email') or addresses.form_url(state['brokers'][yours]):
+                broker = {**broker, 'same_as': yours}
+            elif yours in state.get('skip', []):  # you ignore a broker you only named: the list's copy is ignored too
+                state['skip'] = sorted({*state['skip'], key})
         state['brokers'][key] = {**state['brokers'].get(key, {}), **broker}
         if not broker.get('email'):
             records.clear_mail(state, lambda item, k=key: item['ref'] in state['requests'] and state['requests'][item['ref']]['broker'] == k, sent=False)
@@ -79,7 +95,7 @@ def outdated(state):
     only keys starting 'me-' when the person added brokers by hand ("add") and never loaded the list."""
     # After a change of lists only, never on a timer: corrections (a dead address and its replacement, a company left out)
     # live in more_brokers.json and arrive only with the tool, and "brokers" or "auto" fetch California's registry whenever asked.
-    return any(not key.startswith('me-') for key in state['brokers']) and state.get('lists') != registry.shipped()
+    return any(not by_hand(key) for key in state['brokers']) and state.get('lists') != registry.shipped()
 
 
 def leave_platforms(state):
@@ -99,7 +115,7 @@ def forget(state, gone):
     keeps the broker's record, for its replies, and marks the company it is one with as asked."""
     dropped = 0
     for key, same in sorted(gone.items()):
-        if key not in state['brokers']:
+        if key not in state['brokers'] or by_hand(key):
             continue
         for ref in [ref for ref, r in state['requests'].items() if r['broker'] == key and r['state'] == 'draft' and not r['sent_at']]:
             del state['requests'][ref]
@@ -116,16 +132,25 @@ def add_broker(state, name, email, website='', by_assistant=False):
     """A company on no list. One an AI assistant adds is `unseen`: its letter carries your name, email and city to an address
     nobody has checked, so the tool never sends it on its own. Look at the address first:
     adding the same one yourself ("add") says you have seen it."""
+    typed = str(email or '').strip()
     name, email = ' '.join(addresses.printable(name).split())[:200], addresses.clean_email(email)
-    if not name or not email:
-        raise errors.Oops('A broker needs a name and a privacy email address.')
+    if not name or by_assistant and not email:
+        raise errors.Oops('A broker needs a name' + (' and a privacy email address.' if by_assistant else '.'))
+    if typed and not email:
+        raise errors.Oops('That is not an email address: ' + typed[:60])
     if not by_assistant:
         for key, broker in state['brokers'].items():
-            if broker.get('unseen') and broker.get('email') == email:
+            if email and broker.get('unseen') and broker.get('email') == email:
                 del broker['unseen']
                 return key
+    for broker in state['brokers'].values():
+        if email and broker.get('email', '').lower() == email or broker['name'].lower() == name.lower():
+            raise errors.Oops(broker['name'] + ' is already on your list' + (' (' + broker['email'] + ')' if broker.get('email') else '') + ', so it was not added again.')
+    site = addresses.web_address(website)
+    if str(website).strip() and not site:
+        raise errors.Oops('That is not a website address: ' + str(website)[:60])
     key = 'me-' + secrets.token_hex(4)
-    state['brokers'][key] = {'name': name, 'email': email, 'website': str(website).strip(), 'rights_url': '', 'source': 'added by an assistant' if by_assistant else 'added by you', **({'unseen': True} if by_assistant else {})}
+    state['brokers'][key] = {'name': name, 'email': email, 'website': site, 'rights_url': '', 'source': 'added by an assistant' if by_assistant else 'added by you', **({'unseen': True} if by_assistant else {})}
     return key
 
 
@@ -182,6 +207,13 @@ def unwanted_business(state):
     return len(gone)
 
 
+def read_again(state, keys):
+    """Replies that came while you ignored these brokers were read and left alone: the next inbox check takes them up."""
+    left = {ident for key in keys for ident in state.get('ignored_mail', {}).pop(key, [])}
+    if left:
+        state['read'] = [ident for ident in state.get('read', []) if ident not in left]
+
+
 def ignore_broker(state, which, undo=False):
     """Stop pursuing one broker, named by a request reference or its key on the list: it gets no more letters,
     reminders, answers or forms from the tool, and its requests show as Ignored. Mail waiting to go to it is set aside
@@ -197,6 +229,7 @@ def ignore_broker(state, which, undo=False):
         if key not in skipped:
             return name + ' was not ignored.'
         skipped.discard(key)
+        read_again(state, [key])
     else:
         if key in skipped:
             return name + ' is already ignored.'
@@ -227,7 +260,9 @@ def skip_brokers(state, text, undo=False):
     skipped = set(state.get('skip', []))
     skipped = skipped - set(keys) if undo else skipped | set(keys)
     state['skip'] = sorted(skipped)
-    if not undo:
+    if undo:
+        read_again(state, keys)
+    else:
         for ref in [ref for ref, r in state['requests'].items() if r['broker'] in keys and r['state'] == 'draft' and not r['sent_at']]:
             del state['requests'][ref]
         records.clear_mail(state, lambda item: item['ref'] in state['requests'] and state['requests'][item['ref']]['broker'] in keys, sent=False)

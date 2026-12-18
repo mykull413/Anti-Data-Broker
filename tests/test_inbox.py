@@ -8,7 +8,7 @@ import os
 import re
 from unittest import mock
 
-from anti_data_broker import clock, commands, errors, formfill, inbound, person, replies, storage, timings, tracker
+from anti_data_broker import clock, commands, errors, formfill, inbound, person, replies, roster, storage, timings, tracker
 
 from .support import FdbCase
 
@@ -550,6 +550,21 @@ class InboxTests(FdbCase):
         again = self.raw_mail(desk, 'Privacy request', 'We have deleted your personal information as requested.', '<done@x.example>', headers=at(7))
         self.assertEqual(inbound.place_message(self.state, again)['kind'], 'done')
         self.assertEqual(form['state'], 'done')
+
+    def test_replies_from_an_ignored_broker_change_nothing_until_it_is_unignored(self):
+        self.two_requests()
+        request = next(r for r in self.state['requests'].values() if r['sent_at'])
+        key, ref = request['broker'], request['ref']
+        roster.ignore_broker(self.state, ref)
+        before = json.dumps(request)
+        reply = self.raw_mail(self.state['brokers'][key]['email'], 'Re: ' + ref, 'We have deleted your personal information as requested.', '<late@x.example>')
+        self.assertIsNone(inbound.place_message(self.state, reply))
+        self.assertIsNone(inbound.place_message(self.state, reply))
+        self.assertEqual(json.dumps(request), before, 'no status, no log, no copy kept')
+        self.assertEqual(self.state['ignored_mail'][key], ['<late@x.example>'])
+        roster.ignore_broker(self.state, ref, undo=True)
+        self.assertEqual(inbound.place_message(self.state, reply)['kind'], 'done')
+        self.assertEqual(request['state'], 'done')
 
     def test_the_mailbox_search_goes_back_to_the_day_a_linked_form_was_listed(self):
         form, desk = self.form_listed_days_ago(10)

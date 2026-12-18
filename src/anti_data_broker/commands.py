@@ -478,6 +478,13 @@ def do_list(state, text='', page=1, hide=False, theirs=None):
           + ('' if hide else ' Their number shows once a reply gives one; "list --theirs REF NUMBER" notes one by hand.'))
 
 
+def do_add(state, name, email, website):
+    broker = state['brokers'][roster.add_broker(state, name, email, website)]
+    nxt = ('The daily run writes to ' + broker['email'] + '.' if broker['email'] else 'With no email address, the daily run puts its website in your Forms to Fill.' if broker['website']
+           else 'With no email address or website, nothing can be sent to it.')
+    print('Added ' + broker['name'] + '. ' + nxt + ' List updates never change or remove a broker you added. To stop the program dealing with it, use Ignore.')
+
+
 def do_skip(state, text, undo):
     done = roster.skip_brokers(state, text, undo)
     if 'set_aside' in done:

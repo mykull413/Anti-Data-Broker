@@ -154,7 +154,7 @@ def text(state, next_run=''):
 
     to_send = records.unsent(state)
     forms = formfill.own_browser_queue(state) if profile else []
-    strangers = [s for s in state.get('strangers', []) if s['ref'] in state['requests']]
+    strangers = [s for s in state.get('strangers', []) if s['ref'] in state['requests'] and state['requests'][s['ref']]['broker'] not in state.get('skip', [])]
     todo = [
         line('Forms to fill', len(forms)) if forms else '',
         line('Emails to send', len(to_send)) if to_send else '',

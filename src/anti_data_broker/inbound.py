@@ -205,7 +205,7 @@ def unreadable(state, sent, seen, ref, raw, problem):
     if ident in seen:
         return None
     seen.add(ident)
-    if not ref:
+    if not ref or left_alone(state, sent[ref]['broker'], ident):
         return None
     return {'ref': ref, 'broker': state['brokers'][sent[ref]['broker']]['name'], 'kind': 'unreadable', 'answer': None,
             'meaning': 'Mail about this request came in that I could not read to the end (' + (str(problem) or type(problem).__name__)[:120] + '), '
@@ -503,6 +503,15 @@ def identify(state, sent, ref, how, raw, fallback):
     return {'message': message, 'sender': sender, 'part': part, 'body': body, 'ident': ident, 'full': full, 'bounce': bounce, 'ref': ref, 'how': how}
 
 
+def left_alone(state, key, ident):
+    """Whether you ignore this broker: its mail changes nothing, is not listed and is not kept. Its ID is noted, so
+    that the mail can be read after all once you unignore the broker."""
+    if key not in state.get('skip', []):
+        return False
+    state.setdefault('ignored_mail', {}).setdefault(key, []).append(ident)
+    return True
+
+
 def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, lookup, note):
     found = identify(state, sent, ref, how, raw, fallback)
     message, sender, part, body, ident, full, bounce, ref, how = (found[k] for k in ('message', 'sender', 'part', 'body', 'ident', 'full', 'bounce', 'ref', 'how'))
@@ -510,7 +519,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
         return None
     note['ident'] = ident
     seen.add(ident)  # downloaded once, read once: a bounce of other mail, or of an old address, is not fetched again
-    if not ref:
+    if not ref or left_alone(state, sent[ref]['broker'], ident):
         return None
     broker = state['brokers'][sent[ref]['broker']]
     # A bounce counts only if it names the address the letter goes to now, wherever it was found: a letter sent

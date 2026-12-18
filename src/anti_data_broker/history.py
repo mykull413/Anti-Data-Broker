@@ -10,7 +10,7 @@ import json
 import secrets
 import time
 
-from . import clock, errors, records
+from . import clock, errors, records, roster
 
 KEEP = 30  # clicks remembered, newest kept
 WHAT = {'sent': 'marked it sent / submitted', 'noid': 'said their form demands ID', 'notmine': 'said their form is not for your state',
@@ -94,6 +94,8 @@ def undo(state, which):
     skipped = set(state.get('skip', []))
     (skipped.add if old['skipped'] else skipped.discard)(key)
     state['skip'] = sorted(skipped)
+    if not old['skipped']:
+        roster.read_again(state, [key])
     if old['email']:
         state['brokers'][key]['email'] = old['email']
     for request in old['requests'].values():

@@ -10,7 +10,7 @@ from . import commands, dashboard, errors, extension, formfill, history, install
 # Every command: its name, what it does, and what it takes.
 COMMANDS = [
     ('setup', 'tell it who you are', [('--details-only', dict(action='store_true', help='do not ask how to reach new addresses'))]), ('brokers', 'download the public list of data brokers', []),
-    ('add', 'add one broker by hand', [('name', {}), ('email', {}), ('website', dict(nargs='?', default=''))]),
+    ('add', 'add one broker by hand', [('name', {}), ('email', dict(nargs='?', default='')), ('website', dict(nargs='?', default=''))]),
     ('letters', 'write deletion letters as drafts', [('--limit', dict(type=int, default=20)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
     ('apps', 'companies that are not data brokers but may hold your data: links to their privacy pages', [('text', dict(nargs='?', default=''))]),
     ('find', 'look through the broker list by name', [('text', dict(nargs='?', default=''))]),
@@ -153,7 +153,7 @@ def run_command(args):
         roster.keep_current(state)
     run = {
         'setup': lambda: commands.do_setup(state), 'brokers': lambda: commands.do_import(state), 'chase': lambda: commands.do_chase(state), 'status': lambda: report.show(state), 'more': lambda: commands.do_more(state),
-        'add': lambda: print('Added ' + roster.add_broker(state, args.name, args.email, args.website)),
+        'add': lambda: commands.do_add(state, args.name, args.email, args.website),
         'letters': lambda: commands.do_letters(state, args.limit, args.match), 'apps': lambda: commands.do_apps(args.text), 'find': lambda: commands.do_find(state, args.text), 'list': lambda: commands.do_list(state, args.text, args.page, args.hide, args.theirs), 'skip': lambda: commands.do_skip(state, args.text, args.undo),
         'business': lambda: commands.do_business(state, args.switch), 'update': lambda: commands.do_update(state, args.switch), 'noid': lambda: commands.do_noid(state, args.ref), 'notmine': lambda: commands.do_notmine(state, args.ref), 'checkform': lambda: commands.do_checkform(state, args.ref, args.url), 'send': lambda: commands.do_send(state, args.limit), 'forms': lambda: commands.do_forms(state, args.limit, args.match),
         'extension': lambda: print(extension.install(state)),

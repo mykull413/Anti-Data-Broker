@@ -29,7 +29,7 @@ class ArgumentsTest(FdbCase):
 
     def test_anything_else_is_refused(self):
         for command, given in [('update-list', {}), ('mcp', {}), ('sent', {}), ('sent', {'ref': 'req-1; del'}), ('sent', {'ref': 'all'}),
-                               ('letters', {'limit': 'lots'}), ('business', {'switch': 'maybe'}), ('skip', {}), ('add', {'name': 'x'})]:
+                               ('letters', {'limit': 'lots'}), ('business', {'switch': 'maybe'}), ('skip', {}), ('add', {'email': 'x'})]:
             with self.assertRaises(errors.Oops, msg=command):
                 dashboard.arguments(command, given)
 
@@ -91,6 +91,9 @@ class RunTest(FdbCase):
 
     def test_ignore_unignore_and_stranger_buttons_become_command_lines(self):
         self.assertEqual(dashboard.arguments('ignore', {'ref': 'req-1a2b3c4d'}), ['ignore', 'req-1a2b3c4d'])
+        self.assertEqual(dashboard.arguments('ignore', {'text': 'some-broker'}), ['ignore', 'some-broker'], 'picked from the list: no request needed')
+        with self.assertRaises(errors.Oops):
+            dashboard.arguments('ignore', {'text': '--undo'})
         self.assertEqual(dashboard.arguments('unignore', {'text': 'some-broker'}), ['ignore', 'some-broker', '--undo'])
         self.assertEqual(dashboard.arguments('stranger', {'key': '0123456789ab', 'answer': 'theirs'}), ['stranger', '0123456789ab', 'theirs'])
         for bad in ({'key': '0123456789ab', 'answer': 'maybe'}, {'key': 'x; del', 'answer': 'not'}):
@@ -123,6 +126,7 @@ class RunTest(FdbCase):
         row = next(r for r in got['requests'] if r['ref'] == one['ref'])
         self.assertEqual((row['state'], row['status']), ('ignored', 'Ignored'))
         self.assertEqual([b['ref'] for b in got['ignored']], [one['ref']])
+        self.assertEqual([b['key'] for b in got['all_brokers'] if b['kind'] == 'ignored'], [one['broker']])
         self.assertEqual(next(b for b in got['all_brokers'] if b['ref'] == one['ref'])['kind'], 'ignored')
         roster.ignore_broker(self.state, got['ignored'][0]['key'], undo=True)
         self.assertEqual(self.state['skip'], [])

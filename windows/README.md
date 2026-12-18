@@ -103,12 +103,14 @@ Some brokers email you a link to **confirm your email** before they act. The **E
 - **Something's wrong...** on each form, pick what happened:
   - **The form doesn't work** or **Their site blocks me**: your request goes by email instead and says so.
   - **It wants my ID** or **It's not for my state**: the same, saying why.
-  - **I'm not listed on their site**: closes the request. Undo it from Recent changes if your listing turns up.
+  - **I'm not listed on their site**: closes the request. Undo it from User log if your listing turns up.
   - **Send it by email instead**: type their privacy address.
 
 ### Fixing a mistake
 
-- **Recent changes** lists what you pressed on a request (Submitted, Form demands ID, Form not for my state, I confirmed it, Ignore, Write again), newest first. Click a name to find that request in the table.
+- **User log** holds your last 5 actions on requests (Submitted, Form demands ID, Form not for my state, I confirmed it, Ignore, Write again), newest first. Click **Your actions** to open it. Click a name to find that request in the table.
+- **Add new broker** adds a data broker that isn't on the lists: its name and, if you know them, its privacy email and website. With an email, the daily run writes to it; with only a website, it goes to your Forms to Fill. List updates never change or remove the ones you add, and it won't add one that is already on your list.
+- **Ignored** is where you stop the program writing to a broker: pick its name and press **Ignore**. It gets no letters, its form stays out of the Form Submission Tool, and its replies are left alone: no status change, no answer, nothing logged or kept. If you unignore it, the next inbox check reads the replies that came meanwhile. Click **Brokers you ignore** to see them, with a button to **Unignore** each.
 - **Undo** puts a request back exactly as it was before that click. It only works while nothing else has happened to the request since, such as a reply being read or an email going out, because undoing then would lose that. An email that really went can't be taken back.
 - **Write again**, under Selected request, writes the deletion letter again. Type a new address first if the old one bounced or was wrong; it becomes the broker's address from then on. The letter goes out with the next send, and their time to answer starts again then.
 

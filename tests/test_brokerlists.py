@@ -67,6 +67,38 @@ class BrokerListTests(FdbCase):
         self.assertEqual([c['links'] for c in roster.apps('newly added')], [[['Delete your account', 'https://newly.example.org/delete']]])
         self.assertEqual(registry.shipped(), before, 'the broker lists did not change, so no copy needs bringing up to date')
 
+    def test_a_broker_added_by_hand_is_never_changed_or_removed_by_a_list_and_never_written_to_twice(self):
+        desk = 'privacy@' + 'handmade.example.net'
+        key = roster.add_broker(self.state, 'Handmade Broker', desk, 'www.handmade.example.net')
+        before = dict(self.state['brokers'][key])
+        self.assertEqual(before['website'], 'https://www.handmade.example.net')
+        listed = {'name': 'Handmade Broker LLC', 'email': desk, 'website': '', 'rights_url': '', 'source': 'a list'}
+        roster.take(self.state, {key: {**listed, 'email': ''}, 'ca-new': listed})
+        roster.take(self.state, {'ca-new': listed})
+        roster.forget(self.state, {key: ''})
+        self.assertEqual(self.state['brokers'][key], before)
+        self.assertEqual(self.state['brokers']['ca-new']['same_as'], key, 'the list has it now too: one letter, not two')
+        for again in (('Another Name', desk), ('handmade broker', 'other@' + 'handmade.example.net')):
+            with self.assertRaises(errors.Oops):
+                roster.add_broker(self.state, *again)
+        with self.assertRaises(errors.Oops):
+            roster.add_broker(self.state, 'Bad Site', 'privacy@' + 'badsite.example.net', 'not a site')
+
+    def test_a_broker_can_be_added_with_no_email(self):
+        roster.add_broker(self.state, 'Form Broker', '', 'form.example.net')
+        named = roster.add_broker(self.state, 'Only Named', '')
+        roster.add_broker(self.state, 'Also Named', '')
+        with self.assertRaises(errors.Oops):
+            roster.add_broker(self.state, 'Typo', 'privacy at x')
+        with self.assertRaises(errors.Oops):
+            roster.add_broker(self.state, 'From An Assistant', '', by_assistant=True)
+        self.state['skip'] = [named]
+        listed = {'email': 'privacy@' + 'named.example.net', 'website': '', 'rights_url': '', 'source': 'a list'}
+        roster.take(self.state, {'ca-1': {**listed, 'name': 'Only Named'}, 'ca-2': {**listed, 'name': 'Also Named'}})
+        self.assertIn('ca-1', self.state['skip'], 'ignored by name, so the copy on a list is too')
+        self.assertNotIn('ca-2', self.state['skip'])
+        self.assertNotIn('same_as', self.state['brokers']['ca-2'], 'the list knows its address: it can be written to')
+
     def test_a_list_that_does_not_match_its_checksum_changes_nothing(self):
         github = GitHub(shipped())
         github.files['platforms.json'] = b'{"platforms": []}'
