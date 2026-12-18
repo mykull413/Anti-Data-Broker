@@ -318,7 +318,7 @@ def routine(state, limit=20, send=False, read=False):
     person.need_profile(state)
     done = {'new_brokers': 0, 'letters_written': 0, 'forms_waiting': 0, 'reminders_written': 0, 'complaints_ready': 0, 'sent': [], 'notes': []}
     try:
-        loaded = roster.load_brokers(state)
+        loaded = roster.load_brokers(state) if roster.auto_lists(state) or roster.no_list(state) else {'new': 0}
         done['new_brokers'] = loaded['new']
         if loaded.get('pulled'):
             done['notes'].append(loaded['pulled'])

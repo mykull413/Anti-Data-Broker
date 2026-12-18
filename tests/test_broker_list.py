@@ -7,7 +7,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import addresses, cli, clock, commands, errors, laws, mcp_server, pages, person, records, registry, roster, storage, tracker
+from anti_data_broker import addresses, cli, clock, commands, dashboard, errors, laws, mcp_server, pages, person, records, registry, roster, storage, tracker
 
 from .support import FdbCase, REGISTRY
 
@@ -52,6 +52,28 @@ class BrokerListTests(FdbCase):
         with mock.patch.object(roster, 'load_brokers') as load, contextlib.redirect_stdout(io.StringIO()):
             commands.do_letters(self.state, 3, '')
         load.assert_not_called()
+
+    def test_with_auto_update_broker_lists_off_only_check_for_updates_changes_the_lists(self):
+        person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', 'Sampleville', 'CA', 'USA', 'california')
+        self.assertTrue(roster.auto_lists(self.state), 'on until turned off')
+        self.assertEqual(dashboard.arguments('update', {'switch': 'lists-off'}), ['update', 'lists-off'])
+        load = mock.Mock(side_effect=lambda state: dict(roster.import_registry(state, REGISTRY), pulled='', dropped=0, **{'from': 'here'}))
+        with mock.patch.object(roster, 'load_brokers', load), contextlib.redirect_stdout(io.StringIO()):
+            commands.do_update(self.state, 'lists-off')
+            tracker.routine(self.state, 1)
+            self.assertEqual(load.call_count, 1, 'with no list at all it is still fetched')
+            self.state['lists'] = 'older'
+            tracker.routine(self.state, 1)
+            roster.keep_current(self.state)
+            self.assertEqual(load.call_count, 1)
+            commands.do_update(self.state)
+            self.assertEqual(load.call_count, 2, 'Check for updates still does')
+            commands.do_update(self.state, 'lists-on')
+            self.state['lists'] = 'older'
+            roster.keep_current(self.state)
+            self.assertEqual(load.call_count, 3)
+            tracker.routine(self.state, 1)
+            self.assertEqual(load.call_count, 4)
 
     def test_companies_that_are_not_brokers_have_a_list_of_their_own_and_are_never_written_to(self):
         shipped = json.loads(self.platforms.read_text(encoding='utf-8'))['platforms']

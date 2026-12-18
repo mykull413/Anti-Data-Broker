@@ -69,7 +69,7 @@ def install(limit=40, at='09:00'):
     if done == 'thunderbird':
         print(main + ' sends and reads through Thunderbird. Setting that up is step 4.')
     elif not done:
-        print('To change it later, run Setup.cmd again, or use "Your email addresses" on the dashboard.')
+        print('To change it later, run Setup.cmd again, or use "Your info and data" on the dashboard.')
 
     heading('3. Replies at your other addresses (read only)')
     other_addresses()

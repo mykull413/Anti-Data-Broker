@@ -73,6 +73,7 @@ def updates(state):
     else:
         rows = [line('Anti Data Broker', VERSION + ', not checked yet' if not info.get('checked_at') else VERSION + ', could not check')]
     rows.append(line('Auto update', 'On' if updater.is_on(state) else 'Off'))
+    rows.append(line('Auto update - broker lists', 'On' if roster.auto_lists(state) else 'Off'))
     at = state.get('brokers_at') or 0
     if not state['brokers']:
         rows.append(line('Broker list', 'Not loaded yet!'))

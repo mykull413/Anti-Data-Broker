@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -169,10 +170,17 @@ class UpdateTests(FdbCase):
         for word in ('check', 'on', 'off'):
             self.assertEqual(self.update(word, return_value=LOADED)[2:], (0, 0), word)
 
-    def test_the_dashboard_has_one_button_for_both(self):
-        self.assertNotIn('Refresh the broker list', dashboard.PAGE)
-        self.assertNotIn('brokers', dashboard.COMMANDS)
+    def test_the_dashboard_has_a_button_for_the_lists_alone_and_one_for_both(self):
+        self.assertEqual(dashboard.arguments('brokers', {}), ['brokers'])
+        self.assertIn('>Update broker lists<', dashboard.PAGE)
         self.assertIn('>Check for updates<', dashboard.PAGE)
+
+    def test_get_help_opens_the_issues_page_and_the_official_steps_have_no_button(self):
+        self.assertEqual(dashboard.snapshot()['update']['help'], 'https://github.com/' + REPO + '/issues')
+        with mock.patch.object(updater, 'repo', return_value=''):
+            self.assertEqual(dashboard.snapshot()['update']['help'], '', 'no project page, no button')
+        self.assertNotIn('Free official steps', re.sub(r'<!--.*?-->', '', dashboard.PAGE, flags=re.S))
+        self.assertIn('more', dashboard.COMMANDS, 'only the button is gone')
 
     def test_replies_by_hand_have_no_section_but_still_work_typed(self):
         self.assertNotIn('A broker answered', dashboard.PAGE)

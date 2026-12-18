@@ -9,7 +9,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, mailsetup, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbridge, tracker, updater
+from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, mailsetup, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbridge, tracker, updater, winsys
 
 
 def pick_place(default, guess=''):
@@ -151,6 +151,61 @@ def do_setup(state):
         print(str(len(rewritten)) + ' letter' + 's' * (len(rewritten) != 1) + ' not sent yet now carry these details.')
     if old['place'] == 'california':
         print('\n' + person.DROP_TIP)
+
+
+# What the dashboard's Your info and data can change, besides the ticks of "use".
+EDITABLE = ('name', 'email', 'email2', 'alias_domain', 'street', 'city', 'region', 'postcode', 'country', 'phone', 'birthday', 'place', 'reply_only')
+
+
+def do_details(state, given):
+    """Save the details changed on the dashboard; the ones not in `given` stay as they are. Setup asks the same in a
+    console window."""
+    before = dict(state.get('profile') or {})
+    new = {**before, **{key: value for key, value in given.items() if key in EDITABLE}}
+    text = lambda key: str(new.get(key) or '')
+    place = text('place')
+    if not given.get('place') and ('country' in given or 'region' in given):  # you moved: the law goes with you, unless you had picked another yourself
+        if not place or place == laws.guess_place(before.get('country', ''), before.get('region', '')):
+            place = laws.guess_place(text('country'), text('region')) or place
+    if not place:
+        raise errors.Oops('Choose where you live under "Law for your letters".')
+    saved = person.set_profile(state, text('name'), text('email'), text('city'), text('region'), text('country'), place, text('email2'), new.get('reply_only') is True,
+                               text('alias_domain'), text('street'), text('postcode'), text('phone'), text('birthday'))
+    said, main, own = ['Saved.'], mailboxes.main_address(state), mailboxes.own_addresses(state)
+    added, had = mailboxes.start_new(state, before), mailboxes.own_addresses({'profile': before})
+    if place != before.get('place'):
+        said.append('Your letters now use the law for: ' + laws.PLACES[place][0] + '.')
+    if main in added:
+        if mailboxes.route(state, main) == 'none':  # you had chosen not to read it; now it sends your letters
+            mailboxes.set_route(state, main, mailboxes.default_way(main))
+        if mailboxes.route(state, main) == 'thunderbird':
+            mailsetup.NEW[:] = [main]  # what is left to do in Thunderbird is said once your records are let go
+        else:
+            said.append('Your letters go out from ' + main + ' once you give it an app password: under Your email addresses, press New app password.')
+        if had and had[0] not in own:
+            said.append('Replies to letters already sent still go to ' + had[0] + ', which is not read any more. To have it read, add it to your other email addresses.')
+    for address in [a for a in added if a != main and mailboxes.reached(state, a) != 'direct']:
+        mailboxes.set_route(state, address, 'none')  # nothing is read before you say how
+        said.append(address + ' is not read yet. Choose how under Your email addresses.')
+    for address in [a for a in had[1:] if a not in own]:
+        mailboxes.set_route(state, address, 'none')
+        said.append(address + ' is no longer read.')
+    rewritten = tracker.redraft(state)
+    if rewritten:
+        said.append(str(len(rewritten)) + ' letter' + 's' * (len(rewritten) != 1) + ' not sent yet now carry these details.')
+    print('\n'.join(said + [uses_line(saved)]))
+
+
+def do_schedule(at, limit):
+    """Change when the daily run starts and how many new letters it writes. Setup makes the task; this only changes it."""
+    if not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', str(at)):
+        raise errors.Oops('Give the time like 09:00 or 17:30.')
+    if not 1 <= int(limit) <= 500:
+        raise errors.Oops('The most new letters a day is a number from 1 to 500.')
+    if not winsys.daily_run():
+        raise errors.Oops('There is no daily run to change. Run Setup.cmd to create one.')
+    winsys.make_task(int(limit), at)
+    print('The daily run starts at ' + at + ' and writes up to ' + str(int(limit)) + ' new letters.')
 
 
 def do_import(state):
@@ -350,10 +405,13 @@ def version_line():
 
 def do_update(state, switch=''):
     """Check for updates: bring the lists up to date, then install a newer version of the program if there is one. Or only
-    look for one ("check"), or turn Auto update on or off. New versions come from the project's GitHub releases, named in
+    look for one ("check"), or turn Auto update, or Auto update - broker lists, on or off. New versions come from the project's GitHub releases, named in
     data/update.json; a copy with none set says so and keeps the program it has."""
     if switch in ('on', 'off'):
         print(updater.set_auto(state, switch == 'on'))
+        return
+    if switch in ('lists-on', 'lists-off'):
+        print(roster.set_auto_lists(state, switch == 'lists-on'))
         return
     if switch != 'check':
         if attempt(lambda: do_import(state)):  # the lists you have still work, and the program is looked at all the same
@@ -572,6 +630,11 @@ def do_mailbox(state, address='', how=''):
     address = address.strip().lower()
     if address not in mailboxes.own_addresses(saved):
         raise errors.Oops(address + ' is not one of your addresses. Run "setup" to add it first.')
+    if how == 'none':
+        if address == main:
+            raise errors.Oops(address + ' sends your letters and gets the replies, so it has to be read.')
+        mailsetup.change(state, lambda current: mailboxes.set_route(current, address, 'none'))
+        return print(address + ' is not read any more. A saved app password for it is kept, in case you change your mind.')
     if mailsetup.set_up(state, address, 'direct' if how == 'app-password' else how) == 'thunderbird':
         mailsetup.thunderbird_steps(state, address)
 

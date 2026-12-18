@@ -18,6 +18,7 @@ def set_profile(state, name, email, city, region, country, place, email2='', rep
     name = ' '.join(name.split()) if isinstance(name, str) else ''
     email, reply_only, alias_domain = str(email).strip(), reply_only is True, str(alias_domain or '').strip().lower().lstrip('@')
     others = [address.strip() for address in str(email2 or '').split(',') if address.strip()]  # brokers may hold several
+    others = [address for n, address in enumerate(others) if address.lower() not in [a.lower() for a in others[:n]]]  # the same one typed twice counts once
     email2 = ', '.join(others)
     checks = [(any(c.isalpha() for c in name), 'Enter your full legal name as you use it.'), (all(re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', address) for address in [email] + others), 'That does not look like an email address.'),
               (email.lower() not in (address.lower() for address in others), 'The other email has to be different from the first one.'), (place in laws.PLACES, 'Where you live must be one of: ' + ', '.join(laws.PLACES)),

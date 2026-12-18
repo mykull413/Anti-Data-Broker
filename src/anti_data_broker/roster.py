@@ -74,12 +74,28 @@ def load_brokers(state):
     return {**taken, 'dropped': dropped, 'from': where, 'pulled': pulled}
 
 
+def auto_lists(state):
+    """Whether the lists are brought up to date by themselves. Off, only Update broker lists and Check for updates change them, or a command
+    that has no list at all yet."""
+    return state.get('auto_lists') is not False
+
+
+def set_auto_lists(state, on):
+    state['auto_lists'] = bool(on)
+    return 'Auto update - broker lists: ' + ('On. The daily run gets the newest broker lists.' if on else
+                                           'Off. Your broker lists stay as they are until you press Update broker lists or Check for updates.')
+
+
+def no_list(state):
+    return all(by_hand(key) for key in state['brokers'])
+
+
 def keep_current(state):
     """Issue 104: your copy of the list is what letters are written from and sent to, and only "brokers" and "auto" used
     to bring it up to date. Someone who updated the tool and went on with "letters" and "send" kept writing to addresses
     the new lists had found dead. Now the copy is brought up to date first, whenever outdated() says so."""
     leave_platforms(state)
-    if outdated(state):
+    if auto_lists(state) and outdated(state):
         try:
             load_brokers(state)
         except Exception:  # the copy you have still works, and the next run tries again

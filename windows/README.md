@@ -48,16 +48,23 @@ Double-click **Anti Data Broker** on your desktop. A page opens in your browser.
 - the daily run's log
 - **Non-Data Brokers**, one of the totals at the top: social media, shops and big tech, with links to opt out, download your data or delete your account. Click it to list them, and click a company for its website and privacy email. They are not data brokers, so the program never writes to them.
 
-It has a button for every command. Commands that need typing (setup) open in a console window of their own.
+It has a button for every command. An app password is typed in a console window of its own.
 
 ### Your info and data
 
-The box at the top holds the details you saved: your name, the address that sends your letters, your other email addresses, where you live, your phone number and your date of birth. It stays closed so they are not on screen; click it to show them.
+The box at the top holds everything about you and how the program works. It stays closed so your details are not on screen; click it to show them. It has three parts.
+
+**Your details**: your name, the address that sends your letters, your other email addresses, where you live, your phone number and your date of birth. Change any of them on the page, then press **Save my details**. Nothing is saved before that; **Cancel changes** puts back what was there.
 
 - Where you live can be as much or as little as you like: a full street address, or just a city and state, or only your state. The street address, ZIP, phone number and date of birth are optional.
 - Tick **In letters** and **In forms** for each detail. By default, letters give only your emails and your city, state and country; forms get everything you saved. A broker may not hold your street address, phone or birthday yet, so leave them out of letters unless you want them there.
 - Your name and sending address always go: brokers need them to find and answer you.
-- **Edit my details** opens setup to change them. Letters not sent yet are written again whenever a choice changes.
+- **Law for your letters** follows your state and country. Pick another yourself if you need to.
+- Letters not sent yet are written again whenever something here changes.
+
+**Your email addresses**: how the program reaches each one, or **Don't read it**. An address you add is not read until you choose how. One you remove is no longer read.
+
+**Program settings**: whether new versions install by themselves, whether the broker lists update by themselves, whether companies that sell work contacts are written to, and when the daily run starts and how many new letters it writes.
 
 It runs on this PC only (127.0.0.1) and needs a secret key that changes every time it starts, so no website can press its buttons. It runs in the background with no window: press **Stop the dashboard** at the top of the page to close it. Clicking the shortcut while it is running just opens the page again.
 
@@ -151,7 +158,7 @@ For an app password the program needs the provider's mail servers. It knows the 
 - Many **Yahoo** accounts no longer offer them.
 - **Proton Mail** lets mail apps in only through its paid Bridge program, which you would add to Thunderbird.
 
-To change it later, use **Your email addresses** on the dashboard, or a command prompt in this folder:
+To change it later, use **Your email addresses** in **Your info and data** on the dashboard, or a command prompt in this folder:
 
 ```powershell
 .\Setup.cmd mailbox
@@ -175,9 +182,9 @@ Setup can read those addresses too, each with its own app password or through Th
 
 - A **"confirm your email"** reply shows as **Confirm Your Email**. The [Email Confirmation Tool](#email-confirmation-tool) takes you through them. The program never clicks links itself. A link that goes somewhere other than the broker's own site, or the privacy-form service it uses, is not kept.
 - A **"your data is deleted"** or **"we have nothing on you"** reply updates the request, as with letters.
-- **Your email addresses** on the dashboard shows when each was last read, or what went wrong.
+- **Your email addresses**, in **Your info and data** on the dashboard, shows when each was last read, or what went wrong.
 
-To add one later, press **Edit my details** on the dashboard. To read one with an app password without adding it to your details, from a command prompt in this folder:
+To add one later, press **+ New email** beside **Other email addresses**, in **Your info and data** on the dashboard, type it and press **Save my details**. To read one with an app password without adding it to your details, from a command prompt in this folder:
 
 ```powershell
 .\Setup.cmd readers add you@example.com
@@ -225,10 +232,14 @@ Anti Data Broker is a personal edition of the open-source project https://github
 
 ## Updates
 
-New versions come from the project's GitHub releases. In the dashboard, under You and the tool:
+New versions come from the project's GitHub releases. In the dashboard:
 
-- **Check for updates** gets the newest lists (brokers, and the other companies that may hold your data), then looks for a newer version of the program and installs it. Installing changes only the program: your details, letters and replies in the `data` folder are never touched, and the old program is kept in `data\updates` in case it is needed.
-- **Auto update: On / Off** sets what the daily run does. On, it installs a newer version by itself. Off (the start), it only looks, and Status shows "Out of date!" when one is out.
+- **Check for updates**, under Help and updates, gets the newest lists (brokers, and the other companies that may hold your data), then looks for a newer version of the program and installs it. Installing changes only the program: your details, letters and replies in the `data` folder are never touched, and the old program is kept in `data\updates` in case it is needed.
+- **Update broker lists**, beside it, gets the newest lists only. The program stays as it is.
+- **Auto update**, in Your info and data under Program settings, sets what the daily run does. On, it installs a newer version by itself. Off (the start), it only looks, and Status shows "Out of date!" when one is out.
+- **Auto update - broker lists**, just below it, sets whether the daily run gets the newest broker lists first. Off, your lists stay as they are until you press **Update broker lists** or **Check for updates**.
+
+**Get help**, in the same place, opens the project's [Issues page](https://github.com/mykull413/Anti-Data-Broker/issues) on GitHub, to report a problem or ask a question. The page is public, so leave out your personal details.
 
 Every download is checked against the checksum published with it and refused if it does not match. After an update the dashboard shows **Restart the dashboard**; the daily run and Thunderbird's helper pick up the new version by themselves.
 

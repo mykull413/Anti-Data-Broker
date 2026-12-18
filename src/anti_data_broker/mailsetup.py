@@ -1,6 +1,6 @@
 """Setting up how one of your email addresses is reached: with an app password, or through the Mozilla Thunderbird add-on.
 
-One set of questions for every place an address is set up or changed: Setup, "Edit my details", the "mailbox" and
+One set of questions for every place an address is set up or changed: Setup, the "mailbox" and
 "readers" commands, and the window the dashboard opens. An app password is tested before anything is saved. When the
 test fails, it says so and offers Thunderbird.
 
@@ -232,7 +232,7 @@ def thunderbird_steps(state, address):
               '  1. In Thunderbird (free, from https://www.thunderbird.net), add ' + address + ': Account Settings, then\n'
               '     Add Mail Account. It signs in with ' + ('Google\'s' if known == mailboxes.GOOGLE else 'your provider\'s') + ' own window.\n'
               '  2. Install the add-on if it is not there yet (or to update it): Add-ons Manager, the gear, Install Add-on From File:\n     ' + str(xpi) + '\n'
-              '  3. Restart Thunderbird. The dashboard, under "Your email addresses", then says the add-on is connected.')
+              '  3. Restart Thunderbird. The dashboard, in "Your info and data", then says the add-on is connected.')
     if known == mailboxes.PROTON:
         print(mailboxes.PROTON[1])
     if main:
@@ -252,8 +252,15 @@ def offer(state, address):
 NEW = []  # addresses that came new when your details were saved: asked about once the command lets go of your records
 
 
+def main_to_thunderbird():
+    """After the dashboard saved another sending address that goes through Thunderbird: what is left to do there."""
+    new, NEW[:] = list(NEW), []
+    for address in new:
+        thunderbird_steps(None, address)
+
+
 def follow_up():
-    """After "setup" on its own (Edit my details): how to reach each new address."""
+    """After "setup" on its own: how to reach each new address."""
     new, NEW[:] = list(NEW), []
     for address in new:
         if (set_up(None, address) if is_main(None, address) else offer(None, address)) == 'thunderbird':

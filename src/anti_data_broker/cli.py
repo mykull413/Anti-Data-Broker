@@ -1,6 +1,7 @@
 """The command line: every command, its options, and the entry point."""
 
 import argparse
+import json
 import os
 import sys
 
@@ -10,6 +11,8 @@ from . import commands, dashboard, errors, extension, formfill, history, install
 # Every command: its name, what it does, and what it takes.
 COMMANDS = [
     ('setup', 'tell it who you are', [('--details-only', dict(action='store_true', help='do not ask how to reach new addresses'))]), ('brokers', 'download the public list of data brokers', []),
+    ('details', 'the dashboard: save the details you changed there', []),
+    ('schedule', 'change when the daily run starts and the most new letters it writes', [('at', dict(help='like 09:00')), ('limit', dict(type=int, nargs='?', default=40))]),
     ('add', 'add one broker by hand', [('name', {}), ('email', dict(nargs='?', default='')), ('website', dict(nargs='?', default=''))]),
     ('letters', 'write deletion letters as drafts', [('--limit', dict(type=int, default=20)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
     ('apps', 'companies that are not data brokers but may hold your data: links to their privacy pages', [('text', dict(nargs='?', default=''))]),
@@ -37,7 +40,7 @@ COMMANDS = [
     ('confirmed', 'you clicked their "confirm your email" link: the request goes back to waiting on them', [('ref', {})]),
     ('readers', 'your other addresses, which brokers know you by: read their replies too (read only)', [('action', dict(nargs='?', default='list', choices=['list', 'add', 'remove'])),
                                                                                                          ('address', dict(nargs='?', default='')), ('--server', dict(default='', help='the reading (IMAP) server, if it is not found by itself'))]),
-    ('mailbox', 'choose how each of your addresses is read and sent from: App Password, or Mozilla Thunderbird Add-on', [('address', dict(nargs='?', default='')), ('how', dict(nargs='?', default='', choices=['', 'app-password', 'thunderbird', 'direct']))]),
+    ('mailbox', 'choose how each of your addresses is read and sent from: App Password, or Mozilla Thunderbird Add-on', [('address', dict(nargs='?', default='')), ('how', dict(nargs='?', default='', choices=['', 'app-password', 'thunderbird', 'direct', 'none']))]),
     ('checkform', 'read a broker\'s form and say what it would take from you, before you fill it', [('ref', {}), ('url', dict(nargs='?', default='', help='another page of their form, if the one on record is wrong'))]),
     ('send', 'send the drafts from your own mailbox', [('--limit', dict(type=int, default=20))]),
     ('forms', 'add brokers that take requests only by web form to your forms to fill', [('--limit', dict(type=int, default=10)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
@@ -53,7 +56,7 @@ COMMANDS = [
     ('teach', 'it misread a reply: tell it what a few words meant, and it reads the next one itself', [('kind', {}), ('phrase', {})]),
     ('auto', 'the whole routine in one command; put it on a schedule', [('--limit', dict(type=int, default=20, help='how many new letters each run (default 20)')), ('--send', dict(action='store_true', help='also send, using the app password in FDB_SMTP_PASS')), ('--inbox', dict(action='store_true', help='also read replies from your mailbox, with the same app password'))]),
     ('inbox', 'read the brokers\' replies straight from your own mailbox; it only looks', []),
-    ('update', 'bring the lists up to date, and install a newer version from GitHub if there is one; "check" only looks for a newer version; "on" or "off" sets Auto update', [('switch', dict(nargs='?', default='', choices=['', 'check', 'on', 'off']))]),
+    ('update', 'bring the lists up to date, and install a newer version from GitHub if there is one; "check" only looks for a newer version; "on" or "off" sets Auto update, "lists-on" or "lists-off" the same for the broker lists', [('switch', dict(nargs='?', default='', choices=['', 'check', 'on', 'off', 'lists-on', 'lists-off']))]),
     ('password', 'is a password of yours in a known leak? only 5 characters of its fingerprint leave your computer', []),
     ('bring-over', 'copy the records of an earlier version into this folder', [('--from', dict(dest='old', default='', help='the earlier data folder (default: ~/.fuck_data_brokers)'))]),
     ('install', 'Windows: the guided setup Setup.cmd runs', [('--limit', dict(type=int, default=40, help='new letters a day (default 40)')), ('--at', dict(default='09:00', help='time of the daily run (default 09:00)')), ('--remove', dict(action='store_true', help='stop the daily run, remove the shortcut, forget the app password')),
@@ -63,7 +66,7 @@ COMMANDS = [
 ]
 
 # Still there and still working, but left out of --help: tools for maintainers and power users, not for family setups.
-HIDDEN = {'tbhost', 'tbtest', 'mcp', 'update-list', 'index-lists', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger'}
+HIDDEN = {'tbhost', 'tbtest', 'mcp', 'update-list', 'index-lists', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger', 'details'}
 
 
 def main(argv=None):
@@ -117,6 +120,10 @@ def run_cli(argv=None):
         return commands.attempt(lambda: print(moving.bring_over(args.old or None)))
     if args.command == 'mailbox':  # takes the lock only to write: you may be a while making an app password
         return commands.attempt(lambda: commands.do_mailbox(None, args.address, args.how))
+    if args.command == 'schedule':  # touches no state
+        return commands.attempt(lambda: commands.do_schedule(args.at, args.limit))
+    if args.command == 'details':  # they come in unseen: a command line can be read by other programs
+        args.given = json.loads(sys.stdin.read() or '{}')
     if args.command == 'password':  # touches no state
         return commands.attempt(commands.do_password)
     try:
@@ -127,6 +134,8 @@ def run_cli(argv=None):
         return 1
     if args.command == 'setup' and not args.details_only and not code:
         return commands.attempt(mailsetup.follow_up)  # how to reach each new address, with your records let go too
+    if args.command == 'details' and not code:
+        return commands.attempt(mailsetup.main_to_thunderbird)
     tbridge.follow_up()  # a round asked of Thunderbird: waited for with your records let go, so it can write them
     return code
 
@@ -152,7 +161,7 @@ def run_command(args):
     if args.command not in ('brokers', 'auto') and not (args.command == 'update' and not args.switch):  # these bring the list up to date themselves, and say what came new
         roster.keep_current(state)
     run = {
-        'setup': lambda: commands.do_setup(state), 'brokers': lambda: commands.do_import(state), 'chase': lambda: commands.do_chase(state), 'status': lambda: report.show(state), 'more': lambda: commands.do_more(state),
+        'setup': lambda: commands.do_setup(state), 'details': lambda: commands.do_details(state, args.given), 'brokers': lambda: commands.do_import(state), 'chase': lambda: commands.do_chase(state), 'status': lambda: report.show(state), 'more': lambda: commands.do_more(state),
         'add': lambda: commands.do_add(state, args.name, args.email, args.website),
         'letters': lambda: commands.do_letters(state, args.limit, args.match), 'apps': lambda: commands.do_apps(args.text), 'find': lambda: commands.do_find(state, args.text), 'list': lambda: commands.do_list(state, args.text, args.page, args.hide, args.theirs), 'skip': lambda: commands.do_skip(state, args.text, args.undo),
         'business': lambda: commands.do_business(state, args.switch), 'update': lambda: commands.do_update(state, args.switch), 'noid': lambda: commands.do_noid(state, args.ref), 'notmine': lambda: commands.do_notmine(state, args.ref), 'checkform': lambda: commands.do_checkform(state, args.ref, args.url), 'send': lambda: commands.do_send(state, args.limit), 'forms': lambda: commands.do_forms(state, args.limit, args.match),

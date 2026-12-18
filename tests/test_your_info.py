@@ -1,7 +1,12 @@
 """Your info: an optional street address, ZIP and phone number, and your choice of which details go into letters and
 which into the forms the browser button fills in."""
 
-from anti_data_broker import dashboard, errors, formfill, person, templates
+import contextlib
+import io
+import json
+from unittest import mock
+
+from anti_data_broker import cli, commands, dashboard, errors, formfill, mailboxes, mailsetup, person, storage, templates, tracker, winsys
 
 from .support import FdbCase
 
@@ -30,6 +35,11 @@ class YourInfoTest(FdbCase):
     def filled(self):
         steps, _ = formfill.plan(FORM, self.profile, 'body')
         return {s['i']: s['value'] for s in steps if 'value' in s}
+
+    def test_another_address_typed_twice_is_kept_once(self):
+        saved = person.set_profile({}, 'Avery Exampleton', 'avery@example.com', 'Sampleville', 'CA', 'USA', 'california',
+                                   'b@example.com, a@example.com, B@example.com')
+        self.assertEqual(saved['email2'], 'b@example.com, a@example.com')
 
     def test_street_and_phone_stay_out_of_letters_unless_you_choose(self):
         self.assertIn('Location (no street address): Sampleville, OH, USA', self.letter())
@@ -90,3 +100,113 @@ class YourInfoTest(FdbCase):
         steps, notes = formfill.plan(boxes, self.profile, 'body')
         self.assertEqual([s for s in steps if 'value' in s], [])
         self.assertIn(['Birthday', '04/23/1980'], [list(pair) for pair in dashboard.copy_values(dict(self.profile, uses={}))])
+
+
+NEW_MAIN, OTHER = 'avery@' + 'small-isp.example', 'old@' + 'mail.example'
+
+
+class EditOnTheDashboardTest(FdbCase):
+
+    def setUp(self):
+        super().setUp()
+        self.person('us_other')
+        person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', 'Sampleville', 'OH', 'USA', 'ohio' if 'ohio' in commands.laws.PLACES else 'us_other', phone=PHONE)
+        self.addCleanup(mailsetup.NEW.clear)
+
+    def save(self, **given):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            commands.do_details(self.state, given)
+        return out.getvalue()
+
+    def test_only_what_you_changed_is_saved_and_unsent_letters_follow(self):
+        request = tracker.prepare(self.state, 1)[0]
+        person.set_use(self.state, 'phone', 'letters', True)
+        said = self.save(city='Newtown', uses={'phone': {}}, servers='x')
+        profile = self.state['profile']
+        self.assertEqual((profile['city'], profile['phone'], profile['uses']['phone']['letters']), ('Newtown', PHONE, True))
+        self.assertNotIn('servers', profile)
+        self.assertIn('Newtown', request['body'])
+        self.assertIn('1 letter not sent yet', said)
+        self.save(phone='')
+        self.assertNotIn('phone', profile if profile is self.state['profile'] else self.state['profile'])
+
+    def test_a_mistake_changes_nothing(self):
+        before = json.dumps(self.state['profile'])
+        for wrong in ({'phone': 'call me'}, {'name': ''}, {'email2': 'nonsense'}, {'reply_only': True}, {'birthday': 'soon'}):
+            with self.assertRaises(errors.Oops, msg=wrong):
+                self.save(**wrong)
+        self.assertEqual(json.dumps(self.state['profile']), before)
+
+    def test_the_law_moves_with_you_unless_you_picked_it_yourself(self):
+        self.assertIn('California', self.save(region='CA'))
+        self.assertEqual(self.state['profile']['place'], 'california')
+        self.save(place='uk')
+        self.save(region='NJ')
+        self.assertEqual(self.state['profile']['place'], 'uk')
+
+    def test_a_new_address_is_read_only_once_you_say_how_and_a_removed_one_no_longer(self):
+        self.assertIn(OTHER + ' is not read yet', self.save(email2=OTHER))
+        self.assertEqual(mailboxes.reached(self.state, OTHER), 'none')
+        mailboxes.add(self.state, OTHER, 'imap.mail.example')
+        mailboxes.set_route(self.state, OTHER, 'direct')
+        self.save(city='Newtown')
+        self.assertEqual(mailboxes.reached(self.state, OTHER), 'direct', 'an edit of something else leaves it alone')
+        self.assertIn(OTHER + ' is no longer read', self.save(email2=''))
+        self.assertEqual(mailboxes.route(self.state, OTHER), 'none')
+        self.assertNotIn(OTHER, [m['address'] for m in dashboard.mail_panel(self.state)])
+
+    def test_another_sending_address(self):
+        self.save(email2=NEW_MAIN)
+        said = self.save(email=NEW_MAIN, email2='')
+        self.assertIn('avery@example.com, which is not read any more', said)
+        self.assertEqual((mailboxes.route(self.state, NEW_MAIN), mailsetup.NEW), ('thunderbird', [NEW_MAIN]))
+        with mock.patch.object(mailsetup, 'thunderbird_steps') as steps:
+            mailsetup.main_to_thunderbird()
+        steps.assert_called_once_with(None, NEW_MAIN)
+        with mock.patch.dict('os.environ', {'FDB_SMTP_PASS': 'x'}):
+            self.save(email='avery@' + 'gmail.com')
+            self.assertIn('No app password', dashboard.mail_panel(self.state)[0]['problem'], 'the saved one is for the address before')
+
+    def test_the_details_reach_the_command_unseen_by_other_programs(self):
+        seen = {}
+
+        def runner(line, **options):
+            seen.update(options, line=line)
+            return mock.Mock(stdout='Saved.', returncode=0)
+        got = dashboard.run('details', {'phone': PHONE, 'uses': 'x'}, runner=runner)
+        self.assertEqual((json.loads(seen['input']), seen['line'][-1], got['command']), ({'phone': PHONE}, 'details', 'details'))
+        self.assertNotIn('stdin', seen)
+        for bad in ({}, {'uses': 'x'}, {'phone': 5}, {'reply_only': 'yes'}, {'name': 'x' * 3000}):
+            with self.assertRaises(errors.Oops):
+                dashboard.run('details', bad, runner=runner)
+        storage.save(self.state)
+        with mock.patch('sys.stdin', io.StringIO(seen['input'].replace('0000', '0001'))), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(['details']), 0)
+        self.assertTrue(storage.load()['profile']['phone'].endswith('0001'))
+
+    def test_not_reading_an_address_from_the_dashboard(self):
+        self.save(email2=OTHER)
+        mailboxes.set_route(self.state, OTHER, 'thunderbird')
+        self.assertEqual(dashboard.arguments('mailbox', {'address': OTHER, 'how': 'none'}), ['mailbox', OTHER, 'none'])
+        with contextlib.redirect_stdout(io.StringIO()):
+            commands.do_mailbox(self.state, OTHER, 'none')
+        self.assertEqual(mailboxes.route(self.state, OTHER), 'none')
+        with self.assertRaises(errors.Oops):
+            commands.do_mailbox(self.state, 'avery@example.com', 'none')
+
+    def test_the_daily_run_is_changed_only_where_there_is_one(self):
+        self.assertEqual(dashboard.arguments('schedule', {'at': '17:30', 'limit': 25}), ['schedule', '17:30', '25'])
+        with mock.patch.object(winsys, 'make_task') as made, contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.object(winsys, 'daily_run', return_value=None), self.assertRaises(errors.Oops):
+                commands.do_schedule('17:30', 25)
+            with mock.patch.object(winsys, 'daily_run', return_value={'at': '09:00', 'limit': 40}):
+                for at, limit in (('25:00', 5), ('9', 5), ('09:00', 0)):
+                    with self.assertRaises(errors.Oops):
+                        commands.do_schedule(at, limit)
+                made.assert_not_called()
+                commands.do_schedule('17:30', 25)
+        made.assert_called_once_with(25, '17:30')
+        xml = winsys.task_xml('pythonw.exe', 'x daily --limit 25', 'C:/A', '17:30')
+        with mock.patch.object(winsys, 'my_tasks', return_value=['t']), mock.patch.object(winsys, 'schtasks', return_value=mock.Mock(stdout=xml)), mock.patch.object(winsys.os, 'name', 'nt'):
+            self.assertEqual(winsys.daily_run(), {'at': '17:30', 'limit': 25})

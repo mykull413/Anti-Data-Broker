@@ -21,7 +21,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, person, records, roster, storage, tbridge, tracker, updater, winsys
+from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, person, records, roster, storage, tbridge, tracker, updater, winsys
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -32,7 +32,7 @@ RUN_TIMEOUT = 900  # seconds; a long send can take a while, at two seconds an em
 # What the buttons may run, and what each one takes. Nothing else is ever run.
 INT, TEXT, REF, FLAG = 'int', 'text', 'ref', 'flag'
 COMMANDS = {
-    'status': {}, 'extension': {}, 'inbox': {}, 'saved': {}, 'chase': {}, 'more': {},
+    'status': {}, 'extension': {}, 'inbox': {}, 'saved': {}, 'chase': {}, 'more': {}, 'brokers': {},
     'letters': {'limit': INT, 'match': TEXT},
     'send': {'limit': INT},
     'auto': {'limit': INT, 'send': FLAG, 'inbox': FLAG},
@@ -48,6 +48,7 @@ COMMANDS = {
     'broken': {'ref': REF, 'blocked': FLAG}, 'notlisted': {'ref': REF},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
     'mailbox': {'address': TEXT, 'how': TEXT},
+    'details': {}, 'schedule': {'at': TEXT, 'limit': INT},
 }
 WINDOWS = {'setup': ['setup'], 'menu': [], 'mailbox': ['mailbox']}  # these need you at the keyboard
 
@@ -87,12 +88,16 @@ def arguments(command, given):
             raise errors.Oops('Choose a detail, letters or forms, and on or off.')
         return ['use', value['detail'], value['where'], value['on']]
     if command == 'mailbox':  # only this way: an app password is typed in a window of its own
-        if not value.get('address') or value['address'].startswith('-') or value.get('how') != 'thunderbird':
+        if not value.get('address') or value['address'].startswith('-') or value.get('how') not in ('thunderbird', 'none'):
             raise errors.Oops('Choose one of your addresses and how to reach it.')
-        return ['mailbox', value['address'], 'thunderbird']
+        return ['mailbox', value['address'], value['how']]
+    if command == 'schedule':
+        if not re.fullmatch(r'\d\d:\d\d', value.get('at', '')) or 'limit' not in value:
+            raise errors.Oops('Give the time and the most new letters a day.')
+        return ['schedule', value['at'], value['limit']]
     if command == 'update':
-        if value.get('switch', '') not in ('', 'check', 'on', 'off'):
-            raise errors.Oops('Update: check, on or off.')
+        if value.get('switch', '') not in ('', 'check', 'on', 'off', 'lists-on', 'lists-off'):
+            raise errors.Oops('Update: check, on, off, lists-on or lists-off.')
         return ['update'] + ([value['switch']] if value.get('switch') else [])
     if command == 'business':
         if value.get('switch') not in ('on', 'off'):
@@ -166,6 +171,24 @@ def child_env():
 
 
 running = threading.Lock()
+DAILY = {'run': None, 'looked': False}  # the daily task's time and limit: asking Windows is slow, so it is asked once, and after a change
+
+
+def look_up_daily():
+    try:
+        DAILY.update(run=winsys.daily_run(), looked=True)
+    except (OSError, subprocess.SubprocessError):
+        DAILY.update(run=None, looked=True)
+
+
+def details_given(given):
+    """What the page sent to save in your details, as the text the command reads."""
+    changed = {key: value for key, value in dict(given or {}).items() if key in commands.EDITABLE}
+    if not changed:
+        raise errors.Oops('Nothing was changed.')
+    if any(not isinstance(value, bool if key == 'reply_only' else str) or len(str(value)) > 2000 for key, value in changed.items()):
+        raise errors.Oops('Those details could not be read.')
+    return json.dumps(changed)
 
 
 def through_thunderbird(main=False):
@@ -196,6 +219,7 @@ def run(command, given, runner=subprocess.run):
         if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird():
             raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. Start it with its shortcut.')
     reply_file = None
+    typed = {'input': details_given(given)} if command == 'details' else {'stdin': subprocess.DEVNULL}
     if command == 'reply':
         text = str((given or {}).get('text') or '')
         if not text.strip():
@@ -208,9 +232,11 @@ def run(command, given, runner=subprocess.run):
         raise errors.Oops('Another button is still at work. Wait for it to finish.')
     started = time.strftime('%Y-%m-%dT%H:%M:%S')
     try:
-        done = runner(tool_command(line), cwd=str(PROJECT), env=child_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        done = runner(tool_command(line), cwd=str(PROJECT), env=child_env(), **typed, stdout=subprocess.PIPE,
                       stderr=subprocess.STDOUT, timeout=RUN_TIMEOUT, encoding='utf-8', errors='replace', creationflags=NO_WINDOW)
         output = (done.stdout or '').strip() or '(nothing printed)'
+        if command == 'schedule':
+            look_up_daily()
         if command == 'auto':  # Run the Daily Task Now does what the scheduled run does, the update check included
             said = updater.after_run()
             output += ('\n\n' + said) if said else ''
@@ -247,7 +273,7 @@ def open_window(name, address=''):
     if name == 'mailbox':  # an app password for one of your addresses: you type it there yourself
         address = str(address).strip().lower()
         if address not in mailboxes.own_addresses(storage.load()) or address.startswith('-') or '"' in address:
-            raise errors.Oops('That is not one of your addresses. Add it with Edit my details first.')
+            raise errors.Oops('That is not one of your addresses. Add it to your details first.')
         line += [address, 'app-password']
     words = ' '.join(line)
     if os.name != 'nt':
@@ -306,14 +332,18 @@ def latest_log(lines=60):
 
 def your_info(profile):
     """Your details for the Your info box: each one saved, and whether it goes into letters and into forms."""
-    if not profile:
-        return []
-    rows = [{'key': '', 'label': 'Name', 'value': profile.get('name', ''), 'fixed': True},
-            {'key': '', 'label': 'Sends from', 'value': profile.get('email', ''), 'fixed': True}]
+    rows = [{'key': 'name', 'label': 'Name', 'value': profile.get('name', ''), 'fixed': True},
+            {'key': 'email', 'label': 'Sends from', 'value': profile.get('email', ''), 'fixed': True}]
     for key, label in person.DETAILS:
         rows.append({'key': key, 'label': label, 'value': profile.get(key, ''), 'letters': person.uses(profile, key, 'letters'), 'forms': person.uses(profile, key, 'forms'),
                      'locked': key == 'email2' and bool(profile.get('reply_only'))})
     return rows
+
+
+def your_choices(profile):
+    """The other choices beside your details: whose law your letters use, and how your addresses are given."""
+    return {'place': profile.get('place', ''), 'places': [[key, value[0]] for key, value in laws.PLACES.items()], 'reply_only': bool(profile.get('reply_only')),
+            'alias_domain': profile.get('alias_domain', ''), 'alias': bool(profile.get('alias_domain') or os.environ.get('FDB_ADVANCED'))}
 
 
 def copy_values(profile):
@@ -397,9 +427,9 @@ def broker_statuses(state, latest):
         elif broker.get('same_as'):
             status, kind, note = 'Covered by Another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
         elif broker.get('business') and not roster.work_contacts_on(state):
-            status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; Write to them, under You and the tool, turns them back on.'
+            status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; to turn them back on, open Your info and data and look under Program settings.'
         elif profile.get('place') and not laws.covers(broker.get('only'), profile['place']):
-            status, kind, note = "Doesn't Collect Data on You", 'skip', 'It works only in places other than the one you chose in setup.'
+            status, kind, note = "Doesn't Collect Data on You", 'skip', 'It works only in places other than the one you chose in Your info and data.'
         elif broker.get('email'):
             status, kind, note = 'Not Written to Yet', 'todo', 'The daily run writes to it soon, 40 a day.'
         elif addresses.form_url(broker):
@@ -445,7 +475,7 @@ def stamp():
     every ten minutes, so that "5 min ago" does not go stale."""
     folder = storage.home() / 'logs'
     logs = sorted(folder.glob('auto-*.log')) if folder.is_dir() else []
-    seen = [clock.day(clock.now()), int(clock.now() // 600), updater.running_old()]
+    seen = [clock.day(clock.now()), int(clock.now() // 600), updater.running_old(), DAILY['looked'], *(DAILY['run'] or {}).values()]
     for file in [storage.home() / 'state.json'] + logs[-1:]:
         try:
             found = file.stat()
@@ -503,7 +533,7 @@ def snapshot():
         'bookmark': formfill.bookmarklet(state) if profile else '',
         'extension': {'ready': extension.ready(state), 'folder': str(extension.folder())},
         'copy': copy_values(profile),
-        'info': your_info(profile),
+        'info': your_info(profile), 'choices': your_choices(profile), 'daily': DAILY['run'], 'daily_looked': DAILY['looked'],
         'ignored': sorted(({'key': key, 'name': state['brokers'][key]['name'], 'ref': (latest.get(key) or {}).get('ref', '')} for key in ignored if key in state['brokers']),
                           key=lambda b: b['name'].lower()),
         'strangers': [{'key': s['key'], 'ref': s['ref'], 'company': (state['brokers'].get((state['requests'].get(s['ref']) or {}).get('broker')) or {}).get('name', s['ref']),
@@ -515,7 +545,7 @@ def snapshot():
         'mail': mail_panel(state),
         'thunderbird': thunderbird_panel(state),
         'changes': history.recent(state),
-        'update': {'auto': updater.is_on(state), 'source': bool(updater.repo()), 'restart': updater.running_old()},
+        'update': {'auto': updater.is_on(state), 'lists': roster.auto_lists(state), 'help': 'https://github.com/' + updater.repo() + '/issues' if updater.repo() else '', 'source': bool(updater.repo()), 'restart': updater.running_old()},
         'mail_on': bool(os.environ.get('FDB_SMTP_PASS')) or mailboxes.main_via_thunderbird(state), 'log': latest_log(), 'today': clock.day(now),
     }
 
@@ -531,11 +561,11 @@ def mail_panel(state):
     One read without being in your details (readers add) is listed with nothing to choose."""
     main, readers, own = mailboxes.main_address(state), state.get('readers') or {}, mailboxes.own_addresses(state)
     through, rows = (state.get('thunderbird') or {}).get('addresses') or {}, []
-    for address in own + sorted(a for a in readers if a not in own):
+    for address in own + sorted(a for a in readers if a not in own and mailboxes.route(state, a) != 'none'):
         how, reader = mailboxes.reached(state, address), readers.get(address) or {}
         read = ((through.get(address) or {}) if how == 'thunderbird' else reader).get('last_read')
         problem = reader.get('problem', '') if how == 'direct' else ''
-        if how == 'direct' and address == main and not os.environ.get('FDB_SMTP_PASS'):
+        if how == 'direct' and address == main and (not os.environ.get('FDB_SMTP_PASS') or state.get('password_for', address) != address):
             problem = 'No app password is saved for it yet.'
         rows.append({'address': address, 'main': address == main, 'how': how, 'choices': mailboxes.choices(address) if address in own else [],
                      'usual': mailboxes.default_way(address), 'problem': problem, 'read': ago(read) if read else ''})
@@ -697,6 +727,7 @@ def serve(port=0, open_browser=True):
           if os.environ.get('FDB_SMTP_PASS') else 'It sends and reads mail through Thunderbird.' + chr(10) if through_thunderbird(main=True)
           else 'No app password here: sending and reading mail are off. Run Setup.cmd to save one.' + chr(10))
           + 'Open: ' + address + chr(10) + 'Press Stop on the page, close this window, or press Ctrl+C, to stop it.')
+    threading.Thread(target=look_up_daily, daemon=True).start()
     if open_browser:
         webbrowser.open(address)
     try:
@@ -748,6 +779,7 @@ tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-
 .pill.done,.pill.no_record{color:var(--good)}.pill.verify_email{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.bounced,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
 .detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.log{margin:6px 0;font-size:13px}.logline{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:2px 6px;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.logline:hover,.logline:focus-within{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 3px 0 var(--accent)}.logline button.view{padding:1px 10px;font-size:12px;flex:none}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
+.row[hidden]{display:none}#infobox h3{font-size:15px;margin:18px 0 4px}#infobox h3:first-of-type{margin-top:12px}#info input:not([type=checkbox]),#info select{width:100%;box-sizing:border-box}.mailline{display:flex;gap:6px;margin-bottom:6px}#info .mailline input{flex:1;min-width:0}#info .changed{border-color:var(--accent)}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .busy{display:none;align-items:center;gap:10px;margin:0 0 8px;font-size:13px;color:var(--muted)}.busy.on{display:flex}
 .busybar{position:relative;flex:1;height:6px;border-radius:3px;background:var(--chip);overflow:hidden}
@@ -755,7 +787,7 @@ pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:
 @keyframes slide{to{left:100%}}
 @media (prefers-reduced-motion:reduce){.busybar::after{animation:none;left:0;width:100%;opacity:.5}}
 .err{color:var(--bad)}a{color:var(--accent)}
-a.btn{text-decoration:none;display:inline-block}a.bm{background:var(--accent);border-color:var(--accent);color:#fff;cursor:grab}
+a.btn{text-decoration:none;display:inline-block}a.btn[hidden]{display:none}a.bm{background:var(--accent);border-color:var(--accent);color:#fff;cursor:grab}
 .fname{font-size:18px;font-weight:650}.badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--warn)}
 .chips{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}.chips button{font-size:10.5px;line-height:1.2;padding:1px 6px;min-height:0;border-radius:5px}
 .manage{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}.manage .row>.muted{flex:0 0 100px}
@@ -767,9 +799,19 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
 <section style="display:grid;gap:18px;align-content:start">
   <div class="card" id="updated" hidden><b>Anti Data Broker was updated.</b> Restart the dashboard to use the new version. <button class="primary" onclick="restartIt()">Restart the dashboard</button></div>
   <details class="card" id="infobox"><summary style="cursor:pointer"><h2 style="margin:0;display:inline">Your info and data</h2> <span class="muted small hint">(click to show)</span></summary>
-    <div class="bar" style="margin-top:8px"><span style="flex:1"></span><button onclick="win('setup')">Edit my details</button></div>
-    <div class="muted small" style="margin:4px 0 8px">Saved on this computer only. Tick where each detail is used: in the letters brokers are sent, and in the forms the browser button fills in. Your name and sending address always go: brokers need them to find and answer you.</div>
-    <table id="info"></table><div class="muted small" id="infonote"></div></details>
+    <h3>Your details</h3>
+    <div class="muted small" style="margin:4px 0 8px">Saved on this computer only. Change anything here, then press Save my details. Leave a box empty to not save that detail; just your state is fine. Tick where each one is used: in the letters brokers are sent, and in the forms the browser button fills in. Your name and sending address always go: brokers need them to find and answer you.</div>
+    <table id="info"></table>
+    <div class="row"><button class="primary" id="savebtn" onclick="saveDetails()" disabled>Save my details</button><button id="dropbtn" onclick="dropEdits()" disabled>Cancel changes</button><span class="small" id="infonote" role="status"></span></div>
+    <h3>Your email addresses</h3>
+    <div class="muted small">Any email address works. Choose how the program reaches each one; (default) is only our suggestion. To add one, press + New email above.</div>
+    <div id="readers" class="small"></div>
+    <h3>Program settings</h3>
+    <div class="row"><label title="On: the daily run installs a newer version of the program when there is one"><input type="checkbox" id="setauto" onchange="go('update',{switch:this.checked?'on':'off'})"> Auto update</label></div>
+    <div class="row"><label title="Off: your broker lists stay as they are until you press Update broker lists or Check for updates"><input type="checkbox" id="setlists" onchange="go('update',{switch:this.checked?'lists-on':'lists-off'})"> Auto update - broker lists</label></div>
+    <div class="row"><label title="On: companies that sell work contacts get your letters too"><input type="checkbox" id="setwork" onchange="go('business',{switch:this.checked?'on':'off'})"> Write to work-contact brokers</label></div>
+    <div class="row" id="dailyrow" hidden><label for="dt">Daily run at</label><input type="time" id="dt" oninput="dailyEdited=true;dailySay()"><label for="dm">Most new letters a day</label><input class="num" id="dm" oninput="dailyEdited=true;dailySay()"><button id="dsave" onclick="saveDaily()" disabled>Save</button></div>
+    <div class="muted small" id="dailynone" hidden>No daily run is set up. Run Setup.cmd to create one.</div></details>
   <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><pre class="out" id="log"></pre></div>
   <div class="tiles" id="tiles"></div>
   <div class="card" id="formsbox" hidden>
@@ -825,14 +867,10 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
       <div class="row"><input id="ib" list="ibs" placeholder="Broker" style="width:190px"><datalist id="ibs"></datalist><button onclick="ignoreIt()">Ignore</button></div>
       <div id="ignored" class="small"></div>
     </div>
-    <div class="group"><h2>Your email addresses</h2>
-      <div class="muted small">Any email address works. Choose how the program reaches each one; (default) is only our suggestion. To add an address, press Edit my details.</div>
-      <div id="readers" class="small"></div>
-    </div>
-    <div class="group"><h2>You and the tool</h2>
-      <div class="row"><button onclick="win('setup')">Edit my details</button></div>
-      <div class="row"><button onclick="go('more')">Free official steps</button><button onclick="go('update',{},'Get the newest lists, and install a newer version of the program if there is one?')">Check for updates</button><button id="autobtn" onclick="go('update',{switch:data.update.auto?'off':'on'})">Auto update: Off</button></div>
-      <div class="row">Work-contact sellers: <button onclick="go('business',{switch:'on'})">Write to them</button><button onclick="go('business',{switch:'off'})">Leave them out</button></div>
+    <div class="group"><h2>Help and updates</h2>
+      <!-- Off for now; the command behind it still works: <button onclick="go('more')">Free official steps</button> -->
+      <div class="row"><a class="btn" id="gethelp" target="_blank" rel="noopener noreferrer" title="Opens the project's Issues page on GitHub, where you can report a problem or ask a question" hidden>Get help</a><button onclick="go('brokers')" title="Get the newest broker lists now">Update broker lists</button><button onclick="go('update',{},'Get the newest lists, and install a newer version of the program if there is one?')">Check for updates</button></div>
+      <div class="muted small" id="helpnote" style="margin-top:6px" hidden>Get help opens a public page on GitHub. Leave out your address, phone number and other personal details.</div>
     </div>
   </div>
 </aside>
@@ -852,10 +890,10 @@ async function restartIt(){try{await api('/api/run',{do:'restart'})}catch(e){}do
 async function stopIt(){if(!confirm('Stop the dashboard? The daily run carries on. Open it again from the "Anti Data Broker" shortcut on your desktop.'))return;try{await api('/api/run',{do:'stop'})}catch(e){}document.body.innerHTML='<p style="padding:28px">The dashboard has stopped. You can close this tab, and open it again from the &quot;Anti Data Broker&quot; shortcut on your desktop.</p>'}
 async function load(){
   try{data=await api('/api/state')}catch(e){$('who').textContent='The dashboard has stopped. Start it again from its shortcut.';return}
-  if(data.update){$('autobtn').textContent='Auto update: '+(data.update.auto?'On':'Off');$('updated').hidden=!data.update.restart}
+  if(data.update){$('updated').hidden=!data.update.restart}
   if(data.error){$('who').textContent=data.error;return}
   const p=data.profile;$('who').innerHTML='';
-  infoBox();
+  infoBox();settingsBox();
   $('who').append((p.law?p.law:''),
     el('span',{className:data.mail_on?'':'err',textContent:data.mail_on?' · mail on':' · no app password: sending and inbox off'}));
   const t=$('tiles');t.innerHTML='';
@@ -1020,10 +1058,11 @@ function readersPanel(){
     if(m.choices.length){
       const pick=el('select',{title:'How the program reaches '+m.address}),set=el('button',{});pick.setAttribute('aria-label',pick.title);
       for(const [how,label] of m.choices)pick.append(el('option',{value:how,textContent:label}));
+      if(!m.main)pick.append(el('option',{value:'none',textContent:"Don't read it"}));
       pick.value=m.how==='none'?m.usual:m.how;
       const say=()=>{set.textContent=pick.value!==m.how?'Use this':pick.value==='direct'?'New app password':'In use';set.disabled=pick.value===m.how&&pick.value!=='direct'};
       pick.onchange=say;say();
-      set.onclick=()=>pick.value==='direct'?win('mailbox',m.address):go('mailbox',{address:m.address,how:'thunderbird'},m.address+': use the Mozilla Thunderbird Add-on from now on?');
+      set.onclick=()=>pick.value==='direct'?win('mailbox',m.address):pick.value==='none'?go('mailbox',{address:m.address,how:'none'},'Stop reading replies sent to '+m.address+'?'):go('mailbox',{address:m.address,how:'thunderbird'},m.address+': use the Mozilla Thunderbird Add-on from now on?');
       line.append(el('div',{className:'row'},pick,set))}
     box.append(line)}
   if(!t)return;
@@ -1109,7 +1148,7 @@ async function go(command,args,ask){
   const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('out').textContent='Running '+command+'...';busy(command);
   try{const r=await api('/api/run',{do:command,args:args||{}});$('out').textContent=(r.command?'> '+r.command+'\n\n':'')+r.output;$('out').className='out'+(r.code?' err':'');await load();return r}
   catch(e){$('out').textContent='The dashboard did not answer. Is its window still open?'}
-  finally{busy('');buttons.forEach(b=>b.disabled=false);if(data&&data.mail)readersPanel()}
+  finally{busy('');buttons.forEach(b=>b.disabled=false);if(data&&data.mail){readersPanel();editSay();dailySay()}}
 }
 async function win(name,address){const r=await api('/api/run',{do:'window',args:{name,address:address||''}});$('out').textContent=r.output}
 function logLines(r){const box=el('div',{className:'log'});
@@ -1133,17 +1172,74 @@ function wrongMenu(ref,company,better){
     if(k==='again'){const to=prompt('Their privacy email address (leave empty to use the one on record):',better||'');if(to===null)return;return go('again',{ref,address:to.trim()},company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes when you press Send.')}
     go(k,{ref},ask)};
   return s}
+// Your details are typed on the page itself. Its rows are made once and only refilled, and never a box you changed: the
+// page draws itself again whenever a reply comes in, which must not wipe what you are typing.
+let edits={},rowsMade=false,dailyEdited=false;
+const HINTS={birthday:'Like 04/23/1980 or April 23 1980',street:'With any apartment number',alias_domain:'Like optout.example.com'};
+const field=key=>$('d-'+key);
+// Your other addresses, one to a line. To the rest of the page it is one box, whose value is the addresses with commas between.
+function mailLines(id){
+  const lines=el('div'),box=el('div',{id,className:'maillines'},lines),inputs=()=>[...lines.querySelectorAll('input')];
+  const name=()=>inputs().forEach((i,n)=>i.setAttribute('aria-label','Other email address '+(n+1)));
+  const add=value=>{
+    const i=el('input',{type:'text',value,autocomplete:'off',spellcheck:false,placeholder:'name@example.com'});
+    const line=el('div',{className:'mailline'},i,el('button',{type:'button',textContent:'Remove',onclick:()=>{if(inputs().length>1)line.remove();else i.value='';name();box.oninput()}}));
+    lines.append(line);name();return i};
+  const split=text=>text.split(',').map(a=>a.trim()).filter(Boolean);
+  Object.defineProperty(box,'value',{get:()=>inputs().flatMap(i=>split(i.value)).join(', '),
+    set:text=>{lines.innerHTML='';const all=split(text);(all.length?all:['']).forEach(add)}});
+  box.mark=saved=>{const had=split(saved);for(const i of inputs())i.classList.toggle('changed',split(i.value).some(a=>!had.includes(a)))};
+  box.append(el('button',{type:'button',id:'newmail',textContent:'+ New email',onclick:()=>(inputs().find(i=>!i.value.trim())||add('')).focus()}));
+  add('');return box}
 function infoBox(){
-  const t=$('info');t.innerHTML='';const missing=[];
-  t.append(el('tr',{},el('th',{textContent:''}),el('th',{textContent:''}),el('th',{textContent:'In letters',style:'width:80px'}),el('th',{textContent:'In forms',style:'width:80px'})));
-  for(const d of data.info||[]){
-    if(!d.fixed&&!d.value){missing.push(d.label.toLowerCase());continue}
-    const box=where=>{if(d.fixed)return el('td',{className:'muted small',textContent:'always'});
-      const c=el('input',{type:'checkbox',checked:d[where],disabled:where==='letters'&&d.locked,title:d.locked&&where==='letters'?'Your sending address is only for these requests, so letters must give this one':''});
-      c.onchange=()=>go('use',{detail:d.key,where,on:c.checked?'on':'off'});return el('td',{},c)};
-    t.append(el('tr',{},el('td',{className:'muted',textContent:d.label}),el('td',{textContent:d.value}),box('letters'),box('forms')))}
-  $('infonote').textContent=missing.length?'Not saved: '+missing.join(', ')+'. Add any of them with Edit my details (each is optional; just your state is fine).':'';
+  const c=data.choices,list=[...data.info.map(d=>({...d})),{key:'place',label:'Law for your letters',value:c.place,places:c.places},
+    ...(c.alias?[{key:'alias_domain',label:'Your own catch-all domain',value:c.alias_domain}]:[]),
+    {key:'reply_only',label:'Sending address is only for these requests',value:c.reply_only,check:true}];
+  if(!rowsMade){
+    rowsMade=true;const t=$('info');t.innerHTML='';
+    t.append(el('tr',{},el('th',{textContent:''}),el('th',{textContent:''}),el('th',{textContent:'In letters',style:'width:70px'}),el('th',{textContent:'In forms',style:'width:70px'})));
+    for(const d of list){
+      const id='d-'+d.key,box=d.key==='email2'?mailLines(id):d.places?el('select',{id}):el('input',{id,type:d.check?'checkbox':'text',autocomplete:'off',spellcheck:false,placeholder:HINTS[d.key]||(d.fixed?'':'Not saved')});
+      if(d.places){box.append(el('option',{value:'',textContent:'Work it out from my state and country'}));for(const [k,l] of d.places)box.append(el('option',{value:k,textContent:l}))}
+      box.oninput=()=>{const now=d.check?box.checked:box.value;if(now===savedValue(d.key))delete edits[d.key];else edits[d.key]=now;editSay()};
+      const name=el('td',{className:'muted'},d.key==='email2'?d.label:el('label',{htmlFor:id,textContent:d.label}));
+      if(d.places||d.check||d.key==='alias_domain'){const wide=el('td',{colSpan:3},box);if(d.check)wide.append(el('span',{className:'muted small',textContent:' Tick if you made it just for this. Letters then give brokers only your other addresses to find you by.'}));t.append(el('tr',{},name,wide));continue}
+      const tick=where=>{if(d.fixed)return el('td',{className:'muted small',textContent:'always'});
+        const c=el('input',{type:'checkbox',id:'u-'+where+'-'+d.key});c.setAttribute('aria-label',d.label+(where==='letters'?' in letters':' in forms'));
+        c.onchange=()=>go('use',{detail:d.key,where,on:c.checked?'on':'off'});return el('td',{},c)};
+      t.append(el('tr',{},name,el('td',{},box),tick('letters'),tick('forms')))}
+    if(!data.profile.name)$('infobox').open=true}
+  for(const d of list){const box=field(d.key);if(!box)continue;
+    if(!(d.key in edits)){if(d.check)box.checked=d.value;else if(box.value!==d.value)box.value=d.value}
+    if(!d.fixed)for(const where of ['letters','forms']){const c=$('u-'+where+'-'+d.key);if(!c)continue;
+      c.checked=d[where];c.disabled=!d.value||where==='letters'&&d.locked;
+      c.title=!d.value?'Not saved':where==='letters'&&d.locked?'Your sending address is only for these requests, so letters must give this one':''}}
+  editSay();
 }
+function savedValue(key){const c=data.choices;return key in c?c[key]:(data.info.find(d=>d.key===key)||{}).value||''}
+function editSay(){
+  const n=Object.keys(edits).length;$('savebtn').disabled=$('dropbtn').disabled=!n;$('infonote').textContent=n?'Not saved yet.':'';
+  for(const b of $('info').querySelectorAll('[id^="d-"]'))b.mark?b.mark(savedValue('email2')):b.classList.toggle('changed',b.id.slice(2) in edits)}
+function dropEdits(){edits={};field('email2').value=savedValue('email2');infoBox()}
+async function saveDetails(){
+  const old=savedValue('email');
+  if(old&&'email' in edits&&edits.email.trim().toLowerCase()!==old.toLowerCase()&&!confirm('Send your letters from '+edits.email.trim()+' from now on?\n\nReplies to letters already sent still go to '+old+'. To keep reading those, add it to Other email addresses.'))return;
+  const sent={...edits},r=await go('details',sent);
+  if(!r)return;
+  if(r.code){$('infonote').textContent=r.output;return}
+  for(const k in sent)if(edits[k]===sent[k])delete edits[k];  // not what you typed while it was saving
+  if(!('email2' in edits))field('email2').value=savedValue('email2');
+  infoBox();$('infonote').textContent=Object.keys(edits).length?'Not saved yet.':'Saved.';
+}
+function settingsBox(){
+  const help=data.update.help;$('gethelp').hidden=$('helpnote').hidden=!help;if(help)$('gethelp').href=help;
+  $('setauto').checked=data.update.auto;$('setlists').checked=data.update.lists;$('setwork').checked=data.brokers.business;
+  $('dailyrow').hidden=!data.daily;$('dailynone').hidden=!!data.daily||!data.daily_looked;
+  if(data.daily&&!dailyEdited){$('dt').value=data.daily.at;$('dm').value=data.daily.limit}
+  dailySay();
+}
+function dailySay(){$('dsave').disabled=!data.daily||!v('dt')||!/^\d+$/.test(v('dm'))||v('dt')===data.daily.at&&+v('dm')===data.daily.limit}
+async function saveDaily(){const r=await go('schedule',{at:v('dt'),limit:v('dm')});if(r&&!r.code){dailyEdited=false;settingsBox()}}
 $('bm').onclick=e=>{e.preventDefault();$('out').textContent='Drag the Fill this form button to your bookmarks bar, then click it there when a broker form is open.'};
 $('q').oninput=()=>data&&rows();$('f').onchange=e=>{filter=e.target.value;load()};
 // The daily run and Thunderbird change things while the page is open. A small look every few seconds says whether

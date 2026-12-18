@@ -4,6 +4,7 @@ scripts (which school and work PCs often block) or anything installed."""
 
 import ctypes
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -257,6 +258,16 @@ def make_task(limit=40, at='09:00'):
     if done.returncode != 0:
         raise errors.Oops('Windows would not create the daily task: ' + (done.stderr or done.stdout).strip())
     return name
+
+
+def daily_run():
+    """When this copy's daily task starts and how many new letters it writes: {'at': '09:00', 'limit': 40}. None without one."""
+    for name in my_tasks() if os.name == 'nt' else []:
+        xml = schtasks('/Query', '/TN', name, '/XML').stdout or ''
+        at, limit = re.search(r'<StartBoundary>[^<T]*T(\d\d:\d\d)', xml), re.search(r'--limit (\d+)', xml)
+        if at:
+            return {'at': at.group(1), 'limit': int(limit.group(1)) if limit else 40}
+    return None
 
 
 def remove_tasks():
