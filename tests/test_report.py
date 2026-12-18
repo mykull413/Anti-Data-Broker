@@ -59,6 +59,9 @@ class ReportTests(FdbCase):
         said = report.text(self.state)
         self.assertIn('Browser Extension: Up to date!', said)
         self.assertIn('Broker list: Out of date!', said)
+        del self.state['brokers_at']  # never refreshed since the date was first recorded: not called out of date
+        with mock.patch.object(report.roster, 'outdated', return_value=False):
+            self.assertIn('Broker list: Not refreshed yet', report.text(self.state))
 
 
 class ButtonSeenTests(FdbCase):

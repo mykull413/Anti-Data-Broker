@@ -77,8 +77,10 @@ def updates(state):
     at = state.get('brokers_at') or 0
     if not state['brokers']:
         rows.append(line('Broker list', 'Not loaded yet!'))
-    elif roster.outdated(state) or not at or now - at > FRESH_DAYS * clock.DAY:
+    elif roster.outdated(state) or at and now - at > FRESH_DAYS * clock.DAY:
         rows.append(line('Broker list', 'Out of date!' + (' (refreshed ' + clock.day(at) + ')' if at else '')))
+    elif not at:  # a copy made before the refresh date was recorded: the next daily run records it
+        rows.append(line('Broker list', 'Not refreshed yet (the next daily run refreshes it)'))
     else:
         rows.append(line('Broker list', 'Up to date!'))
     if mailboxes.via_thunderbird(state):

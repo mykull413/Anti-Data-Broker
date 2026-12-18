@@ -138,7 +138,7 @@ The broker list comes from US registries, because the US is where brokers are ma
 
 ## The broker list
 
-1,718 companies, from the official data broker registries of [California](https://cppa.ca.gov/data_broker_registry/), [Oregon](https://dfr.oregon.gov/business/licensing/data-broker-registry) and [Texas](https://texas-sos.appianportalsgov.com/data-broker-registry), plus reviewed reports of brokers on no registry. A company registered in more than one place is written to once. You can add any broker yourself from the dashboard.
+962 companies (1,718 entries, since many companies register in more than one state), from the official data broker registries of [California](https://cppa.ca.gov/data_broker_registry/), [Oregon](https://dfr.oregon.gov/business/licensing/data-broker-registry) and [Texas](https://texas-sos.appianportalsgov.com/data-broker-registry), plus reviewed reports of brokers on no registry. A company registered in more than one place is written to once. You can add any broker yourself from the dashboard.
 
 **In California?** Also use the state's free [DROP](https://privacy.ca.gov/drop/) service: one request there reaches every broker registered in California.
 
