@@ -132,7 +132,8 @@ class ProfileTests(FdbCase):
                 self.assertEqual(templates.where(state['profile']), '')
 
     def test_setup_asks_again_when_someone_says_they_live_everywhere(self):
-        answers = iter(['Avery Exampleton', 'avery@example.com', '', '', '', '', '', '', '', '', 'everywhere', 'the moon', '5'])  # 5: Canada, outside Quebec, with New Jersey now second on the list
+        number = str(list(laws.PLACES).index('canada_other') + 1)  # Canada, outside Quebec, after the US states
+        answers = iter(['Avery Exampleton', 'avery@example.com', '', '', '', '', '', '', '', '', 'everywhere', 'the moon', number])
         shown = io.StringIO()
         with mock.patch('builtins.input', lambda prompt='': next(answers)), contextlib.redirect_stdout(shown):
             commands.do_setup(self.state)
@@ -177,6 +178,8 @@ class ProfileTests(FdbCase):
 
     def test_setup_works_out_the_location_from_country_and_state(self):
         for country, region, place in (('USA', 'Ohio', 'us_other'), ('U.S.', 'CA', 'california'), ('United States', 'New Jersey', 'new_jersey'),
+                                       ('USA', 'TX', 'texas'), ('US', 'New Hampshire', 'new_hampshire'), ('usa', 'r.i.', 'rhode_island'), ('USA', 'Oregon', 'oregon'),
+                                       ('USA', 'New York', 'us_other'), ('USA', 'Washington', 'us_other'),
                                        ('Canada', 'Québec', 'quebec'), ('Canada', 'Ontario', 'canada_other'), ('U.K.', '', 'uk'),
                                        ('Deutschland', '', 'eu'), ('Türkiye', '', 'turkey'), ('USA', '', ''), ('Singapore', '', ''), ('', '', '')):
             with self.subTest(country=country, region=region):

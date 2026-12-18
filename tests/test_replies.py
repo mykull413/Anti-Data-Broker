@@ -690,6 +690,7 @@ class ReplyTests(FdbCase):
 
     def test_our_own_letters_quoted_back_are_not_read_as_the_broker_speaking(self):
         for place in laws.PLACES:  # every law's letter, each broker a new request
+            roster.add_broker(self.state, 'Quoted Broker ' + place, 'privacy@' + place.replace('_', '') + '.example.org')  # more places than the test registry has brokers
             request = self.sent_request(place)
             profile, broker = self.state['profile'], self.state['brokers'][request['broker']]
             law = request['law']

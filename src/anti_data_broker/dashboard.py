@@ -334,7 +334,7 @@ def broker_statuses(state, latest):
             status, kind, note = 'Big Tech or App', 'skip', 'Social media, a shop or big tech: written to only if you name it.'
         elif broker.get('business') and not roster.work_contacts_on(state):
             status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; Brokers: Write to them turns them back on.'
-        elif profile.get('place') and profile['place'] not in broker.get('only', laws.PLACES):
+        elif profile.get('place') and not laws.covers(broker.get('only'), profile['place']):
             status, kind, note = "Doesn't Collect Data on You", 'skip', 'It works only in places other than the one you chose in setup.'
         elif broker.get('email'):
             status, kind, note = 'Not Written to Yet', 'todo', 'The daily run writes to it soon, 40 a day.'

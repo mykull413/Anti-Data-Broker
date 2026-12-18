@@ -17,7 +17,7 @@ def prepare(state, limit=20, match='', forms=False, everything=False):
     for key, broker in sorted(state['brokers'].items(), key=lambda item: item[1]['name'].lower()):
         if len(made) >= limit:
             break
-        if key in asked or key in skipped or broker.get('same_as') or want not in broker['name'].lower() or key.startswith('app-') and not want or profile['place'] not in broker.get('only', laws.PLACES) or not business_ok(state, broker, want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):
+        if key in asked or key in skipped or broker.get('same_as') or want not in broker['name'].lower() or key.startswith('app-') and not want or not laws.covers(broker.get('only'), profile['place']) or not business_ok(state, broker, want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):
             continue
         ref = records.new_ref()
         mine = person.for_broker(profile, broker)
@@ -59,7 +59,7 @@ def redraft(state):
         broker, forms = state.get('brokers', {}).get(request['broker']), records.form_waiting(request)
         if not broker or not not_gone_out(request):
             continue
-        if profile['place'] not in broker.get('only', laws.PLACES):
+        if not laws.covers(broker.get('only'), profile['place']):
             if not request['sent_at']:  # never reached them: thrown away, as forget() does. One that went out keeps its record.
                 del state['requests'][ref]
             continue

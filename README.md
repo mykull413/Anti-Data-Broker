@@ -83,8 +83,29 @@ The letter quotes the law of the place you live. You pick it once, in Setup.
 
 | You live in | The letter quotes | Who takes complaints |
 |---|---|---|
-| California | California Consumer Privacy Act | California Privacy Protection Agency |
-| Another US state | Your state's privacy law | Your state attorney general |
+| California | California Consumer Privacy Act (CCPA/CPRA) | California Privacy Protection Agency or Attorney General |
+| Colorado | Colorado Privacy Act (CPA) | Colorado Attorney General |
+| Connecticut | Connecticut Data Privacy Act (CTDPA) | Connecticut Attorney General |
+| Delaware | Delaware Personal Data Privacy Act (DPDPA) | Delaware Department of Justice |
+| Florida | Florida Digital Bill of Rights (FDBR) * | Florida Attorney General |
+| Indiana | Indiana Consumer Data Protection Act (ICDPA) | Indiana Attorney General |
+| Iowa | Iowa Code chapter 715D (ICDPA) * | Iowa Attorney General |
+| Kentucky | Kentucky Consumer Data Protection Act (KCDPA) | Kentucky Attorney General |
+| Louisiana | La. R.S. 51:1780.1 (LDPA) * | Louisiana Attorney General |
+| Maryland | Maryland Online Data Privacy Act (MODPA) | Maryland Attorney General |
+| Minnesota | Minnesota Consumer Data Privacy Act (MCDPA) | Minnesota Attorney General |
+| Montana | Montana Consumer Data Privacy Act (MCDPA) | Montana Attorney General |
+| Nebraska | Nebraska Data Privacy Act (NDPA) | Nebraska Attorney General |
+| New Hampshire | RSA 507-H (NHCPA) | New Hampshire Attorney General |
+| New Jersey | New Jersey Data Privacy Act (NJDPA) | New Jersey Division of Consumer Affairs |
+| Oklahoma | 75A O.S. 300 (OCDPA) * | Oklahoma Attorney General |
+| Oregon | Oregon Consumer Privacy Act (OCPA) | Oregon Department of Justice |
+| Rhode Island | Data Transparency and Privacy Protection Act (DTPPA) | Rhode Island Attorney General |
+| Tennessee | Tennessee Information Protection Act (TIPA) * | Tennessee Attorney General |
+| Texas | Texas Data Privacy and Security Act (TDPSA) | Texas Attorney General |
+| Utah | Utah Consumer Privacy Act (UCPA) * | Utah Division of Consumer Protection |
+| Virginia | Virginia Consumer Data Protection Act (VCDPA) | Virginia Attorney General |
+| Another US state | No state privacy law: the broker's own privacy policy, asking for deletion and opt-outs | Your state attorney general |
 | Canada, outside Quebec | PIPEDA | Office of the Privacy Commissioner of Canada |
 | Quebec | Law 25 | Commission d'accès à l'information |
 | European Union, Norway, Iceland or Liechtenstein | GDPR, Articles 17, 19 and 21 | Your national data protection authority |
@@ -103,6 +124,15 @@ The letter quotes the law of the place you live. You pick it once, in Setup.
 | Uruguay | Law 18,331, Articles 15 and 21 | Unidad Reguladora y de Control de Datos Personales |
 | Israel | Protection of Privacy Law, sections 13 and 17F | Privacy Protection Authority |
 | Anywhere else | The broker's own privacy policy | No route configured in this tool |
+
+Each US state letter cites the sections of that state's own law: delete, opt out of sale, targeted advertising and profiling, confirm, the deadline, and the company's duty to explain a refusal. The laws are not all equal, so the letters say only what each one gives. Laws marked * have a catch:
+
+- **Florida** covers only companies with more than $1 billion in yearly revenue, so most brokers are outside it. The letter asks under the company's own policy as well.
+- **Iowa** gives brokers 90 days, not 45, and covers only data you gave them yourself, and its opt-out covers only the sale of your data. **Utah** also covers only data you gave them, and has no appeal. Both letters ask them to delete the rest anyway.
+- **Louisiana** and **Oklahoma** take effect on January 1, 2027. A letter that arrives before then asks the broker to honour it under its own policy now.
+- **Tennessee** covers only companies with more than $25 million in revenue.
+
+Not every law reaches every company: most apply only above a number of residents' records or a share of revenue from selling data. Each letter says so, and asks a company that thinks the law does not apply to explain why and to act under its own privacy policy. Alabama and Vermont have passed privacy laws that start later (2027 and 2028); until a letter for them is added, people there get the "Another US state" letter. If you set up the tool before this change, run Setup again so your letters quote your state's law.
 
 The broker list comes from US registries, because the US is where brokers are made to register. Laws elsewhere still reach many of them when they handle data about people who live there.
 

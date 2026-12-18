@@ -11,10 +11,15 @@ from .support import FdbCase
 
 class LetterTests(FdbCase):
     def test_each_place_gets_its_own_law_and_the_letter_carries_no_street_address(self):
-        cites = {'california': '1798.105', 'new_jersey': 'N.J.S.A. 56:8-166.10(a)(3)', 'us_other': 'my state of residence', 'quebec': 'section 28.1', 'canada_other': 'Principle 4.3.8', 'eu': 'Article 17(1) of the General Data Protection Regulation',
+        cites = {'california': '1798.105', 'new_jersey': 'N.J.S.A. 56:8-166.10(a)(3)', 'us_other': 'any privacy law that applies where I live', 'quebec': 'section 28.1', 'canada_other': 'Principle 4.3.8', 'eu': 'Article 17(1) of the General Data Protection Regulation',
                  'uk': 'UK General Data Protection Regulation', 'brazil': 'Law No. 13,709/2018', 'australia': 'Australian Privacy Principle 7.6',
                  'switzerland': 'Article 30 paragraph 2 letter b', 'mexico': 'Article 24 of Mexico', 'south_africa': 'section 11(3)(b)', 'japan': 'Article 27, paragraph (2)',
                  'chile': 'Law No. 19.628', 'argentina': 'Law No. 25,326', 'colombia': 'Law 1581 of 2012', 'ecuador': 'Organic Law on Personal Data Protection',
+                 'colorado': 'C.R.S. 6-1-1306(1)(d)', 'connecticut': 'Conn. Gen. Stat. 42-518(a)(3)', 'delaware': '6 Del. C. 12D-104(a)(3)', 'florida': 'Fla. Stat. 501.705(2)(c)',
+                 'indiana': 'IC 24-15-3-1(b)(3)', 'iowa': 'Iowa Code 715D.3(1)(b)', 'kentucky': 'KRS 367.3615(2)(c)', 'louisiana': 'La. R.S. 51:1780.3(A)(2)(c)',
+                 'maryland': 'Com. Law 14-4705(b)(4)', 'minnesota': 'Minn. Stat. 325M.14, subd. 1(d)', 'montana': 'MCA 30-14-2808(1)(c)', 'nebraska': 'Neb. Rev. Stat. 87-1107(2)(c)',
+                 'new_hampshire': 'RSA 507-H:4, I(c)', 'oklahoma': '75A O.S. 301(B)(3)', 'oregon': 'ORS 646A.574(1)(c)', 'rhode_island': 'R.I. Gen. Laws 6-48.1-5(e)(2)',
+                 'tennessee': 'Tenn. Code 47-18-3203(a)(2)(C)', 'texas': 'Tex. Bus. & Com. Code 541.051(b)(3)', 'utah': 'Utah Code 13-61-201(2)', 'virginia': 'Va. Code 59.1-577(A)(3)',
                  'peru': 'Law No. 29733', 'uruguay': 'Law No. 18,331', 'israel': 'section 17F(b)', 'india': 'section 12(3)', 'turkey': '6698 sayılı', 'other': 'your privacy policy'}
         for place, cite in cites.items():
             state = {'profile': None, 'brokers': {}, 'requests': {}}
@@ -29,6 +34,37 @@ class LetterTests(FdbCase):
             self.assertTrue(Path(request['draft']).exists())
         self.assertEqual(set(laws.PLACES[p][1] for p in laws.PLACES), set(laws.LAW_TEXT), 'every place has a letter')
         self.assertEqual(set(laws.LAW_TEXT), set(laws.DEADLINE_DAYS) & set(laws.REGULATOR) & set(laws.LAW_NAME))
+        self.assertEqual(set(cites), set(laws.PLACES), 'every place is checked here')
+
+    def test_each_state_letter_says_what_its_own_law_gives(self):
+        for place in laws.US_PLACES:
+            law = laws.PLACES[place][1]
+            text, regulator = laws.LAW_TEXT[law], laws.REGULATOR[law]
+            with self.subTest(place=place):
+                self.assertTrue(regulator[0], 'a state letter names who takes the complaint')
+                self.assertRegex(regulator[1], r'https://', 'and where')
+                if place not in ('california', 'new_jersey', 'us_other'):
+                    self.assertIn('I am a resident of ' + laws.PLACES[place][0], text)
+                    self.assertIn('treat this as a request under your own privacy policy', text, 'a company outside the Act is still asked')
+        # Iowa gives 90 days, and its deletion right and opt-out are narrower: the letter does not claim more.
+        self.assertEqual(laws.DEADLINE_DAYS['ia_icdpa'], 90)
+        self.assertIn('within 90 days', laws.LAW_TEXT['ia_icdpa'])
+        self.assertIn('delete personal data I provided to you', laws.LAW_TEXT['ia_icdpa'])
+        self.assertNotIn('targeted advertising', laws.LAW_TEXT['ia_icdpa'])
+        self.assertIn('delete personal data I provided to you', laws.LAW_TEXT['ut_ucpa'])
+        self.assertNotIn('profiling', laws.LAW_TEXT['ut_ucpa'].split('I opt out')[1].split('.')[0])
+        self.assertNotIn('appeal', laws.LAW_TEXT['ut_ucpa'], 'Utah gives no appeal')
+        # Only where the statute says an opt-out needs no authentication does the letter say so.
+        for law in ('ct_ctdpa', 'mn_mcdpa', 'or_ocpa'):
+            self.assertIn('not required to authenticate an opt-out', laws.LAW_TEXT[law])
+        for law in ('tx_tdpsa', 'va_vcdpa', 'fl_fdbr'):
+            self.assertNotIn('not required to authenticate', laws.LAW_TEXT[law])
+        self.assertIn('extend that once, by 15 days', laws.LAW_TEXT['fl_fdbr'])
+        self.assertIn('$1 billion', laws.REGULATOR['fl_fdbr'][1])
+        for law in ('la_ldpa', 'ok_ocdpa'):
+            self.assertIn('takes effect on January 1, 2027', laws.LAW_TEXT[law])
+        self.assertIn('the specific third parties', laws.LAW_TEXT['mn_mcdpa'])
+        self.assertIn('"customer"', laws.LAW_TEXT['ri_dtppa'])
 
     def test_a_draft_opens_as_plain_text_in_any_mail_program(self):
         # Issue 53: a draft written as quoted-printable broke its long lines with "=", and a mail program that misread
