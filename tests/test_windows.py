@@ -161,3 +161,14 @@ class TwoCopiesTests(unittest.TestCase):
     def test_a_similar_folder_name_is_not_ours(self):
         self.assertFalse(winsys.ours('"D:\\Docs\\AntiDataBroker2\\app\\anti_data_broker.py"', 'D:/Docs/AntiDataBroker'))
         self.assertTrue(winsys.ours('"D:\\Docs\\AntiDataBroker\\app\\anti_data_broker.py"', 'D:/Docs/AntiDataBroker'))
+
+
+class PolicyTests(FdbCase):
+    def test_setup_shows_the_policy_before_it_asks_anything(self):
+        with mock.patch.object(winsys, 'place_problems', return_value=[('stop', 'Not here.')]), mock.patch.object(install.updater, 'repo', return_value='owner/name'), \
+                mock.patch('builtins.input', side_effect=AssertionError('asked')), mock.patch('sys.stdout', new_callable=io.StringIO) as out:
+            self.assertEqual(install.install(), 1)
+        said = out.getvalue()
+        self.assertIn('you accept its use and privacy policy', said)
+        self.assertIn('https://github.com/owner/name/blob/main/policy.md', said)
+        self.assertLess(said.index('policy.md'), said.index('Not here.'))

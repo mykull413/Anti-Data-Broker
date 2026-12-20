@@ -10,6 +10,8 @@ Anti Data Broker asks data brokers to delete what they hold about you, and keeps
 
 The first time, Windows may say **"Windows protected your PC"**, because the file came from the internet. Click **More info**, then **Run anyway**. Setup clears that mark from the folder's files, so it won't ask again.
 
+By using the software, you accept its [use and privacy policy](https://github.com/mykull413/Anti-Data-Broker/blob/main/policy.md). Setup shows this link when it starts.
+
 Setup needs nothing installed: the Python that runs it comes inside the folder. It:
 
 - **Checks where the folder is.** It stops if you ran it from inside the zip or from Program Files, and warns about Downloads and OneDrive.

@@ -71,7 +71,7 @@ Some brokers accept requests only through a form on their website. The **Form Su
 
 ## Your data stays on your PC
 
-Everything it saves (your details, letters, replies, logs) is in the `data` folder inside the AntiDataBroker folder. Passwords are encrypted with Windows, so only your Windows account on that PC can read them. Nothing is uploaded anywhere. The only places it connects to are your own mailboxes, the official broker registries, brokers' own websites (to read a privacy page or form), and this repository's releases (for updates).
+Everything it saves (your details, letters, replies, logs) is in the `data` folder inside the AntiDataBroker folder. Passwords are encrypted with Windows, so only your Windows account on that PC can read them. The people who make this never receive any of it. The program connects to your own mailboxes, California's broker registry, brokers' own websites (to read a privacy page or form), and GitHub (for new versions and broker lists). The [policy](policy.md#7-what-leaves-your-pc) lists every connection and what each one is sent, and [what the browser button and the Thunderbird add-on can see](policy.md#6-what-each-part-can-see).
 
 Each copy of the Anti Data Broker folder is for one user. To have multiple users on the same PC, extract a second copy of the Anti Data Broker folder, rename the folder if you need/want to and run its Setup.
 

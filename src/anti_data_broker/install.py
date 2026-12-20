@@ -26,12 +26,19 @@ def heading(text):
     print('\n== ' + text + ' ==')
 
 
+def policy_notice():
+    """Shown before Setup asks for anything."""
+    where = 'https://github.com/' + updater.repo() + '/blob/main/policy.md' if updater.repo() else 'policy.md, in the project'
+    return ('  By using this software, you accept its use and privacy policy. You use it at your own risk, with no warranty.\n'
+            '  Read it here: ' + where)
+
+
 def install(limit=40, at='09:00'):
     """The guided setup. Returns 0 when it finished, 1 when it stopped."""
     from . import cli  # cli imports this module
     top = storage.install_folder() or winsys.launcher().parent
     print('\n  ' + winsys.APP_NAME + '\n  Asks data brokers to delete what they hold about you, and keeps after them until they do.\n'
-          '  Everything you type stays on this computer, in ' + str(storage.home()))
+          '  Everything you type stays on this computer, in ' + str(storage.home()) + '\n\n' + policy_notice())
     for kind, message in winsys.place_problems(top):
         print('\n' + message)
         if kind == 'stop' or not ask('Set up here anyway?', False):
