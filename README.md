@@ -184,6 +184,6 @@ Everything in detail, from Setup's questions to fixing a mistake, is in the [Win
 
 ## Credits and license
 
-Anti Data Broker is built on the open-source project [f-ck_data_brokers](https://github.com/gary23w/f-ck_data_brokers) and its contributors. MIT license: see [LICENSE](LICENSE).
+Anti Data Broker is built on the open-source project [f*ck data brokers](https://databrokers.dev/) ([source](https://github.com/gary23w/f-ck_data_brokers)) and its contributors. MIT license: see [LICENSE](LICENSE).
 
 It is not legal advice. A letter is a request made under your law; whether a broker really deletes you is something only the broker knows. See the [use and privacy policy](policy.md) for what it does with your information and who is responsible for what.
