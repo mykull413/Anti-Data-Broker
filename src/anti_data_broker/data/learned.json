@@ -10,5 +10,11 @@
  ["use_form", "this mailbox is not a designated channel"],
  ["received", "does not confirm that processing has been completed"],
  ["use_form", "we do not accept email as a submission method"],
- ["received", "we have your message and are handling it"]
+ ["received", "we have your message and are handling it"],
+ ["use_form", "please resubmit using the form linked in"],
+ ["no_record", "has none of the personal data provided"],
+ ["received", "we will promptly fulfill your request using the information you provided"],
+ ["done", "hashed and deleted from our services"],
+ ["use_form", "follow the appropriate link below to complete"],
+ ["use_form", "asking you to use our designated methods"]
 ]

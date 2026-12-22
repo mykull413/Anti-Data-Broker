@@ -1,0 +1,954 @@
+{
+ "about": "Which changes of the project this one is a fork of were looked at (tools/check_upstream.py). 'start' is the last commit both have. 'decided' holds what was taken, skipped or put off for later, and why.",
+ "start": "b6b4cd2cbbc38e88bfa270158f361f64572dcd91",
+ "decided": {
+  "9999d2ad10fe290ccfef4744abdd836ad9fd3a10": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Recognize UK postal list replies (#131)"
+  },
+  "73086d08c29adb8771907d5ebd1fe7ec9179e69b": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "If you would like further information, see our policy is a pointer too, even after a long list of rights"
+  },
+  "dae6cb6b337adf05c095a63caca604fa90166392": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Improve mail and form handling"
+  },
+  "50cc4df232137a94712e29723bbd5d0227b9f1b4": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Do not argue with a broker that asks for nothing or holds nothing"
+  },
+  "d6523420ade669950490947413a412234d0d1dc2": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Ship three of the reply rules sent in (#168)"
+  },
+  "0f97755d7bed5b8d47ce0120d43d651d106dbe88": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Your email address is you, not the letter"
+  },
+  "22c779f06b9e20baacfd919be99582ce2082ae9c": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Distinguish offers from requests"
+  },
+  "1aa6919c988fea8c69b4d201e173836d8d2c9d07": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Recognize confirmed empty searches"
+  },
+  "f8bd899579e683996d839835ac6aea7823345021": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Recognize conditional search offers"
+  },
+  "b445a4d89b999266a4c2bb2e40c2abdcf04a8219": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Recognize privacy form redirects"
+  },
+  "8e865a291d595b90ad55b332308bdfc432cf530f": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Recognize active refusals, empty-search wording and expunged data"
+  },
+  "4588c152a16b4cf43df875ac869a978eef12eed3": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Set a \"yet\" aside only when a law follows it"
+  },
+  "ab72d8ada8ef65c1cb64e5fc0ec76ca4dc574e6e": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read a demand for details however it is asked"
+  },
+  "08fc78a176e0be1bc34906f812bfbfc81e3201a9": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "A demand that waits on a condition of yours asks for nothing now"
+  },
+  "d39d23726007204d5e749b41ff3175446866a0ec": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read \"honored\" as done and databases no longer owned as nothing held"
+  },
+  "a85cce47ac44d161285ffb9280bc2fbd0751e80e": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read \"processed\" after the demands, and not when it depends on what they hold"
+  },
+  "770dcc45775673b31e32c86f2344b80980bb9e8d": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read a broker that stopped trading data and kept none as nothing held"
+  },
+  "3b79f956d559643fa90e4a3c6d6b3b0e25405699": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read no report kept, an appeal offer, a questionnaire and a lapsed request"
+  },
+  "7575ba44c367ce5fb738c99c6cd29eab5032336b": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read refusals, nothing held and suppression lists said in plain words"
+  },
+  "7eaf44abae860a20b7fbfdd9a22484dc9c6a37cc": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read a refusal that is denied or asked about as no refusal"
+  },
+  "4f21462532dcc43224b59dcdbd3b4308baf0555f": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Recognize outstanding verification steps (#251)"
+  },
+  "4101857fa7c9c9edca367720fd39a203ae54a742": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read data not subject to processing as no refusal, and no data stored as nothing held"
+  },
+  "495661bae925af208595db9755fac1e0cb26e3cb": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Keep company refusals and open searches out of the two new readings"
+  },
+  "4223e917e07c8055955fe2a3a3d779f9e1404342": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read an offer to search another email as nothing held, and write to Agile's opt-out mailbox"
+  },
+  "358078ac64990e00f96ac030b9fccf42ff73d8bd": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read a German reply that found nothing, and a pointer to the privacy notice as no form"
+  },
+  "c82d0b5c53557398b7f4d986609a3677a59303d0": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read the German nothing-found sentence word by word"
+  },
+  "26d101b23d9d1277187333dfed951776651cee2f": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Recognize conditional identifier checks"
+  },
+  "211890af2f68f3ae48648973213b1f6d4ab1243c": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read an \"if you believe\" condition once per clause"
+  },
+  "7979fb74f7cf8bb5e482d1f23557c1cd21e9621b": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Preserve requests beside policy links"
+  },
+  "c044607b3ed7ae8b8d5ccacbd91f1c8e07011448": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Move a request only toward a privacy mailbox the reply names"
+  },
+  "5ef21f885b52c800e43fa5f783e06a7e7ade53e4": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read a mailbox that does not process requests as a new address"
+  },
+  "338d3eb2cf6653243342556e9adc36cbe22da9c0": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Follow AmeriList's privacy address, and redirects like its reply (#173)"
+  },
+  "bd4f61052909596f9de0b6503640fca9e7d43fd0": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Keep a scoped empty search open"
+  },
+  "a43f1b72f1670082d2db796a18648b339f414430": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Match replies to their letters (#199)"
+  },
+  "cffcc9e135722465e821eb650cb871c9aafe069c": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Read the newest taught reply rule first"
+  },
+  "161f545d535c8c73a67dc94ce67b5e5aa271f461": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. An opt-out closes a request here, a do-not-sell answer does not, and a link counts only when it is to confirm something.",
+   "on": "2026-12-22",
+   "change": "Try a taught receipt after every other taught rule"
+  },
+  "69cbe46bec2cc48e995a20d8e47310bcb2613c9a": {
+   "what": "take",
+   "why": "A broker's newer address is kept when the list is read again, also one typed for Write again.",
+   "on": "2026-12-22",
+   "change": "Replies: a newer address a broker names now survives each run's registry refresh instead of the old address coming back."
+  },
+  "a43cb0d25449aba85077fa1f5574b466dda223dc": {
+   "what": "take",
+   "why": "A broker's newer address is kept when the list is read again, also one typed for Write again.",
+   "on": "2026-12-22",
+   "change": "Do not keep a newer address that bounced"
+  },
+  "424c7ef35b5c27c6ca95652f6efa42c93689bd90": {
+   "what": "take",
+   "why": "One line in formcheck.py.",
+   "on": "2026-12-22",
+   "change": "Detect required fields by class (#162)"
+  },
+  "c91e3b31bab1463c6e178965f6981d2fe906f00e": {
+   "what": "later",
+   "why": "Asking again when a broker answered for one address only.",
+   "on": "2026-12-22",
+   "change": "Ask again when a broker searched by one email address only"
+  },
+  "fe4519ed9928a9ae22e7e863cd9ef25a9cbea112": {
+   "what": "later",
+   "why": "Asking again when a broker answered for one address only.",
+   "on": "2026-12-22",
+   "change": "Check partial deletion confirmations (#125)"
+  },
+  "deeb08b1a9eccf6b52285f51d58f8091a6c8465c": {
+   "what": "later",
+   "why": "Asking again when a broker answered for one address only.",
+   "on": "2026-12-22",
+   "change": "A footer saying where the mail was sent names no address the broker covered"
+  },
+  "26930d3a5a6e4f106cdb40789b8dee218d26d287": {
+   "what": "later",
+   "why": "Asking again when a broker answered for one address only.",
+   "on": "2026-12-22",
+   "change": "The sender line of a quoted letter is not the broker naming an address"
+  },
+  "e9471f2e87a6667f64468bf7d9f93f06fcecdef7": {
+   "what": "later",
+   "why": "Writing only to registered brokers.",
+   "on": "2026-12-22",
+   "change": "Add a registered switch: write only to brokers on a government registry"
+  },
+  "fc26808f1f8a127d9f2c4784e6acab419ffc6ce3": {
+   "what": "later",
+   "why": "Writing only to registered brokers.",
+   "on": "2026-12-22",
+   "change": "Say when there is no broker list yet instead of counting 0 of 0"
+  },
+  "ff75a10af1bce2baf4f83cc2b059c7fba6dc081c": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Add Spanish privacy requests"
+  },
+  "8dc45f63235aa66c94d8ee8af3816a80bcdb2f82": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Support New Zealand privacy requests (#130)"
+  },
+  "2bb842ab443238d3802d4a0a88831f79a722beb4": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Add the Philippines under the Data Privacy Act, section 16(e)"
+  },
+  "1547cef2d286d0621998715e4e4cbbdb608065b4": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Merge pull request #189 from liscaoG1/philippines-draft"
+  },
+  "3b34f5315879d5d491a572cb7860c1102c305e68": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Add Articles 35-36 to the South Korea (PIPA) letter"
+  },
+  "1eca1a8d20abaf11f0e92331f8db888bd97819e8": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Expand Caribbean and Central American coverage"
+  },
+  "e2cbdb6ef9f6e3210f39ef2e8f4eb87d99c29cae": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Cover eight more European jurisdictions"
+  },
+  "0611dfd4dd7ba6f839fa298bc7a7e6f80c677b3c": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Expand Asia-Pacific privacy requests"
+  },
+  "6f9520a81c8d00ccc07b601a8f03a2ccd3a7bee8": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Respect India’s privacy law dates"
+  },
+  "c627e53c4625ab41b4de3085ea52fbc8b83be50f": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-22",
+   "change": "Add Austrian privacy requests (#242)"
+  },
+  "8f7f35c9936282cd36c252a45c00c0440b1fe62f": {
+   "what": "later",
+   "why": "Phone companies.",
+   "on": "2026-12-22",
+   "change": "Phone companies in the US and Canada: letters, forms and a fill bookmark"
+  },
+  "865077a4f3c8259f5181cb8e79ec5e35dfac1c4d": {
+   "what": "later",
+   "why": "Phone companies.",
+   "on": "2026-12-22",
+   "change": "Write to a phone company only once it is yours; its opt-out settles it"
+  },
+  "39ba465374c7a264ab281d559bbc9956a167071c": {
+   "what": "later",
+   "why": "Small: automatic replies told by their headers, and the wording of the answer to a demand for details.",
+   "on": "2026-12-22",
+   "change": "Read automatic reply headers"
+  },
+  "81554b37994a0540986ca54ab5a00d13b54479e2": {
+   "what": "later",
+   "why": "Small: automatic replies told by their headers, and the wording of the answer to a demand for details.",
+   "on": "2026-12-22",
+   "change": "Avoid repeating answered questions (#199)"
+  },
+  "9d26d43812e853cbf286464462f2d035675d192e": {
+   "what": "later",
+   "why": "Small: automatic replies told by their headers, and the wording of the answer to a demand for details.",
+   "on": "2026-12-22",
+   "change": "Clarify extra details reply"
+  },
+  "fcfad4c93e56b63fee72711ccea38fa749c34b6e": {
+   "what": "skip",
+   "why": "It would set aside genuine replies from brokers that write through another domain.",
+   "on": "2026-12-22",
+   "change": "Set a reply aside when its sender checks passed only for another domain"
+  },
+  "c67e9512e8abd1f8087f60206d96ee0abd7d6361": {
+   "what": "skip",
+   "why": "Direct Gmail and Microsoft sign-in, which we do not have.",
+   "on": "2026-12-22",
+   "change": "Read spam and junk mail with Gmail and Microsoft Graph"
+  },
+  "30fdd04fefed1aafac675e25cda21915608a3e42": {
+   "what": "skip",
+   "why": "Direct Gmail and Microsoft sign-in, which we do not have.",
+   "on": "2026-12-22",
+   "change": "Correct two India routes and the Nepal note, and pass over a missing junk folder"
+  },
+  "a3c155aaaedee9f38cb0f7785a55c8e9f347d1c9": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Batch regional opt-out requests"
+  },
+  "77505d6b267a53fdd7393f5c21238133a2e777f6": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Automate regional opt-out requests"
+  },
+  "90e2fac907b69f2675475a91bc24974e62ec2b98": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Extend regional opt-outs worldwide"
+  },
+  "8405867a953028bc2be6b6981b720ae161c356ea": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Verify more regional opt-outs"
+  },
+  "496f601e033bc1b8adeb184dc429604a0ef67307": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Expand regional broker coverage"
+  },
+  "32583ec1086ce27e8eb37f0d63aa951a23f2d4be": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Add regional Chinese opt-outs"
+  },
+  "cf4e0ea7ef16c2c099c1dbbf43796daef2899b8f": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Preserve batch_country and batch_state in set_profile when place is unchanged"
+  },
+  "75e1b5630bd355a7f0579b613950418a67854ce8": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Offer regional privacy policy requests"
+  },
+  "15123d1709e0ec99cebfb95d9fcda82d15c8247c": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Add Argentine and Mexican routes"
+  },
+  "9d161a8953a83789b04950bcbce886b560677973": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Restore Serasa and consolidate routes"
+  },
+  "ecf9db583713d806f14eb79c1c261f72aa0e7e47": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Add Bhutan coverage and Latest Mailing Database route"
+  },
+  "7b0b63dcd940f00577a5d79014856a20fe7cbfb7": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Add India and Nepal broker coverage"
+  },
+  "b8bb503392f717ca2144d4fd96e5868bceba2c05": {
+   "what": "skip",
+   "why": "Their regional opt-out system.",
+   "on": "2026-12-22",
+   "change": "Add regression tests for preserving batch_country and batch_state on setup"
+  },
+  "42bdcd6b45ddef0204922a7bfebbc6a1b70b9f49": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Read replies sent through privacy-request platforms"
+  },
+  "f140e434105c57844fc10dfc048332472458b60d": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Match a broker's own platform address by its domain first"
+  },
+  "ef66b28b0b21d6d0baf8b79d49e0c6366d5b3b8e": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Read the junk folder, and list platform notices that name the broker"
+  },
+  "9de3dc96f430369fbf3bc3edebc9ef0e8ddaa5a7": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "A junk folder that will not open is not a mistyped folder name"
+  },
+  "8b8aec5fe292b093a64fd5092bf5bfbe0c5b3de0": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Answering a letter's ID counts as quoting the reference, and no more"
+  },
+  "08f4540a5037bc2e923bbccb1e78e65d461f5f47": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Match replies by the letter's Message-ID in thread headers"
+  },
+  "bbd463b7299fedc3b3300bad884467fe2cd2bcf1": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Merge pull request #201 from liscaoG1/reply-threading"
+  },
+  "cd609f5e983d6c083023fefe3ae8dae430976f4e": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Add seventeen state privacy letters (#149)"
+  },
+  "7f45ad7b85aa66b6a643fddceef71bcb09a436d8": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Keep what a scheduled run read for the person to see"
+  },
+  "e74f512c7503f9339114fbd7ebc827e16b593177": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Leave skipped brokers off the forms page"
+  },
+  "b01ed09207ee9adb5c41915ca38e6ba7913111d9": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-22",
+   "change": "Let people skip platform requests"
+  },
+  "9876841f0a9a652842b7c0f5cb41b0a3081ef0d3": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Use RecruitBot's privacy mailbox (#199)"
+  },
+  "7b26386299e5cf35be1035ff3f45bd0c2b208232": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Write to Whitepages at the privacy address its own page gives"
+  },
+  "04f5929667022680756795a8d4381e28e1c71747": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Reach Canada Pages through its removal form"
+  },
+  "6f93320f9ab3754efc5ac7af52bc5237874f92bd": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Leave out Selectabase: it asked to be taken off the list"
+  },
+  "678f3a5954de6111f39d68fd72b40c839c2650ec": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Leave out Mdeg: it asked to be taken off the list"
+  },
+  "7b067142d92ca9dcde05770d124ce221d4fa630c": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Leave out First Orion, which stopped trading data"
+  },
+  "3ae093d9617576e7f2b9994581acf75f4216f7bf": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Mark Latest Mailing Database as a consumer seller and use its removal address"
+  },
+  "dd91170bdcdbf89e7b9038cf2e2b69db4851ee59": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Correct the Bhutan note: section range, the disclosure offence, and where the Act reaches"
+  },
+  "c7327972c46e0cbaaccfdd1abcc7d83c2d00830f": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Add link to 'Databrokers Myth Debunked' in README"
+  },
+  "02f98af5a9894a4dbcbcce05407f61f790e4957f": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Remove unused test imports"
+  },
+  "fcf28eaeade193936e531f053997ecf7e5035f28": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Explain Turkish complaint deadlines (#253)"
+  },
+  "83210afa4fb59e36d2f4a02b3bd20b73ea69b299": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "docs: explain Türkiye KVKK support"
+  },
+  "abfdc17995e8229eab2028ef96198152128b0758": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Update German erasure letter (#250)"
+  },
+  "e4302503be84d2429a9aca7d941720d5eedaab0b": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "German letter: fix Art. 17(2) condition dropped in review, tidy wording"
+  },
+  "d6fbbef464151a393994ef113becd5fc3af3adb3": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "German letter: apply second review's ten points"
+  },
+  "f36342b371ffbfe45b8ea2bb622717f5c078294e": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Link project and tool documentation (#249)"
+  },
+  "1a6c81ca41648d9cb0c6d65086ed1f3ff40f3c30": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Link official site and directory"
+  },
+  "6878e4e51cbe5c1832b1ccbacb49c93f40720084": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Let the leak check know Codeberg's ssh address"
+  },
+  "874f56c21ac90a8b22463dce06b75062953dfab7": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Back up every branch and tag to Codeberg"
+  },
+  "ab4513b6166810c6b9f5d4e43a80cf1e56f81de2": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Broker list: 1019 brokers, 13 new, 1 gone"
+  },
+  "82bf30252ebc5828f9a84975b22769a7e53d39df": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Scale the stall test limit to the machine"
+  },
+  "d968a1eec4b2b79a62354782755966c2e22993e9": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Add information for data brokers in README"
+  },
+  "a54d81df4b6cdbd1b16e9b8317c9a01d87dde3bd": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Align the responsibility list"
+  },
+  "60d05ff0e4285d3eab7248689e4b8c7860c1b067": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Fix folder permissions wording"
+  },
+  "dc82b0e1724b90a6619d61512947d78a31acad5c": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Clarify mail server wording"
+  },
+  "3d51b243feb959d56d69bc3c81ec529582ab52d4": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Leave out QUADRESS: it says it holds no consumer data"
+  },
+  "71d786cbb994874a0f1485ed3fdf10c500ff160e": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Correct the Milestone privacy address"
+  },
+  "52692594f9b4429f2ab051a4bdd0d304c301b631": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Correct two broker routes"
+  },
+  "e75fc42a943f09aa49124b6d1567dce327319e15": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Add thirteen UK brokers (#195)"
+  },
+  "6c34d2099b61396879d85c545643ef8f6484d7ec": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Say what Agent Garrett does instead of promising it never stops asking"
+  },
+  "57a0a24715dfd0f5beeb166467f36d41c493aa4a": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Point The People Searchers at its current removal page"
+  },
+  "0fd9f36a1d473fe6bb610d72b6073fa7f9b9d90d": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Correct The People Searchers' opt-out page"
+  },
+  "7ef8bf50145d6333d31231f52e175e4bb0d8167f": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "German letter: fix Art. 17(2) sentence"
+  },
+  "047597bc757110ba18c7b4b2c86c7a5d11c9066b": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Add fourteen Spanish brokers (#169)"
+  },
+  "34f20c3926a435a4f1730013877aa62203b56587": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Leave out Reworld Media: it answered that it is not a data broker"
+  },
+  "a14bcee0188efb8ce53c186c23c2d1c048b42e6e": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Add five Australian brokers (#184, #185, #186, #187, #188)"
+  },
+  "dfad210bf6366c4f9aa032bd68d87de7cfe36c7f": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Correct My Lead Hawk's privacy address"
+  },
+  "45e829f6b57c03b371b13b61c459ff5d055beb1f": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Merge five EU broker contacts"
+  },
+  "cb5fa03064e8f9825ded3dd1490d948a8306ab2c": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Add five EU broker contacts"
+  },
+  "d1621cac7442b30843016c38378d2468a98e443c": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Clarify local MCP startup (#161)"
+  },
+  "1cc569a5e69e2ce8fd64afce3ff6393a99ede64b": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Move Glama listing off main (#160)"
+  },
+  "26fd4f5e61873255762a17715338baeb13e27894": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Keep setup choices documented"
+  },
+  "5300fad20ecb692ae4acc991ed91738dd56fdea9": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Explain how to check removals"
+  },
+  "1b9a6937387e7759c35f707c7d90c624dc4da4c2": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Add AllPeople and review duplicates"
+  },
+  "b612e44d28192177fc3a3b9afc643c09905d694a": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Explain private vulnerability reporting"
+  },
+  "8b74560c84470f42a9e2ea97d0f16fd042fd1e4b": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Add Geomatic and Leadit (#110)"
+  },
+  "9734dfc0178ce296a6d3756bc70c14b0d9352da0": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-22",
+   "change": "Broker list: 968 brokers, 6 new, 0 gone"
+  },
+  "162dea314394f9b2c7e4f88bed013c39a2c146f8": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Clear retired broker email subjects"
+  },
+  "e7bf2e8bcdb6e44720377e6f342f8ce88e3185f9": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Read a piped password instead of waiting for a console"
+  },
+  "beef1f95baeabc0dcfee3e6cf38e9b1de5ea7d70": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Separate browser and device opt-outs"
+  },
+  "01d3a71aec8095c952f5a79e5c12150060c106f4": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Show four more broker groups (#200)"
+  },
+  "064b85f33b6e5e4328c0e49f7568a488c8a100f9": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Preserve command error details"
+  },
+  "e3babbb00be67bee71bbfe8bef399fa9220cc848": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Flag unverified form requirements"
+  },
+  "31df22fea4cd4ee7b625cc4aa5a56bcd6a0036d2": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Show documented company relationships"
+  },
+  "2429380c47e273cdbbb86ce14aee46748ca44b42": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Find the correct deletion form"
+  },
+  "f042cc541f36fa7df39440d3ec621dcb58d0b1f4": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Show shared broker addresses"
+  },
+  "db0c35eecfcc60c14508361d61b53c83698c8364": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Add request status page"
+  },
+  "a050ac238cb95b048817d4a8952f89e4cebec0f0": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Treat sent letters as answered and follow saved warning answer without a terminal"
+  },
+  "388a4ec8fd90ea341cbf8e25b7cb504d4ea7bb24": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Warn once before the first batch of letters (#181)"
+  },
+  "44ed0ef6245e43587616feffc99a6314cbe27c57": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Say so when sent names a reference that does not exist"
+  },
+  "9175dd922b705f5789ca360b66ee3e0137fbdbd8": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Say how to read replies filed into other folders (#174)"
+  },
+  "29b337ee6f2cd5324a05c3eadee97539fa365c19": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Fix singular wording and show loading message when browsing brokers"
+  },
+  "e1a6c3a1efea0ce15393318e8c69331fabaac21e": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Move persona browsing off main (#159)"
+  },
+  "68d0d3afb1e8aed4a98a1af8d9a4e92a3d47ed11": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Select only installed browsers"
+  },
+  "a42a8dfcf4c450c64aa0aa997e378db9cc456799": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Protect browser and profile paths"
+  },
+  "5e7ed223b98436dbf734fbe08420ca3958759f49": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Explain where drafts go"
+  },
+  "edcce4907b852405f57b9a519e55ba348b26bfd3": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Update US broker removal routes"
+  },
+  "54afceb5095d1fc232366040a012ab809e408464": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Show Equifax companies named in its filing as one group"
+  },
+  "5ff20cbfff80a3fc5988014956327728f0a5ea55": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Show shared inboxes privately"
+  },
+  "41d2cf85501b2ca52e13424e87b3a37e9a569319": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Say why a form problem is on hold (#164)"
+  },
+  "adb7d843ccb169de9a13eb19027063d8a8d4edcd": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-22",
+   "change": "Harden public website checks (#152)"
+  }
+ }
+}

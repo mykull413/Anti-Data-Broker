@@ -119,6 +119,12 @@ class FormCheckTests(FdbCase):
                      '<label for="d">Date of birth *</label><input id="d" name="dob" required></form>'):
             self.assertEqual(formcheck.check_form('https://broker1.example.com/privacy', self.form_broker(), read=lambda url, broker: page)['needs'], ['date of birth'], page)
 
+    def test_a_box_whose_class_says_required_is_required(self):
+        page = ('<form action="/remove.php" method="post"><label>Full name: <input name="name" class="form-control required"></label>'
+                '<label>Phone: <input name="phone" class="form-control required number"></label><label>Fax: <input name="fax" class="form-control not-required"></label></form>')
+        found = formcheck.check_form('https://broker1.example.com/privacy', self.form_broker(), read=lambda url, broker: page)
+        self.assertEqual({f['label']: f['required'] for f in found['fields']}, {'Full name:': 'yes', 'Phone:': 'yes', 'Fax:': 'no'})
+
     def test_a_page_built_by_scripts_is_called_unknown_not_guessed(self):
         found = formcheck.check_form('https://broker1.example.com/privacy', self.form_broker(), read=lambda url, broker: '<div id="root"></div><script src="app.js"></script>')
         self.assertEqual((found['made_with'], found['fields']), ('unknown', []))

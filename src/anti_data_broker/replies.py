@@ -4,23 +4,163 @@ import json
 import re
 import urllib.parse
 
-from . import addresses, clock, errors, formcheck, inbound, laws, outbound, pages, person, records, registry, storage, templates, tracker
+from . import addresses, clock, errors, formcheck, inbound, laws, outbound, pages, person, records, registry, roster, storage, templates, tracker
 
 
+# They say you are opted out or suppressed, which closes a request like a deletion does. Read after every demand and
+# refusal. A "do not sell" opt-out alone is not here: it leaves the deletion open (SALE_ONLY).
+SUPPRESSION = (r'\b(?:(?:has|have) (?:now |since |already )?been (?:successfully )?(?:suppressed|opted[- ]out)'
+               r'|(?:was|were|is now|are now) (?:suppressed|opted[- ]out)'
+               r"|we(?: have|['’]ve)? (?:now |already )?(?:suppressed|opted you out)"
+               r'|opt[- ]?out request (?:has been|was) (?:processed|completed)'
+               r'|successfully opted[- ]out|(?:^|(?<=[.!;] ))(?:your )?opt[- ]?out (?:is |was )?(?:successful|completed?|success)(?=[.!;]|$)'
+               # On their suppression list, said as done: "it has been added to our suppression list", "we've added this email
+               # address to our suppression list", "is suppressed in our datasets". "Will be added" and "if you are added" have
+               # not happened.
+               r'|(?:has|have) (?:now |already )?been added to (?:our|the|its|their) (?:internal |global |permanent )?(?:suppression|opt[- ]?out) list'
+               r"|(?:we(?: have|['’]ve)?|and(?: have)?) (?:now |also )?added (?:you|your|this|the|them|their)\b[^.!?;]{0,60}? to (?:our|the|its) (?:internal |global |permanent )?(?:suppression|opt[- ]?out) list"
+               r'|(?:is|are) suppressed (?:in|from) (?:our|its|their|all)\b)\b')
+
+EXTRA_DETAILS = r'(?:additional|more|further) (?:information|details|identifiers)\b'
+# More ways a broker asks for details, beside the rule below that reads "we need" and "please provide": a demand it
+# misses is left for you to read, and "without additional information we are unable to locate your records" was read
+# as nothing held, which closes the request.
+MORE = r'(?:additional|more|further) (?:information|details|identifiers)'
+GIVE = r'(?:provid(?:e|ing)|send(?:ing)?|suppl(?:y|ying)|submit(?:ting)?|giv(?:e|ing)|shar(?:e|ing)|forward(?:ing)?|furnish(?:ing)?|reply|respond|let us (?:have|know)|tell us|specify)'
+# The words between who asks and what is asked for. "We need more time, and more information will follow" asks for nothing.
+THEN = r'(?:(?!\b(?:time|days|weeks|hours)\b)[^.!?;,]){0,60}?'
+ASKS_FOR_MORE = (
+    # "Please supply further details", "could you let us have more details".
+    r'\b(?:please|kindly|(?:could|can|would|will) you)\b[^.!?;]{0,40}?\b' + GIVE + r'\b[^.!?;]{0,60}?\b' + MORE + r'\b'
+    # "You will need to provide more details", "once you send additional information".
+    r'|\byou (?:(?:can|could|may|must|should|will|would|have to|need to|will need to|are (?:asked|required) to) )*' + GIVE + r'\b[^.!?;]{0,60}?\b' + MORE + r'\b'
+    # Who asks comes first: "we still need some", "we must ask you for", "our team requires". "You may request more
+    # information" asks the other way, so "request" and "ask" count only after "we".
+    r'|\b(?:we|i)(?: (?:will|would|may|might|must|do|did|still|also|now|first|just|kindly|respectfully|are|were|have|had))*'
+    r' (?:need(?:ed)?|requir(?:e|ed|ing)|request(?:ed|ing)?|ask(?:ed|ing)?)\b' + THEN + r'\b' + MORE + r'\b'
+    r'|\b(?:needs|requires)\b' + THEN + r'\b' + MORE + r'\b'
+    # In the passive: "further identifiers, such as a device ID, are required", "more information needed:".
+    r'|\b' + MORE + r'\b[^.!?;]{0,60}?\b(?:(?:is|are|was|were|will be|would be|may be|remains?) (?:still |also |now )?(?:required|needed|necessary|requested)\b'
+    r'|(?:required|needed|requested)(?= *(?:[.!?;:]|$)))'
+    # "The additional information we requested", "more details from you", "without further information we cannot".
+    r'|\b' + MORE + r' (?:(?:that )?we (?:have |had )?(?:requested|asked for|need|require)|from you)\b'
+    r'|\bwithout (?:any |the |this |that |such )?' + MORE + r'\b'
+    # "See the attached form for further details and reply with your date of birth" points to a page and then asks.
+    r'|\b' + MORE + r'\b[^.!?;]{0,40}?\b(?:and|then) (?:please )?(?:reply|respond|send|provide|return)\b'
+    # "Our request for additional information", but not yours.
+    r'|(?<!\byour )\brequest for ' + MORE + r'\b')
+
+# An acknowledgement can include instructions for filing the request elsewhere (#199, #224).
+# Keep the action and its purpose together. A status page or an optional portal leaves a receipt alone.
+FORM_REDIRECT = (
+    r'\b(?<!not )only accepts? (?:privacy )?requests? submitted (?:via|through|using) (?:our|the|its) privacy (?:request )?form\b'
+    r'|\b(?:this|the) (?:e-?mail address|mailbox|inbox) is not one of (?:our|the) (?:approved|designated) '
+    r'(?:methods|channels) for (?:submitting )?(?:privacy|deletion|removal) requests\b'
+    r'|\b(?:your (?:privacy )?request|(?:privacy|deletion|removal) requests?|requests? for (?:deletion|erasure|removal)) '
+    r'(?:must|can only) (?:be (?:submitted|filed)|originate) (?:separately )?(?:through|via|using) (?:our|the) '
+    r'(?:(?:self[- ]service |privacy )?(?:portal|request form)|self[- ]service options? on (?:our|the) website)\b'
+    r'|\be-?mail is not (?:one of (?:our|the)|an?) (?:approved|accepted|designated) (?:methods?|channels?) for (?:submitting )?(?:privacy |deletion |removal )?requests\b'
+    r'|\b(?:fastest|quickest|easiest) way to have your (?:privacy )?request processed is (?:through|via) '
+    r'(?:our|the) (?:self[- ]service |privacy )?portal\b'
+    r'|(?:^|(?<=[.!?] ))to be removed from our commercial dataset,? please visit\b'
+    r'|^(?:please )?visit our privacy choices portal[.!]?$'
+)
+# Issue 199: "[Company] has now erased this data from its systems" says the deletion with the company as its subject, which
+# read as unclear, and then as "use our form" when an opt-out page for device data followed. Only data, and only said as
+# done: "you have removed", "may have deleted", "will have erased" and "has removed your request" say no deletion happened.
+ERASED_BY_NAME = (r'(?<!\byou )(?<!\bmay )(?<!\bmight )(?<!\bcould )(?<!\bshould )(?<!\bwould )(?<!\bwill )(?<!\bmust )'
+                  r'\b(?:has|have) (?:now |since |already )?(?:deleted|removed|erased) (?:all (?:of )?)?(?:this|that|these|those|the|your|such)'
+                  r'(?: personal)? (?:data|information|records?|details)\b')
+# Having data at all, not keeping or using it: see the rule for issue 199 below.
+OWNS = r'(?:owns?|controls?|(?:has|have) access to|possess(?:es)?)'
+
+# The local part of a mailbox meant for privacy requests, when a reply lists one per team.
+PRIVACY_INBOX = r'(?:privacy|dpo|gdpr|ccpa|dsar|dsr|data[._-]?(?:protection|privacy|requests?)|opt-?out|removals?)[\w.+-]*@'
+# What a company does with data it has: "no personal data ... is stored, processed or used".
+KEPT = r'(?:stored|held|processed|used|kept|retained|maintained)'
 # What a broker's reply usually means. Checked in this order; the first match wins.
+# A German reply that nothing about you was found: "konnten wir keinen aktiven, auf die u. g. Person eindeutig zuordenbaren
+# Datensatz in unseren aktuell verarbeiteten Beständen feststellen". No other rule here reads German, so nothing else would
+# catch a demand beside it: the whole reply is passed over, and stays unclear, when it asks for details or a form, is still
+# looking, takes something back ("jedoch"), or when its search waits on something ("da Sie keine Anschrift angegeben haben").
+# The sentence is spelled out word by word: "keine falschen Daten", "keine weiteren Daten", "keine Verstöße ... Ihrer Daten
+# festgestellt", "außer Ihrem Namen haben wir keine Daten" and one list only all say that something is held.
+# A point after one letter ("u. g.", "z. B.") does not end the sentence. "keine" is looked for first, so that a reply in
+# another language costs one look.
+GERMAN = r'(?:[^.!?;]|(?<=\b[a-zäöü])\.)'
+GERMAN_YOU = r'(?:(?:zu|über|von) (?:ihrer person|ihnen|sie) )'
+GERMAN_WHERE = r'(?:(?:in|unter) unse?re[mn] (?:aktuell )?(?:verarbeiteten )?(?:systeme?n?|beständen|datenbeständen|datenbestand|datenbank(?:en)?) )'
+NOTHING_IN_GERMAN = (
+    r'^(?=.*\bkeine)'
+    r'(?!.*\b(?:bitten?|benötigen|brauchen|erforderlich|(?:können|könnten|senden|schicken|teilen|nennen|geben|füllen|reichen|übermitteln|bestätigen|klicken|nutzen) sie)\b'
+    + GERMAN + r'{0,160}?(?:anschrift|adresse|geburtsdatum|ausweis|formular|identität|nachweis|angaben|informationen|nummer|link)\w*)'
+    r'(?!.*\b(?:da|weil|ohne|wenn|falls|sofern|solange|bevor)\b' + GERMAN + r'{0,160}?\b(?:(?:konnten|können|haben) wir|wir (?:konnten|können|haben))\b)'
+    r'(?!.*\b(?:noch nicht|wir prüfen|prüfen wir|jedoch|allerdings|aber)\b)'
+    r'(?:.*?(?:[.!?;:]|\b(?:herr|frau|damen und herren|guten tag|hallo)\b[^.!?;:,]{0,60},) )??'
+    r'(?=' + GERMAN + r'{0,300}?\b(?:person|ihnen|über sie)\b)'
+    r'(?:(?:auf (?:grundlage|basis)|anhand) der (?:von ihnen )?(?:vorliegenden|angegebenen|genannten|übermittelten) [a-zäöüß-]{1,40},? )?' + GERMAN_YOU + r'?'
+    r'(?:konnten wir|wir konnten|haben wir|wir haben|(?:es )?(?:sind|wurden)) (?:' + GERMAN_YOU + '|' + GERMAN_WHERE + r'){0,2}keine[nr]? '
+    r'(?:(?:aktiven?|personenbezogenen?|persönlichen?|passenden?|entsprechenden?|übereinstimmenden?),? |auf (?:die|ihre) (?:[uo]\. ?g\. |(?:oben |unten )?genannte )?person (?:eindeutig )?(?:zuordenbaren|bezogenen) ){0,3}'
+    r'(?:datens(?:atz|ätze)|daten|eintr(?:ag|äge)|informationen) (?:' + GERMAN_YOU + '|' + GERMAN_WHERE + r'){0,2}'
+    r'(?:feststellen|finden|ermitteln|festgestellt|gefunden|ermittelt|gespeichert)(?= *(?:[.!;]|$))')
 REPLY_RULES = [
     ('bounced', r'\b(?:undeliverable|delivery (?:status notification|has failed|failed|incomplete)|could ?n[o\']t be delivered|undelivered mail returned|failed permanently|host or domain name not found|address (?:not found|couldn\'?t be found)|mailbox (?:unavailable|not found|is full)|user unknown|no such (?:user|recipient|address)|recipient address rejected|mailer-daemon)\b'),
-    ('done', r'\b(?:has|have) (?:now |since |already )?been (?:deleted|removed|erased|suppressed|opted out|processed|completed)\b|\b(?:we have|we\'ve) (?:now |since |already )?(?:deleted|removed|erased|suppressed|completed|processed|opted you out)\b|\bwe (?:deleted|removed|erased|suppressed)\b|\b(?:was|were) (?:deleted|removed|erased|suppressed)\b|\bsuccessfully (?:deleted|removed|opted|processed)\b|\brequest (?:is|has been) complete'),
+    # A deletion they state. "Processed" and "completed" say less and are read further down, after the demands.
+    ('done', r'\b(?:has|have) (?:now |since |already )?been (?:deleted|removed|erased)\b|\b(?:we have|we\'ve) (?:now |since |already )?(?:deleted|removed|erased)\b|\bwe (?:deleted|removed|erased)\b|\b(?:was|were) (?:deleted|removed|erased)\b|\bsuccessfully (?:deleted|removed)\b|\byour (?:personal )?(?:information|data|records?) (?:has|have) been (?:successfully )?expunged\b|' + ERASED_BY_NAME),
+    ('use_form', r'\bto submit (?:a |your )?(?:data )?(?:deletion|privacy|removal) request,? (?:please )?click (?:on )?the following link\b'),
     # Clicking a link counts only when it is to verify or confirm something: "click the link on an ad to opt out" or
     # "use the link below to tell us more" is not a confirmation.
     ('click_link', r'\b(?:click|follow|open|use) (?:on )?(?:the|this|our) (?:following )?(?:link|button)\b[^.!?]{0,80}\b(?:verif|confirm|validat|activat|continue|proceed)|\b(?:verif|confirm|validat|activat)[a-z]*\b[^.!?]{0,80}\b(?:click|follow|open|use) (?:on )?(?:the|this|our) (?:following )?(?:link|button)\b|\bverification (?:link|code)\b|\b(?:verify|confirm) your e-?mail\b|\b(?:verify|confirm)\b[^.!?]{0,60}\b(?:link|button)\b'),
     ('wants_id', r'\b(?:government[- ]issued|photo id|driver\'?s licen[cs]e|passport|identity document|proof of identity|copy of (?:your )?id|notari[sz]ed)\b'),
-    ('wants_details', r'\b(?:additional|more|further) (?:information|details|identifiers)\b|\b(?:insufficient|not (?:have )?(?:sufficient|enough)|(?:do|does) not have (?:sufficient|enough)) information\b|\bplease (?:provide|reply with|send)\b[^.!?]{0,80}\b(?:date of birth|address|phone|full name)\b'
-                      r'|\bwe(?: will|[\'’]ll)? (?:need|require) (?:your|the|you to provide)\b[^.!?]{0,40}?\b(?:date of birth|address|phone|full name)\b'),
+    ('wants_details', r'\b(?:(?:would you mind|could you|please|kindly)(?: please)? (?:provid(?:e|ing)(?: us with)?|send(?:ing)?(?: us)?|confirm(?:ing)?) (?:the |your )?|we (?:will )?(?:need|require) your )[^.!?;]{0,70}\b(?:post ?code|postal address)\b'),
+    # The direction matters: "we need" and "you provide" ask for details. "You need" and "we provide" offer them.
+    ('wants_details', r'(?:\b(?:we|i)(?: will|[\'’]ll)? (?:need|require|request)|\bwe are (?:requesting|asking for)'
+                      r'|(?:^|(?<=[.!?;:,] )|\b(?:please|kindly|you(?: must| need to| have to)?) )(?:provide|send|give|share|submit|reply with|respond with))'
+                      r' (?:us (?:with )?)?(?:a few |some |any |the following )?' + EXTRA_DETAILS
+                      + r'|\b' + EXTRA_DETAILS + r' (?:is|are) (?:needed|required|necessary)\b'
+                      + r'|\b(?:previous|prior|earlier) request for ' + EXTRA_DETAILS + r'[^.!?;]{0,60}\b(?:not|never) answered\b'
+                      + r'|' + ASKS_FOR_MORE),
+    # "Your request has not been processed due to lack of accurate postal information" waits for the details; it read as a
+    # refusal, so the answer argued instead of giving them.
+    ('wants_details', r'\b(?:insufficient|not (?:have )?(?:sufficient|enough)|(?:do|does) not have (?:sufficient|enough)) information\b'
+                      r'|\b(?:due to|because of|owing to) (?:a |the )?lack of (?:accurate |sufficient |complete |valid |correct )?(?:postal |address |contact |identifying |personal )?(?:information|details)\b'
+                      r'|\b(?:please (?:provide|reply with|send)|and reply with your)\b[^.!?]{0,80}\b(?:date of birth|address|phone|full name)\b'
+                      r'|\bwe(?: will|[\'’]ll)? (?:need|require) (?:your|the|you to provide)\b[^.!?]{0,40}?\b(?:date of birth|address|phone|full name)\b'
+                      r'|\b(?:need|have) to (?:gather|collect|obtain) (?:a few |some )?(?:extra|additional|more|further) details\b|\bplease (?:respond|reply) with the (?:following )?(?:information|details)\b'
+                      # Issue 199: "please provide the information below that applies to your relationship with [company]".
+                      r'|\bplease (?:provide|send|give)(?: us)? the (?:following (?:information|details)|(?:information|details) below)\b'),
+    # A deadline followed by the confirmation URL, even without the word "link" (#199, #251).
+    # A URL elsewhere in the sentence may just point to a privacy policy.
+    ('click_link', r'\bplease (?:confirm|verify)(?: your request)? within (?:the next )?\d{1,3} (?:minutes?|hours?|days?) *: *<?https?://'),
+    # A scoped search or one still in progress cannot settle the whole request.
+    ('no_record', r'\b(?:we )?do not hold (?:you|your personal data) on our database(?= *(?:[.!?;]|$))'
+                  r'|\b(?:do|does) not (?:have|hold) any (?:matching (?:records?|data|information)|personal (?:records?|data|information) (?:about|on|for|relating to) you)(?= *(?:[.!?;]|$))'
+                  r'|\b(?:am|was|been) unable to (?:locate|find) any (?:matching )?(?:personal )?(?:records?|data|information)\b(?: to erase| (?:matching|relating to) (?:your details|the details provided))?(?= *(?:[.!?;]|$))'
+                  r'|\bno evidence of (?:pii|personal data) (?:data )?processing based on the information supplied\b'),
+    # "Based on the information you provided, we were unable to accurately locate a matching record in our databases."
+    ('no_record', r'\bwe (?:were|are|have been) unable to (?:accurately|positively|successfully) (?:locate|find) (?:a|any) matching (?:personal )?(?:records?|data|information)'
+                  r'(?: (?:in|on|within) (?:our|its|their) (?:systems?|records|databases?|files))?(?= *(?:[.!?;]|$))'),
+    # "We do not have any personal data in our systems which matches the personal data provided": where they looked comes first.
+    ('no_record', r'\b(?:do|does) not (?:currently )?(?:have|hold|store) any (?:personal )?(?:data|information|records?) (?:in|on|within) (?:our|its|their) (?:systems?|records|databases?|files) '
+                  r'(?:which|that) (?:match(?:es)?|relates? to|corresponds? (?:to|with)|(?:is|are) (?:associated with|linked to|about))\b(?![^.!?]*\byet\b)'),
+    ('no_record', NOTHING_IN_GERMAN),
+    ('done', r'\b(?:this|your request) (?:was|has been) actioned(?: on \d[\d/.-]*)?(?= *(?:[.!?;]|$))'),
     # Nothing held is about you, not about your request: "no record of the consumer request you sent", "no information
     # about your request yet" and "did not identify any records yet" leave the request open.
     # The search is theirs: "your email did not identify any personal data we could match" is a refusal.
-    ('no_record', r'\b(?:found no|did not (?:locate|find)|(?:were|are) unable to (?:locate|find)|could not (?:find|locate)|no records? (?:matching|found|were found|was found))\b[^.!?]{0,120}\b(?:records?|information|data|match)|\b(?:have|has|hold|holds) no (?:personal )?(?:records?|data|information)\b|\b(?:provided|returned|produced) no (?:results|matches)\b|\bnot (?:found|located) (?:in|on|within) our (?:systems?|records|databases?|files|platforms?|(?:web)?sites?|services?)\b|\bnothing (?:matched|was found)\b|\b(?:(?:do|does) not|don[\'’]?t|doesn[\'’]?t) (?:have|hold) (?:any )?(?:of your )?(?:records?|data|(?:personal )?information)\b[^.!?]{0,60}\b(?:about|on|for|matching|associated)\b(?!\s+(?:your|the|this|that) (?:request|enquiry|inquiry|ticket)\b)(?![^.!?]*\byet\b)'
+    ('no_record', r'\b(?:found no|did not (?:locate|find)|(?:were|are|was|is|am) unable to (?:locate|find)|could not (?:find|locate)|no records? (?:matching|found|were found|was found))\b[^.!?]{0,120}\b(?:records?|information|data|match)|\b(?:have|has|hold|holds) no (?:personal )?(?:records?|data|information)\b|\b(?:provided|returned|produced) no (?:results|matches)\b|\bnot (?:found|located) (?:in|on|within) our (?:systems?|records|databases?|files|platforms?|(?:web)?sites?|services?)\b|\bnothing (?:matched|was found)\b|\b(?:(?:do|does) not|don[\'’]?t|doesn[\'’]?t) (?:have|hold) (?:any )?(?:of your )?(?:records?|data|(?:personal )?information)\b[^.!?]{0,60}\b(?:about|on|for|matching|associated)\b(?!\s+(?:your|the|this|that) (?:request|enquiry|inquiry|ticket)\b)(?![^.!?]*\byet\b)'
+                  # "... any personal data relating to you (in its database)", or "matching the identifiers you provided (email
+                  # address)", and the sentence ends: not "for longer than needed", "other than ..." or "in our marketing database".
+                  r'|\b(?:do|does) not (?:currently )?(?:have|hold|store|possess) any (?:personal )?(?:data|information|records?) (?:matching|associated with|relating to|concerning|about) (?:you|the (?:identifiers|details|information|name|e-?mail address(?:es)?) you (?:provided|gave|sent|supplied))'
+                  r'(?: (?:in|on|within) (?:our|its|their) (?:systems?|records|databases?|files)| under (?:these|those|the (?:provided|given)) (?:identifiers|details))?(?: \([^().!?]{1,40}\))?(?= *(?:[.!?;]|$))'
+                  # "We do not hold any of your data", and "the information mentioned in your message cannot be found in our database".
+                  # What cannot be found is what you gave them, and the sentence ends there: "information about your request cannot be
+                  # found" is about the letter, and "... in our database, so we cannot verify you" goes on to say something else.
+                  r'|\bwe do not (?:have|hold|store) any of your (?:personal )?(?:data|information|records?)(?: (?:in|on|within) our (?:systems?|records|databases?|files))?(?= *(?:[.!;]|$))'
+                  r'|\b(?:your e-?mail address(?:es)?|the (?:information|data|details|identifiers?) (?:that )?'
+                  r'(?:you (?:have )?(?:provided|gave|given|sent|supplied|mentioned)|(?:mentioned|provided|given|contained|included|listed) in your (?:message|e-?mail|letter|request)))'
+                  r' (?:can ?not|can[\'’]?t|could not|couldn[\'’]?t) be (?:found|located) (?:in|on|within) our (?:systems?|records|databases?|files)(?= *(?:[.!;]|$))'
+                  r'|\b(?:do|does) not (?:have|hold|store) any (?:personal )?data(?: records?)? in this (?:regard|respect)\b(?![^.!?]*\byet\b)'
                   r'|\b(?:do|does) not (?:have|hold) (?:a|any) record of (?:the |this )?(?:consumer|individual|person|data subject)\b(?![\'’]|\s+requests?\b)'
                   r'|\b(?:we|i|our [\w-]+) did not identify any (?:personal )?(?:data|information|records?)\b(?!\s+yet\b)'
                   r'|\b(?:do|does|did) not contain (?:any )?(?:personal )?(?:data|information|records?) (?:attached to|matching|associated with|linked to|connected to)\b'
@@ -29,13 +169,102 @@ REPLY_RULES = [
                   # cannot verify you" is a refusal. "If you don't see any records about you" asks you to look; it says nothing is held.
                   r'|\b(?:e-?mail(?: address)?|address|name|data|information|details|records?|profile)\b[^.!?]{0,60}?\b(?:does|do) not exist in our (?:systems?|records|databases?|files)\b'
                   r'|(?<!\bif you )(?<!\bif we )\b(?:do not|don[\'’]?t|did not|didn[\'’]?t) (?:see|find|locate) any (?:records?|data|information|profiles?)\b'),
-    ('moved', r'\b(?:instead|no longer (?:monitored|used|in use|active)|not monitored|new (?:e-?mail )?address|(?:send|direct|forward|submit|resubmit) (?:your|this|the|all|any|such)\b[^.!?]{0,60}\bto)\b[^!?]{0,260}?[\w.+-]+@[\w-]+\.\w'),
+    # Issue 199: "No data found based on the identifiers you provided", with the noun first. Only a finished search that
+    # names what was searched for: "no data was found yet" is set aside above, and bare "no data" may be about the letter.
+    ('no_record', r'\bno (?:personal )?(?:data|information|records?) (?:was |were )?(?:found|located|identified)(?: (?:in|on|within) (?:our|its|their) (?:systems?|records|databases?|files))? (?:based on|for|matching|associated with) (?:the |your )?(?:identifiers|details|information|name|e-?mail address(?:es)?|data) (?:you )?(?:provided|gave|supplied|sent)\b'),
+    # "No personal data associated with the details you provided is currently stored, processed, or used by the Company":
+    # the noun first again, and the search named by what you gave them. "is not yet stored" is set aside above. Only where
+    # the sentence ends there or goes on to a new clause: "is stored longer than necessary", "is stored outside the EU" and
+    # "is held by third parties" say something is held.
+    ('no_record', r'\bno (?:personal )?(?:data|information|records?) (?:associated with|relating to|related to|matching|linked to) (?:the |your )?(?:identifiers|details|information|name|e-?mail address(?:es)?|data)'
+                  r'(?: (?:that )?(?:you (?:have )?)?(?:provided|gave|supplied|sent))? (?:is|are|was|were) (?:currently |presently )?' + KEPT + r'(?:(?:, (?:(?:or|and) )?| (?:or|and) )' + KEPT + r')*'
+                  r'(?: by (?:us|(?:the|our) (?:company|organi[sz]ation)(?: (?!(?:for|after|before|beyond|but|except|in|longer|only|other|outside|than|unless|with|without)\b)[\w&\'’-]+){0,5}))?'
+                  r'(?: (?:in|on|within) (?:our|its|their) (?:systems?|records|databases?|files))?(?= *(?:[.!?;]|$)|,? and (?:no|we|your|there)\b)'),
+    # Issue 199: "[Company] does not maintain any report related to you or that includes your personal information", and
+    # "we do not have a name-based consumer record that can be located, deleted, or placed on a permanent suppression list
+    # using the personal identifiers provided in your request". A report or record about you, to the end of the sentence, or
+    # one that cannot be found with what you gave them: "we do not maintain any records of your request" is about the
+    # letter, "any report related to you for longer than 30 days" still keeps one, and a search "yet" or "so far" goes on.
+    ('no_record', r'\b(?:do|does) not (?:currently )?(?:maintain|keep|have|hold) any (?:consumer )?(?:reports?|records?|files?|profiles?) (?:related to|relating to|about|on|concerning) you'
+                  r'(?: or (?:that )?(?:includes?|contains?) (?:any of )?your (?:personal )?(?:data|information))?(?= *(?:[.!?;]|$))'
+                  r'|\b(?:do|does) not (?![^.!?;]{0,300}?\b(?:yet|so far|still)\b)(?:have|hold|maintain) (?:a|any) (?:[\w-]+ ){0,2}?records? that (?:can|could) be (?:located|found|identified|matched)\b'
+                  r'[^.!?;]{0,120}?\b(?:using|with|from|based on) (?:the|your) (?:personal )?(?:identifiers|details|information) (?:you )?(?:provided|gave|supplied|sent)\b'),
+    # "Your information is not in our system", "there is no data stored in [company] with the email address provided" and
+    # "the details you provided do not correspond to any records in our system" read as receipts, so the tool chased a
+    # broker that had answered. Each names where they looked or what they looked with, and the sentence ends there: "not in
+    # our system yet", "if your information is not in our system, ..." and "do not match any records in our system, so we
+    # cannot verify you" say something else.
+    ('no_record', r'(?<!\bif )\byour (?:personal )?(?:information|data|details|records?) (?:is|are) not (?:held |stored )?(?:in|on|within) our (?:systems?|records|databases?|files)(?= *(?:[.!?;]|$))'
+                  r'|\bno (?:personal )?(?:data|information|records?) (?:is |are )?(?:stored|held|kept) (?:in|on|within|by) [^.!?;]{1,60}? (?:with|for|under|matching|associated with) (?:the|your) '
+                  r'(?:e-?mail address(?:es)?|identifiers|details|information|name)(?: (?:you )?(?:provided|gave|supplied|sent))?(?= *(?:[.!?;]|$))'
+                  r'|\b(?:do|does|did) not (?:correspond|match) (?:to |with )?any (?:of our )?(?:records?|data|entries|profiles?) (?:in|on|within) our (?:systems?|records|databases?|files)(?= *(?:[.!?;]|$))'),
+    # Issue 199: "Your request has been honored" says it is done. Read here, after the demands and what says nothing is held,
+    # and only where the sentence ends: "honored to the extent we hold data", "honored in part" and "honored, and it will be
+    # deleted within 30 days" say less.
+    ('done', r'\b(?:(?:this|your|the) (?:(?:privacy|deletion|removal|erasure|data) )?request (?:was|has (?:now )?been) (?:fully |successfully )?honou?red'
+             r'|we(?: have|[\'’]ve) (?:now )?(?:fully |successfully )?honou?red (?:this|your|the) (?:(?:privacy|deletion|removal|erasure|data) )?request)'
+             r'(?= *(?:[.!?;]|$))'),
+    # "Your request has been processed" is done too, but it names no deletion, and a reply that goes on to ask for an ID, a
+    # click or more details is not finished: "processed. We require a copy of your ID" closed the request before the demand
+    # was read. Read here for the same reason as "honored", so a demand or a reply that nothing is held comes first.
+    ('done', r'\b(?:has|have) (?:now |since |already )?been (?:processed|completed)\b|\b(?:we have|we\'ve) (?:now |since |already )?(?:completed|processed)\b|\bsuccessfully processed\b|\brequest (?:is|has been) complete'),
+    # Issue 173: "you have reached the incorrect email address ... removal requests should be directed to privacy.compliance@...".
+    # Only requests "should be directed to" it: "questions should be directed to support@" closes many receipts and moves nothing.
+    # Issue 245: a mailbox kept for legal process answers that removal requests "are not processed through this inbox" and
+    # lists the addresses they go to, with no word for sending them there. Only requests not handled by this very mailbox,
+    # and only toward a privacy mailbox: "not processed through this inbox. Please use our form. Questions: support@..." is a
+    # form redirect, and a receipt with a help desk or legal@ in its footer moves nothing.
+    ('moved', r'\b(?:instead|no longer (?:monitored|used|in use|active)|not monitored|new (?:e-?mail )?address|(?:send|direct|forward|submit|resubmit) (?:your|this|the|all|any|such)\b[^.!?]{0,60}\bto'
+              r'|(?:reached|contacted|written to|emailed|sent (?:this|your request) to) (?:an? |the )?(?:incorrect|wrong) (?:e-?mail )?(?:address|inbox|mailbox)'
+              r'|requests?\b[^.!?]{0,40}?\b(?:should|must) be (?:directed|sent|forwarded|submitted|addressed|emailed) to)\b[^!?]{0,260}?[\w.+-]+@[\w-]+\.\w'
+              r'|\brequests(?: for [^.!?]{1,60}?)? are not (?:processed|handled|accepted|actioned) (?:through|via|at|in|from) (?:this|the|our) (?:e-?mail )?(?:inbox|mailbox|address|account)\b'
+              r'[^!?]{0,260}?(?<![\w.+-])' + PRIVACY_INBOX + r'[\w-]+\.\w'),
+    # Issue 199: "Effective [date], [company] no longer owns, controls, or has access to the prior databases ... unable to process
+    # your request". It has nothing left to delete, so it holds nothing on you, and the "unable to process" after it refuses
+    # nothing. Only owning, controlling or having access to its databases: "we will no longer own" has not happened, and "no
+    # longer holds your data after 30 days" or "no longer uses the records for marketing" may still keep them. After the move
+    # above, so a reply that names a new address for the requests still shows it to you.
+    ('no_record', r'(?<!\bwill )(?<![\'’]ll )\bno longer ' + OWNS + r'(?:,? (?:or |and )?' + OWNS + r')*,? (?:the|its|our|any|these|those) '
+                  r'(?:(?:prior|former|previous|legacy|old|consumer|marketing|mailing) ){0,2}(?:databases?|data ?bases|data ?sets?|data assets|(?:mailing|marketing|consumer|data) lists)\b'),
+    # Issue 239: "[Company] has ceased operating as a data broker and no longer possesses personal information collected or
+    # maintained in connection with its former data broker activities." It stopped trading data and kept nothing from it, so
+    # it holds nothing on you. Stopping is not deleting: "ceased ... Your information will be deleted within 30 days" and
+    # "ceased ..., but we still hold records" keep data, "we will cease" has not happened, and "ceased selling" is an opt-out.
+    # Here, after the demands and the move, so a click, an ID or a new address beside it still comes first. Both halves in
+    # one sentence, each within a short reach, so a long reply is read once.
+    ('no_record', r'(?<!\bnot )(?<![\'’]t )\b(?:ceased|stopped|discontinued)\b[^.!?;]{0,60}?\bdata brok(?:er|ers|ing|erage)\b[^.!?;]{0,120}?'
+                  r'(?<!\bwill )(?<![\'’]ll )\bno longer (?:possess(?:es)?|holds?|ha(?:s|ve)|maintains?|retains?|keeps?|owns?) (?:any )?'
+                  r'(?:personal (?:data|information)|(?:consumer |individual )?(?:data|records|information) (?:about|on|relating to|from|associated with|collected))\b'),
     # "Complete the Data Subject Rights Request Form here" opens a sentence or a step and tells you to; "we will complete the
     # removal from our portal" is a receipt, so words between "complete the" and "form" count only at the start.
-    ('use_form', r'\b(?:web ?form|online form|online opt[- ]?out(?: process| tool| request)?|(?:use|click|follow|visit) (?:the|this|our) link (?:below |above )?to (?:opt|remove|request|submit)|our form|(?:only )?accepts? (?:privacy |consumer )?requests? (?:submitted |made )?(?:via|through|using|on|at) (?:our|the|its) (?:[\w-]+ ){0,4}?(?:form|portal)|privacy (?:portal|center|request page)|opt[- ]?out (?:form|page|portal)|submit (?:your|the|a) request (?:through|via|using|at|on)|complete (?:the|our) (?:form|portal)|(?:^|(?<=[.!?:;)] ))complete (?:the|our) (?:[\w-]+ ){1,5}?(?:form|portal)|(?:do|does) not (?:accept|process)[^.!?]{0,60}(?:by|via|through|over) e-?mail|(?:sent|submitted|received) (?:by|via|through) e-?mail (?:are|is) not (?:processed|accepted)|not intended for privacy[- ]related requests|not monitored)\b|\b(?:this|the|our) (?:e-?mail address|address|inbox|mailbox)\b[^.!?]{0,40}\b(?:does not|cannot|will not) (?:accept|process|take)\b|\b(?:please|you (?:must|need to|will need to|have to))\b[^.!?]{0,80}\b(?:use|complete|submit|fill (?:in|out))\b[^.!?]{0,60}\b(?<!contact )(?:form|portal|privacy (?:choices|cent(?:er|re)))\b|\b(?:to|can|may) (?:opt[- ]?out|submit (?:a|your) request|exercise your (?:privacy )?rights)\b[^.!?]{0,80}\b(?:visit|go to|use|using)\b|\bplease visit\b[^.!?]{0,80}\b(?:opt[- ]?out|privacy|request)'),
-    ('refused', r'\b(?:unable to (?:process|verify|honou?r|complete|fulfil)|cannot (?:process|verify|honou?r|complete|fulfil)|can\'?t (?:process|verify)|(?:is|has been|are) (?:denied|declined|rejected)|we (?:deny|decline)|not (?:subject to|covered by|applicable)|does not apply|exempt|(?:only|solely) (?:to|for) residents|will not be (?:taking action|acting) on)\b|\b(?:have|has) not (?:been )?(?:deleted|removed|erased|processed)\b|\bcannot be (?:deleted|removed|erased|processed|completed|honou?red)\b'),
+    ('use_form', r'\b(?:web ?form|online form|online opt[- ]?out(?: process| tool| request)?|(?:use|click|follow|visit) (?:the|this|our) link (?:below |above )?to (?:opt|remove|request|submit)|our form|(?<!not )(?:only )?accepts? (?:privacy |consumer )?requests? (?:submitted |made )?(?:via|through|using|on|at) (?:our|the|its) (?:[\w-]+ ){0,4}?(?:form|portal)|privacy (?:portal|center|request page)|opt[- ]?out (?:form|page|portal)|submit (?:your|the|a) request (?:through|via|using|at|on)|complete (?:the|our) (?:form|portal)|(?:^|(?<=[.!?:;)] ))complete (?:the|our) (?:[\w-]+ ){1,5}?(?:form|portal)|(?:do|does) not (?:accept|process)[^.!?]{0,60}(?:by|via|through|over) e-?mail|(?:sent|submitted|received) (?:by|via|through) e-?mail (?:are|is) not (?:processed|accepted)|not intended for privacy[- ]related requests|not an? (?:approved|accepted|valid|designated) (?:method|channel|way|address) (?:for|of|to) submit(?:ting)?|not monitored)\b|\b(?:this|the|our) (?:e-?mail address|address|inbox|mailbox)\b[^.!?]{0,40}\b(?:does not|cannot|will not) (?:accept|process|take)\b|\b(?:please|you (?:must|need to|will need to|have to))\b[^.!?]{0,80}\b(?:use|complete|submit|fill (?:in|out))\b[^.!?]{0,60}\b(?<!contact )(?:form|portal|privacy (?:choices|cent(?:er|re)))\b|\b(?:to|can|may) (?:opt[- ]?out|submit (?:a|your) request|exercise your (?:privacy )?rights)\b[^.!?]{0,80}\b(?:visit|go to|use|using)\b|\bplease visit\b[^.!?]{0,80}\b(?:opt[- ]?out|privacy|request)'),
+    ('use_form', FORM_REDIRECT),
+    ('refused', r'\b(?:unable to (?:process|verify|honou?r|complete|fulfil)|cannot (?:process|verify|honou?r|complete|fulfil)|can\'?t (?:process|verify)|(?:is|has been|are) (?:denied|declined|rejected)|we (?:deny|decline)|we (?:reject|refuse) (?:your|the|this|that|such|any|all)(?: [\w\'-]+){0,3}? (?:requests?|submissions?|inquir(?:y|ies)|enquir(?:y|ies)|applications?|demands?)\b|we(?: are|[\'’]re) (?:denying|declining|rejecting|refusing)(?: (?:your|the|this|that|such|any|all))?(?: [\w\'-]+){0,3}? (?:requests?|submissions?|inquir(?:y|ies)|enquir(?:y|ies)|applications?|demands?)\b|not (?:subject to|covered by|applicable)|does not apply|exempt|(?:only|solely) (?:to|for) residents|will not be (?:taking action|acting) on|(?:have|has|had|was|were) (?:now )?(?:been )?(?:closed|cancell?ed)\b[^.!?;]{0,40}?\bwithout (?:taking|having taken) (?:any )?action)\b|\b(?:have|has) not (?:been )?(?:deleted|removed|erased|processed)\b|\bcannot be (?:deleted|removed|erased|processed|completed|honou?red)\b'
+                # A refusal said outright read as a receipt or as unclear: "your request has been refused", "we have declined
+                # your request", "Example declines your request", "our formal refusal of your deletion request". Only the broker
+                # refusing the request: "we have not declined", "a list of processing refusals so your objection is respected",
+                # "our refusal to sell" and "your reply declines" (words a reply may quote back) refuse nothing.
+                r'|\b(?:requests?|submissions?|applications?)\b[^.!?;]{0,40}?\b(?:is|are|was|were|has been|have been|had been) (?:hereby )?(?:refused|denied|declined|rejected)\b'
+                r'|\bwe(?: (?:have|had|must|hereby|therefore|respectfully|regretfully|unfortunately))+ (?:refused?|declined?|rejected|denied) (?:your|the|this|that|such|any|all)'
+                r'(?: [\w\'-]+){0,3}? (?:requests?|submissions?|inquir(?:y|ies)|enquir(?:y|ies)|applications?|demands?)\b'
+                r'|\b(?!(?:you|reply|response|answer|letter|e-?mail|message)\b)[a-z][\w&.-]* declines (?:to (?:process|act on|honou?r|comply with|fulfil+|action|delete|remove|erase)\b'
+                r'|(?:your|the|this|that|such|any|all)(?: [\w\'-]+){0,3}? (?:requests?|submissions?|inquir(?:y|ies)|enquir(?:y|ies)|applications?|demands?)\b)'
+                r'|\bour (?:formal |final )?refusal\b(?! to (?:sell|share|rent|trade|disclose))'
+                r'|\brefusal of (?:your|the|this) (?:[\w-]+ ){0,2}?(?:requests?|submissions?|applications?)\b'),
+    ('suppressed', SUPPRESSION),
+    # The person has a step left, unlike "we will verify your identity using the form you sent".
+    ('use_form', r'\b(?:please|you (?:can|must|need to|have to)) (?:verify|confirm) your identity '
+                 r'(?:by (?:filling (?:out|in)|completing|submitting)|at|through|via|using) (?:a |the |our |this )?(?:privacy |verification )?(?:form|portal)\b'),
+    ('received', r'^(?:just )?confirming that we got your (?:privacy |deletion )?request\b'
+                 r'|\byour (?:privacy |deletion )?requests? will be reviewed and processed separately\b'),
     ('received', r'\b(?:received|receipt of|acknowledge|thank you for (?:contacting|your)|ticket|case (?:number|id)|(?:will|\'ll) (?:respond|review|process|get back|delete|remove|erase)|will be (?:deleted|removed|erased|suppressed|processed|completed)|(?:aim|try|strive) to (?:respond|reply|get back)|request has been (?:successfully )?(?:submitted|logged|created))\b'
                  r'|\b(?:not (?:been )?(?:completed|processed|finished) yet|(?:stays?|remains?) open|on file|in progress|pending|under review|being (?:processed|reviewed)|will (?:email|contact|notify|update|reach out to) you|will be in touch)\b'),
+    # Issue 199: a help desk's agent wrote "Thank you for submitting! We will begin this process and let you know as soon as
+    # it has been completed", which read as unclear: no receipt word above is in it. A receipt is read only when nothing
+    # above matched, so a demand, a refusal or a deletion beside these words still decides the reply. "We will begin the
+    # process once you verify your identity" waits for the person, not for them, so it is no receipt.
+    ('received', r'(?:^|[.!?;])(?![^.!?;]*\b(?:once|after|when|until|unless|if|upon|as soon as) (?:you|your|we (?:have )?(?:receive|hear|get|verif|confirm)))'
+                 r'[^.!?;]*\bwe (?:will|\'ll) (?:begin|start) (?:this|the|your) (?:\w+ )?(?:process|request)\b'),
     # Checked last, so each reads only a reply nothing above could: a receipt, a demand or a refusal beside it still wins.
     # Issue 136: a list of the request types they processed that names the deletion. A list naming only "do not sell" is
     # set aside for "done" (SALE_ONLY), so it does not reach this.
@@ -51,12 +280,14 @@ REPLY_RULES = [
                   r'(?![^.!?;]{0,200}\b(?:yet|so far|still|continu\w*|ongoing|further|more time|remain\w*|at this (?:stage|time|point))\b)'),
 ]
 
+# Your phone company was asked for the opt-out and to keep your account, so an opt-out answers it in full.
+TEL_OPTED_OUT = 'They report a successful opt-out. That is what your phone company was asked for: your account and service stay, so the request is settled.'
 MEANING = {
     'done': 'They say it is done. A broker saying so is a claim, not proof, but it is the answer you wanted.',
     'no_record': 'They say they hold nothing on you. Fine. One down.',
     'click_link': 'They want you to click a link to confirm. This tool never clicks links for you. Look at where the link goes: if it is on the broker\'s own website, click it yourself. If it goes anywhere else, ignore it. Decide soon: these links expire, some within the hour, and a request nobody confirms is usually cancelled.',
     'wants_id': 'They want your ID. A company that sells personal data wants more personal data. No.',
-    'use_form': 'They want you to use their web form. You already asked in writing; they just prefer a form with a CAPTCHA.',
+    'use_form': 'They want you to use a form or portal. Check what it asks for before you share anything else.',
     'wants_details': 'They want more details about you before they will delete the details they have about you.',
     'refused': 'They refused. Answer once; if they refuse again, send the final notice.',
     'received': 'An automatic "we got it". Means nothing yet. The clock keeps running.',
@@ -77,6 +308,12 @@ NOT_ASKED = (r'\b(?:(?:do|does|did|have|has|had) not|don[\'’]?t|doesn[\'’]?t
              r' (?:ask(?:ed)?|request(?:ed)?|require[ds]?|need(?:ed)?|demand(?:ed)?)\b(?:(?!\bbut\b| - |[–—])[^.!?;,:])*'
              # "Your message states that we required an identity document" quotes our letter back to deny it
              r'|\b(?:states?|claims?|says|said|suggests?) that (?:we|[\w.\'’ -]{1,40}) (?:required|asked|demanded|requested)\b(?:(?! - |[–—])[^.!?;,:])*')
+# "You are not required to provide additional information", "no further information is required from you" and "we are not
+# asking you to provide any" deny it too. "... other than a copy of your passport" and "... unless" end the denial.
+NOT_ASKED += (r'|\b(?:(?:is|are|am) not (?:asking (?:you )?(?:for|to)|(?:requesting|requiring|seeking) (?:any |from you )?)|you are not (?:required|obliged|obligated) to (?:provide|send|submit|give|supply)'
+              r'|(?:(?:need|require) )?no (?:additional|further|more|other) (?:information|details|identification|verification|documents?)(?: (?:or|and) [\w-]+)? (?:(?:is|are) (?:required|needed|necessary|requested)|from you)'
+              r'|providing (?:additional|further|more) (?:information|details) is not (?:required|needed|necessary))\b'
+              r'(?:(?!\b(?:but|other than|except|apart from|besides|beyond|unless|until)\b| - |[–—])[^.!?;,:])*')
 # A colon or a dash ends the denial as a comma does: "we do not require a notarized letter - please send a copy of your ID"
 # still asks for the ID.
 # "We will write once all actions have been completed" is not done; "after review, it has been deleted" still is.
@@ -85,7 +322,8 @@ NOT_YET = r'\b(?:once|when|after|until|as soon as|if)\b[^,.!?;]*'
 # and nor is "if you require further details ... please visit our privacy policy": that offers details and points to a page.
 # "If you have any additional information to add, feel free to reply" invites more; it does not demand it.
 # "If additional information is needed, we will contact you" says it in the passive (issue 97).
-IF_WE_NEED = r'\bif (?:[^,.!?;]{0,60}?\bor )?(?:we|they|our team) (?:need|require)s?\b[^,.!?;]*|\bif (?:any )?(?:additional|more|further|other) (?:information|details|identifiers) (?:is|are) (?:needed|required|necessary)\b[^,.!?;]*|\bif you have (?:any )?(?:additional|more|further|other) (?:information|details|context)\b[^.!?;]{0,300}?\b(?:feel free|you (?:may|can)|(?:are|be) welcome)\b[^.!?;]*|\b(?:if you (?:need|require|want)|for) (?:any )?(?:additional|more|further) (?:information|details)\b[^.!?;]{0,300}?\b(?:see|visit|refer|consult|click|go to|please (?:review|view|read))\b'
+# Look ahead to the policy link. Only set aside the offer itself, so a request for details before the link still counts.
+IF_WE_NEED = r'\bif (?:[^,.!?;]{0,60}?\bor )?(?:we|they|our team) (?:reasonably )?(?:need|require)s?\b[^,.!?;]*|\bif (?:any )?(?:additional|more|further|other) (?:information|details|identifiers) (?:is|are) (?:needed|required|necessary)\b[^,.!?;]*|\bif you have (?:any )?(?:additional|more|further|other) (?:information|details|context)\b[^.!?;]{0,300}?\b(?:feel free|you (?:may|can)|(?:are|be) welcome)\b[^.!?;]*|\b(?:if you (?:need|require|want|would like|wish to (?:have|receive|obtain|know))|for) (?:any )?(?:additional|more|further) (?:information|details)\b(?=[^.!?;]{0,500}?\b(?:see|visit|refer|consult|click|go to|please (?:review|view|read))\b)'
 # ("Please review our policy" points to a page; "please provide your address so we can review your request" does not.)
 # ... and the same pointer the other way round: "please see our privacy policy for more information". Only where it ends
 # the sentence: "please see the attached form for further details and reply with your date of birth" still asks.
@@ -95,11 +333,18 @@ IF_WE_NEED += (r'|\b(?:see|visit|refer to|consult|review|view|read) (?:our|the)\
 NOTHING_FOUND = r'\b(?:processed|completed?)\b(?:(?!delet|remov|eras|suppress)[^!?]){0,80}?\b(?:(?:unable to|did not|could not|cannot) (?:find|locate)|found no)\b'
 # "It has not been processed yet" and "we need an additional 45 days" are not refusals: a sentence that says the
 # request is still open is set aside, and so is "if we are unable to verify it, we will write".
-STILL_OPEN_WORDS = r'\b(?:yet|pending|in progress|under review|being (?:processed|reviewed)|additional (?:time|\d+ (?:calendar |business )?days))\b'
+# Issue 199: in "the state does not, yet, have privacy regulations" the "yet" is about a law, not the request, so a
+# "yet" with a law close behind it does not count; "not deleted, yet, because it is in the queue" still says it is open.
+STILL_OPEN_WORDS = r'\b(?:yet(?![^.!?;]{0,40}\b(?:laws?|regulations?|legislation|statutes?)\b)|pending|in progress|under review|being (?:processed|reviewed)|additional (?:time|\d+ (?:calendar |business )?days))\b'
 STILL_OPEN = r'[^.!?;]*' + STILL_OPEN_WORDS + r'[^.!?;]*'
 # "Your request has been processed and your record will be removed within 30 days" is a promise, not a deletion:
 # nothing is gone yet, so the request stays open and is chased like any other.
-PROMISED = r'\b(?:processed|completed?)\b(?:(?!delet|remov|eras|suppress)[^!?]){0,120}?\b(?:if (?:present|found|it exists)|will be (?:deleted|removed|erased|suppressed)|(?:will|[\'’]ll|shall) (?:delete|remove|erase|suppress)|within \d+ (?:business |calendar |working )?days)\b'
+PROMISED = r'\b(?:processed|completed?|actioned)\b(?:(?!delet|remov|eras|suppress)[^!?]){0,120}?\b(?:if (?:present|found|it exists)|will be (?:deleted|removed|erased|suppressed)|(?:will|[\'’]ll|shall) (?:delete|remove|erase|suppress)|within \d+ (?:business |calendar |working )?days)\b'
+# "Your request has been processed to the extent we hold data about you" and "... completed, if we have any records" say
+# only what would have happened. Set aside from the claim to the condition, in the same sentence; "processed to the extent
+# required by law" holds nothing back and stays done.
+ONLY_IF_HELD = (r'\b(?:processed|completed?)\b[^.!?;]{0,80}?\b(?:if|to the extent(?: that)?) (?:any|there (?:is|are|was|were)|(?:we|they|it|our [\w-]+) '
+                r'(?:holds?|held|have|has|had|maintain\w*|stores?|stored|possess\w*|keeps?|kept|retain\w*))\b')
 # Issue 111: a deletion they cannot vouch for, that only may have happened, or that depends on whether they held anything
 # says nothing happened. "We cannot confirm that your data has been deleted", "it may have been removed" and "if we hold
 # any records, they have been deleted" are set aside to the end of their sentence; "we can confirm it has been deleted" stays.
@@ -123,11 +368,39 @@ DENIED = (r'\b(?:have|has|had|was|were|is|are) not (?:yet )?(?:been )?(?:deleted
           r'|\bnothing (?:was|has been|will be) (?:deleted|removed|erased|suppressed)\b')
 # "We cannot confirm whether we hold information under another email": a search they say may have missed you closes nothing.
 HEDGED = r'\b(?:cannot|can ?not|can[\'’]?t|could ?n[o\'’]?t|unable to|not able to)\b (?:confirm|say|tell|determine|rule out|guarantee)\b (?:whether|if)\b'
+# An empty result from one system is provisional if a search continues anywhere in the reply.
+SEARCH_CONTINUES = (r'\b(?:we(?: are|[\'’]re)|our team is) (?:still )?(?:checking|searching|investigating|reviewing)\b'
+                    # An offer such as "send us more details and we will check further" is conditional.
+                    r'|(?:^|(?<=[.!?;] ))we(?: will|[\'’]ll| continue to) (?:also |then |continue to )?(?:check|search|investigate|review)\b'
+                    # "If you believe this decision is in error, you may appeal ... We will review your concerns and respond in
+                    # writing" offers to hear an appeal (issue 199); it is not a search that goes on.
+                    r'(?! (?:your|the|any|this|that) (?:concerns?|appeals?|objections?|complaints?|disputes?)\b)'
+                    r'|\b(?:search|investigation|review) (?:continues|is (?:still )?(?:ongoing|in progress|underway))\b'
+                    r'|\b(?:request|case) (?:remains|is still) open\b')
+# "If you received an SMS on an Italian number, reply with that number. We will check which campaign it belongs to": a check
+# that waits for something you may send is an offer, not a search going on. It counts as an offer only when the sentence
+# just before asks you to send something to check (a number, an ID, details) and the check opens the next sentence. "If you
+# have questions, reply to this email. We will review the remaining systems" asks for nothing to check, so that search is
+# still going on, and so is "the details cannot be found. We will check our archives".
+# The thing to send must be what is sent: "send us your phone number", "reply to this email with that number". "Reply using
+# the link below" and "reply for more information" ask for nothing to check.
+# Keep the condition itself when setting the offer aside: it can say the case is still open. A direct demand,
+# or a check of other records that does not refer back to what the person might send, still counts.
+OFFER_TO_CHECK = (r'((?:^|(?<=[.!?;] ))if you\b[^.!?;]{0,200}?\b(?:send|reply|respond|share|provide|forward|give)'
+                  r'(?: (?:us|it|them|back)){0,2}(?: to (?:this|our|the) (?:e-?mail|address|message|team|mailbox))?(?: with)? '
+                  r'(?:your|the|that|this|those|these|its|their|any|a|an)(?: [\w\'’-]+){0,3}? '
+                  r'(?:(?:phone |mobile |telephone )?numbers?|identifiers?|ids?|handles?|details|information|screenshots?|urls?|links?|copy|(?:e-?mail|postal|street|home|mailing) address(?:es)?)\b'
+                  r'[^.!?;]{0,200}[.!?;] *)we(?: will|[\'’]ll) (?:also |then )?(?:check|search|investigate|review) '
+                  r'(?:(?:it|this|that|them|these|those)(?= *[.!?;]|$)|which campaign it belongs to\b'
+                  r'|our systems(?: and process your request for any matching records)?(?= *[.!;]|$))')
 # "We have no record of receiving your request" is about the letter, not the person; "if no records are found, there is
 # nothing to delete" says what would happen. Neither says they hold nothing on you.
 NO_RECORD_OF_US = r'\bno (?:records?|trace) of (?:(?:your|the|a|an|any|this|our) )?(?:receiv|request|e-?mail|letter|message|correspondence|previous|prior|earlier)\w*\b[^.!?;]*|\bif\b[^,.!?;]*'
-# "We did not find your request in our records" is about the letter too (issue 137).
-NO_RECORD_OF_US += r'|\b(?:did|do|have|has|could) not (?:find|found|locate|located) (?:your|the|this|that|our|a|an|any) (?:request|e-?mail|letter|message|correspondence|ticket|submission)\w*\b[^.!?;,]*'
+# "We did not find your request in our records" is about the letter too (issue 137). "Your email" is the letter
+# only when it is looked for in an inbox; "we could not find your email address" is about the person.
+NO_RECORD_OF_US += (r'|\b(?:did|do|have|has|could) not (?:find|found|locate|located) (?:your|the|this|that|our|a|an|any) '
+                    r'(?:request|e-?mail(?=s? (?:in|to|into) (?:our|the|this|that) (?:inbox|mailbox))|letter|message|correspondence|ticket|submission)\w*\b[^.!?;,]*')
+NO_RECORD_OF_US += r'|\bunable to (?:find|locate) (?:your|the|this|that|our|a|an|any) (?:request|e-?mail(?! address)|letter|message|correspondence|ticket|submission)\b[^.!?;,]*'
 # "Your data has been deleted. For any future request, please use our online form" says how to ask next time; the
 # deletion is the answer (PR 105).
 NEXT_TIME = r'\b(?:for|in|with) (?:any |all )?(?:future|further|other|new|subsequent|additional) (?:requests?|enquir\w*|inquir\w*|questions?|privacy matters)\b[^.!?;]*'
@@ -137,24 +410,116 @@ NEXT_TIME = r'\b(?:for|in|with) (?:any |all )?(?:future|further|other|new|subseq
 WILL_TELL = r'\b(?:will|[\'’]ll|shall) (?:send|e-?mail|notify|write|confirm|let you know|receive)\b[^.!?;]*'
 # An out-of-office note says "unable to respond" or "cannot process email" about the sender's week, not about the request.
 AUTOMATIC = r'(?:(?:re|fwd?|aw|tr) ?: ?)*(?:auto(?:matic)?[- ]?(?:reply|response)|out of (?:the )?office) ?:'
+# Separate thanks and optional offers from a new request for a postal identifier.
+IF_WE_NEED += (r'|\bthank(?:s| you) for (?:[\w-]+ ){0,4}?(?:additional|more|further) (?:information|details)\b'
+               r'|\bif you (?:would like us to investigate (?:this matter )?further|believe (?:that )?we hold other information),? please (?:could|can) you provide (?:some )?(?:additional|further) information\b'
+               r'|\bif you have not already done so, please provide [^.!?;]{1,90} as this may help us\b')
+# "Further information on your rights is available at ..." opens a sentence and points to a page, and "our previous request
+# for additional information was intended to help" explains an old demand. Neither asks for anything now.
+IF_WE_NEED += (r'|(?:^|(?<=[.!?;:] ))(?:additional|more|further) (?:information|details) (?:on|about|regarding|concerning)\b[^.!?;]{0,200}?\b(?:(?:is|are) available|(?:can|may) be (?:found|obtained))\b'
+               r'|\bour (?:previous|earlier|prior|initial) request for (?:additional|more|further) (?:information|details) was (?:only )?(?:intended|meant)\b')
+NEXT_TIME += r'|\bif you have (?:more than one|another|additional) e-?mail address\b[^.!?;]{0,200}?\b(?:web ?form|online form)\b'
+# "For more information, contact us" and "visit our site for more information about your rights" point somewhere; only
+# after a word that asks ("we must ask you for more information", "our request for more details") is it a demand. And
+# "if you have any questions or require additional information, contact us" offers it to you.
+ASKED_FOR = ''.join(r'(?<!\b' + word + ' )' for word in ('ask', 'asks', 'asked', 'asking', 'ask you', 'asks you', 'asked you', 'asking you',
+                                                          'request', 'requests', 'requested', 'requesting', 'wait', 'waiting', 'need'))
+IF_WE_NEED += (r'|(?:^|(?<=[.!?;:] ))for (?:any |some )?' + MORE + r'\b'
+               r'|\b(?=for )' + ASKED_FOR + r'for (?:any |some )?' + MORE + r'\b(?:(?= *(?:[.!?;,]|$))| (?:about|on|regarding|concerning|as to)\b[^,.!?;:]*)'
+               # The wish must be yours and for the information itself: "if you want us to delete it we need additional
+               # information" still asks.
+               r'|\b(?:if|should) you (?:have (?:any )?(?:further |additional |other |more )?(?:questions|concerns|queries|comments),? (?:or|and) )?'
+               r'(?:need|require|want|would like|wish(?: to (?:have|receive|obtain|know))?) (?:any |some )?' + MORE + r'\b')
+# A demand that waits on a condition of yours asks for nothing now (ASKS_FOR_MORE reads the demand alone). "Should you
+# nevertheless have reason to believe that we hold personal data relating to you, we would ask you to provide further
+# details" follows "we do not hold any personal data relating to you"; "if you believe this determination was made in
+# error, please respond with detailed information" invites an appeal; "if you have made a request to disclose
+# information, we require additional information" is about a request you did not make; "in some cases, we may require
+# additional information" says it might happen. Each is set aside to the end of its sentence; the first only where what it
+# asks for is more information in general: "if you believe we hold other information, please provide your postal address"
+# names the one detail they search on, and that is a demand. "If you want us to delete
+# it, we need additional information" still asks: wanting the deletion is the request itself.
+# To the end of the sentence, or to a new clause that may ask on its own: "..., and we need your phone number".
+NEW_CLAUSE = r',? (?:and|but|however) (?:we|you|please|our|kindly)\b'
+TO_THE_END = r'(?:(?!' + NEW_CLAUSE + r')[^.!?;])*'
+# The look ahead goes to the first giving word and then to what is asked: what follows a later giving word follows the
+# first one too, so it finds the same replies. Each part stops within a few hundred letters, so a sentence is read once
+# for each "if you believe" in it, not once for every giving word as well: "if you believe send" said a thousand times
+# with no full stop took two minutes.
+TO_GIVE = r'(?:(?!' + NEW_CLAUSE + r'|\b' + GIVE + r'\b)[^.!?;]){0,300}\b' + GIVE + r'\b'
+IF_WE_NEED += (r'|\b(?:if|should) you (?:nevertheless |still |do )?(?:have (?:any |good )?reason to (?:believe|think|suspect)|believe|think|suspect|feel)\b'
+               + r'(?=' + TO_GIVE + r'(?:(?!' + NEW_CLAUSE + r')[^.!?;]){0,300}?\b(?:further|additional|more|other|detailed|supporting) (?:details|information|evidence)\b)' + TO_THE_END
+               + r'|\bif you (?:have |had )?(?:made|submitted|sent|are making) (?:a |an )?requests? (?:to (?:disclose|know|access|receive|obtain)|for (?:access|disclosure|a copy))\b' + TO_THE_END
+               + r'|\b(?:in (?:some|certain|rare|limited) (?:cases|circumstances|instances)|where (?:necessary|needed|appropriate|required)|if (?:necessary|needed)|when (?:necessary|needed)|occasionally|sometimes),? '
+               r'(?:[\w-]+ ){0,2}?(?:may|might|could) (?:also )?(?:need|require|request|ask(?: you)? for)\b' + TO_THE_END)
+# An optional marketing unsubscribe link is separate from the privacy request. Leave any actual confirmation intact.
+UNSUBSCRIBE_OPTION = (r'\bif you (?:only )?(?:wish|want) to unsubscribe from (?:our )?marketing e-?mails?,? '
+                      r'you (?:may|can) (?:also )?use (?:this|the) (?:following )?link\b')
+# PR #267: "No records matching your request exist in our database. If you wish to provide a work email, respond to this
+# email or use the link below" offers a second search; the first one is answered. Only an offer to give another address is
+# set aside: a link to verify, confirm, complete or continue the request still has to be opened, whatever else the reply says.
+STILL_TO_DO = r'(?:verif(?:y|ied|ication)|confirm(?:ed|ation)?|validat(?:e|ion)|authenticat(?:e|ion)|complet(?:e|ed|ion)|continue|proceed|finish|finali[sz]e|process)'
+OTHER_EMAIL_OPTION = (r'\bif you (?:wish|want|would like|prefer) to (?:provide|give|send|submit|share|add)(?: us)?(?: with)? '
+                      r'(?:a|an|another|any other|other|additional|alternat(?:e|ive)) (?:[\w-]+ ){0,2}?e-?mail(?: address(?:es)?)?\b'
+                      r'(?:(?!\b' + STILL_TO_DO + r'\b)[^.!?;]){0,100}?\b(?:click|follow|open|use) (?:on )?(?:the|this) (?:following )?(?:link|button)\b'
+                      r'(?![^.!?;]{0,200}\b' + STILL_TO_DO + r'\b)')
+# "We cannot confirm that no personal data is stored" and "send your date of birth so we can verify that no data is held"
+# leave the search open. "We hereby confirm that no personal data is stored" still answers it.
+NO_RECORD_OF_US += (r'|\b(?:cannot|can ?not|can[\'’]?t|could ?n[o\'’]?t|unable to|not able to|so (?:that )?we can|before we can|in order to)\b (?:[\w-]+ ){0,2}?'
+                    r'(?:confirm|verify|guarantee|say|state|determine|establish|ensure) that no (?:personal )?(?:data|information|records?)\b[^.!?;]*')
+# "Your personal data is not subject to any processing activities" says nothing is done with the data. "Not subject to" is
+# a refusal when it is about the company or the request ("we are not subject to disclosure obligations", "your request is
+# not subject to further processing"), or when a law or a reason follows, so only this statement about your data is set aside.
+DATA_NOT_USED = (r'\byour (?:personal )?(?:data|information|details) (?:is|are) (?:currently |therefore )?not subject to (?:(?:any|further|such|our|automated) ){0,3}'
+                 r'(?:processing|direct marketing|marketing|disclosure|sale|sharing|profiling|transfers?)\b'
+                 r'(?![^.!?;]{0,120}\b(?:requests?|requirements?|obligations?|restrictions?|laws?|acts?|statutes?|regulations?|rights?|opt[- ]?outs?|gdpr|ccpa|cpra|because|since|under|pursuant)\b)')
+# "For additional information about our privacy practices and your privacy rights, please visit our privacy notice" tells you
+# where to read more, not where to ask. "... about how to submit a request, please see our privacy policy" and "please visit
+# our privacy policy to opt out" do send you there, and still count.
+POLICY_POINTER = (r'\bfor (?:any )?(?:additional|more|further) (?:information|details)(?: (?:about|on|regarding|concerning)\b'
+                  r'(?:(?!\b(?:submit\w*|opt(?:ing)?[- ]?out|exercis\w*|requests?|requesting|delet\w*|eras\w*|remov\w*|choices)\b)[^.!?;:]){0,200}?)?,? '
+                  r'please (?:visit|see|review|read|refer to|consult) our privacy (?:notice|policy|statement)\b'
+                  r'(?!(?: ?[:(<]* ?https?://\S+)?,? (?:to|and|or|where|which|for)\b)')
 # What a reply tells someone acting for another person ("if you are an authorized agent, send a power of attorney"):
 # you write for yourself, so it asks nothing of you. The whole sentence is set aside.
 FOR_AGENTS = r"(?:^|(?<=[.!?;]))[^.!?;]*\b(?:authori[sz]ed (?:agent|representative|by the consumer)|agent (?:acting|submitting)|on (?:the |a |another )?(?:consumer|person|individual|someone)['’]?s? behalf|act(?:ing)? on behalf of (?:the |a |another )?(?:consumer|person|individual|someone)|power of attorney|signed authori[sz]ation)\b[^.!?;]*"
-SET_ASIDE = {'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + WILL_TELL, 'refused': NOT_YET + '|' + STILL_OPEN,
-             'no_record': NO_RECORD_OF_US, 'use_form': NEXT_TIME, 'wants_id': FOR_AGENTS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS}
+# "Without identifiable information we are unable to locate your record" says what they lack; no search came up empty.
+NO_RECORD_OF_US += r'|(?:^|(?<=[.!?;:] ))without (?:any |the |this |that |such |your )?(?:[\w-]+ ){0,3}?(?:information|details|identifiers|data)\b[^.!?;]*'
+# A form's answers quoted back ("verification code 1234567 verified on ...") ask for no code: it was given already.
+# Where someone else's agent sends a request is no new address for yours.
+AGENTS_SEND_TO = r'\b(?:authori[sz]ed agent (?:requests?|submissions?)|(?:if you are|as) an authori[sz]ed agent)\b(?:[^.!?;]|\.(?=\w)){0,500}'
+CODE_GIVEN = r'\bverification code\W{1,4}\d{4,10} verified\b'
+SET_ASIDE = {'moved': AGENTS_SEND_TO, 'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + ONLY_IF_HELD + '|' + WILL_TELL, 'wants_id': FOR_AGENTS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS, 'refused': NOT_YET + '|' + STILL_OPEN,
+             'no_record': NO_RECORD_OF_US, 'use_form': NEXT_TIME + '|' + POLICY_POINTER + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
+SET_ASIDE['suppressed'] = SET_ASIDE['done'] + r'|\bwhether\b[^.!?;]*'
+# "No records match. To complete your request, click the link below": something is left for you to do, so it closes nothing.
+CLICK_TO_FINISH = (r'\bto (?:complete|finish|continue|process) your request\b[^.!?;]{0,80}?\b(?:click|follow|open|use) (?:on )?(?:the|this) (?:following )?(?:link|button)\b'
+                   r'|\b(?:click|follow|open|use) (?:on )?the (?:link|button) we (?:send|e-?mail)\b')
 # What rules a reading out wherever it is said in the reply. Both close a request, and a wrong close costs far more than a
 # reply left for you to read, so either one gives way to a denial or a hedge anywhere in it.
-NOT_IF = {'done': DENIED + '|' + HEDGED, 'no_record': HEDGED}
+NOT_IF = {'done': DENIED + '|' + HEDGED, 'no_record': HEDGED + '|' + SEARCH_CONTINUES + '|' + CLICK_TO_FINISH,
+          'suppressed': DENIED + '|' + HEDGED + r'|' + STILL_OPEN_WORDS
+                        + r'|\b(?:unsuccessful|failed|not (?:yet )?(?:been )?(?:blocked|opted out|successful))\b'
+                        + r'|' + SUPPRESSION + r'(?: of [^.!?;]{0,120}?)? *(?:\?|(?:only )?(?:if|once|when|after|unless)\b)'}
 # "Please reply within 15 days. If you do not, we will be unable to complete the request" warns of a refusal that has not
 # happened. NOT_YET stops at the comma, so the warning after it is set aside too, to the end of its sentence.
 # Only a missing answer from you or to them: "if you do not reside in California, we cannot" is a refusal and stays.
 # "Without your reply" warns only where it opens the sentence: "it was closed without a response and cannot be completed"
 # says it has already happened, and that is a refusal.
-IF_NO_ANSWER = (r'\bif (?:you|we) (?:do not|don\'?t|does not|doesn\'?t|did not|didn\'?t)(?:,| (?:reply|respond|verify|confirm|answer|complete|provide|hear|receive)\w*\b)'
+# "Failure to provide a state of residence will result in our denying the request" warns the same way.
+IF_NO_ANSWER = (r'\bfailure to (?:provide|reply|respond|verify|confirm|answer|complete|supply|send)\b|\bif you have not (?:yet )?(?:provided|replied|responded|verified|confirmed|supplied|sent)\b|\bif (?:you|we) (?:do not|don\'?t|does not|doesn\'?t|did not|didn\'?t)(?:,| (?:reply|respond|verify|confirm|answer|complete|provide|hear|receive)\w*\b)'
                 r'|\bif we (?:receive|hear) no\b|(?:^|(?<=[.!?;:])) *without (?:a|your) (?:reply|response)\b')
 IF_NO_ANSWER = '(?:' + IF_NO_ANSWER + r')[^.!?;]{0,200}'
-# The local part of a mailbox meant for privacy requests, when a reply lists one per team.
-PRIVACY_INBOX = r'(?:privacy|dpo|gdpr|ccpa|dsar|dsr|data[._-]?(?:protection|privacy|requests?)|opt-?out|removals?)[\w.+-]*@'
+# "No part of the request is declined", "nothing in this request was refused" and "none of your requests were rejected"
+# deny a refusal; "state the specific reason any part of the request is declined" asks about one (words a reply may quote
+# back). Each is taken out to the end of its sentence before a refusal is looked for. The denial stops at a comma or a new
+# clause: "none of it was kept, and your request has been declined" still refuses.
+REFUSED_WORD = r'(?:is|are|was|were|has been|have been|had been|will be) (?:refused|denied|declined|rejected)\b'
+NONE_REFUSED = (r'\b(?:no (?:part|portion|aspect|element)|nothing|none|not (?:one|any part))\b'
+                r'(?:(?!\b(?:and|but|however|so|because|although)\b)[^.!?;,]){0,80}?\b' + REFUSED_WORD
+                + r'|\b(?:state|explain|give|tell|provide|set out|specify|let (?:me|us) know)(?: (?:me|us))? (?:the |a |any )?(?:specific |exact )?reasons? (?:why |that )?'
+                r'(?:it|this|that|any part of [^.!?;,]{0,60}?|(?:the|your|this|my) (?:[\w-]+ ){0,2}?requests?) ' + REFUSED_WORD)
+NONE_REFUSED = '(?:' + NONE_REFUSED + r')[^.!?;]{0,200}'
 
 
 def set_aside(kind, flat):
@@ -163,14 +528,15 @@ def set_aside(kind, flat):
     square: that pattern looks ahead to the end of the sentence from every letter, so a long reply with no full stops
     (a table, a footer, a pasted log) held up everything behind it. Here each sentence is asked once where its last
     still-open word is; before that word the pattern always matches where it stands, and after it only a "once ..."
-    clause can. A warning about a missing answer (IF_NO_ANSWER) is taken out first; it starts at a fixed phrase and
-    stops within its sentence, so it adds no square time."""
-    if kind == 'done':  # a sentence about a sale opt-out alone says nothing was deleted (issue 136)
+    clause can. A warning about a missing answer (IF_NO_ANSWER), a refusal denied or asked about (NONE_REFUSED) and data
+    that nothing is done with (DATA_NOT_USED) are taken out first; each starts at a fixed phrase and stops within its
+    sentence, so they add no square time."""
+    if kind in ('done', 'suppressed'):  # a sale opt-out alone leaves the deletion open (issue 136)
         flat = ''.join(piece for piece in re.split('(' + LIST_SENTENCE + ')', flat)
                        if not (re.search(SALE_ONLY, piece) and not re.search(DELETION_WORDS, piece)))
     if kind != 'refused':
         return re.sub(SET_ASIDE[kind], ' ', flat)
-    flat = re.sub(IF_NO_ANSWER, ' ', flat)
+    flat = re.sub(DATA_NOT_USED, ' ', re.sub(NONE_REFUSED, ' ', re.sub(IF_NO_ANSWER, ' ', flat)))
     either, not_yet, out = re.compile(SET_ASIDE['refused']), re.compile(NOT_YET), []
     for piece in re.split(r'([.!?;])', flat):
         last, at = max((found.start() for found in re.finditer(STILL_OPEN_WORDS, piece)), default=-1), 0
@@ -224,27 +590,71 @@ def share(state):  # what you taught it, with nothing about you in it; post it a
 READ_LIMIT = 100000
 
 
-def classify(text, learned=()):
+def short_answer(text, letter, company):
+    """Two brief replies from issue 199. A question, condition or promise alongside them leaves the request open."""
+    if not (letter or company):
+        return
+    # The inbox includes the subject. After without_our_words takes out our subject, its closing bracket remains.
+    statement = re.sub(r'^(?:re: )?(?:(?:\[?req-[0-9a-f]{8}\]?|\]) )?(?:thank you for contacting us[.!] )?', '', text)
+    if statement.endswith(('.', '!')):
+        statement = statement[:-1]
+    # "No one has processed ..." and a different company's reply cannot settle this request.
+    sender, processed, rest = statement.partition(' has processed your data deletion request')
+    if processed and not rest and company:
+        name = inbound.core_name(company)
+        if sender == company.lower().replace('’', "'") or (len(name) >= 5 and sender == name):
+            return 'done'
+    # Read the exact name we sent, even if the profile has changed since. A ticket, an account or somebody
+    # else missing from their database says nothing about you. No name goes into a taught or shared rule.
+    if letter and statement.startswith('we do not have '):
+        listed = re.search(r'(?m)^  Full legal name: (.+)$', letter)
+        if listed:
+            full_name = listed[1].lower().replace('’', "'")
+            if statement in (f'we do not have {article} {full_name} in our database' for article in ('a', 'an')):
+                return 'no_record'
+
+
+def classify(text, learned=(), *, letter='', company=''):
     flat = re.sub(NOT_ASKED, ' ', re.sub(NOT_NEEDED, ' ', ' '.join(str(text).lower().split())))
     said = {}
 
     def words_for(kind):  # the reply as a rule for this meaning reads it, or None where something in it rules the meaning out
         if kind not in said:
-            said[kind] = None if kind in NOT_IF and re.search(NOT_IF[kind], flat) else set_aside(kind, flat) if kind in SET_ASIDE else flat
+            checked = re.sub(OFFER_TO_CHECK, r'\1', flat) if kind == 'no_record' and 'if you' in flat else flat
+            said[kind] = None if kind in NOT_IF and re.search(NOT_IF[kind], checked) else set_aside(kind, flat) if kind in SET_ASIDE else flat
         return said[kind]
     def built_in():
+        fallback = 'unclear'
         for kind, pattern in REPLY_RULES:
             if words_for(kind) is not None and re.search(pattern, words_for(kind)):
-                return 'received' if kind == 'refused' and re.match(AUTOMATIC, flat) else kind  # an automatic reply refuses nothing
-        return 'unclear'
+                if kind == 'received':
+                    fallback = kind
+                    break
+                if kind == 'refused' and re.match(AUTOMATIC, flat):  # an automatic reply refuses nothing
+                    return 'received'
+                return 'done' if kind == 'suppressed' else kind
+        outcome = short_answer(flat, letter, company)
+        return outcome if outcome and words_for(outcome) == flat else fallback
     # A rule someone taught is checked first, against the same words as the built-in rule for its meaning: a taught
     # "has been deleted" must not bring back what the safeguards above took out (issue 111). A taught rule that closes
     # the request gives way when the built-in rules find a demand, a refusal or a bounce in the same reply: one taught
     # phrase applies to every broker, and a reply that asks for an ID must never close a request because it also
     # carries the taught words.
-    for kind, phrase in list(learned) + LEARNED:
+    # The first taught rule that matches decides. A person's own rules come before the shared ones, newest first: teach()
+    # moves a re-taught phrase to the end, so a later correction is read before an older, broader rule (issue 199, PR
+    # #248). The shared list keeps learned.json's order. In each list a taught receipt is tried last: "replies to this
+    # automated message are not reviewed" must not hide "please use our online privacy request form" in the same reply,
+    # whichever was added first (sorted() keeps every other rule where it was).
+    def receipts_last(rules):
+        return sorted(rules, key=lambda rule: rule[0] == 'received')
+    for kind, phrase in [*receipts_last(reversed(learned)), *receipts_last(LEARNED)]:
         if kind in MEANING and phrase in (words_for(kind) or ''):
             if kind in SETTLED and built_in() in HOLDS_OPEN:
+                return built_in()
+            # A taught receipt gives way to a new address or a bounce (issue 173): "does not constitute confirmation" closed
+            # AmeriList's "you have reached the incorrect email address", so the letter never went to the address it named.
+            # Only these two: a receipt taught over a misread refusal or "use our form" must keep fixing that misread.
+            if kind == 'received' and built_in() in ('moved', 'bounced'):
                 return built_in()
             return kind
     return built_in()
@@ -419,7 +829,8 @@ def read_reply(state, ref, text, links=None):
         tracker.mark_sent(state, [ref])
         noted = ' (It was still down as not sent. Their reply says it reached them, so it is recorded as sent now.)'
     theirs = without_our_words(text, our_letters(state, request))
-    broker, kind = state['brokers'][request['broker']], classify(theirs, state.get('learned', ()))
+    broker = state['brokers'][request['broker']]
+    kind = classify(theirs, state.get('learned', ()), letter=request['body'], company=broker['name'])
     if kind == 'click_link' and re.search(SURVEY, theirs, re.I):
         kind = 'unclear'
     if kind == 'click_link' and form_not_confirm(state, request, theirs, text, links):
@@ -451,7 +862,7 @@ def read_reply(state, ref, text, links=None):
     if out_of_date:  # what they say now replaces it; it is set aside, never counted as sent
         records.clear_mail(state, lambda item: item['ref'] == ref, sent=False)
     if moved:  # only an address on the broker's own domain is believed; anything else could be anyone
-        broker['email'] = moved
+        roster.move(broker, moved)
         mine = person.for_broker(profile, broker)
         if request.get('via') == 'form':
             request.pop('via', None)

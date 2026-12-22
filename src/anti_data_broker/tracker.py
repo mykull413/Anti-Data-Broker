@@ -415,7 +415,7 @@ def write_again(state, ref, address=''):
             raise errors.Oops('That is your own address. Type the broker\'s.')
         if found != broker.get('email', '').lower():
             records.log(request, 'Their address changed from ' + (broker.get('email') or 'none') + ' to ' + found + '.')
-            broker['email'] = found
+            roster.move(broker, found)
     if not broker.get('email'):
         raise errors.Oops(broker['name'] + ' has no email address on record. Type the address to write to.')
     profile = person.for_broker(person.need_profile(state), broker)

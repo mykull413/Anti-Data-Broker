@@ -21,12 +21,28 @@ def by_hand(key):
     return key.startswith('me-')
 
 
+def move(broker, address):
+    """Write to this broker at another address from now on: one they named in a reply, or one you typed. What the list gave
+    is kept beside it, so the next reading of the list does not put the old address back (see take)."""
+    broker.setdefault('moved_from', broker.get('email') or '')
+    broker['email'] = broker['moved_to'] = address
+    if broker['moved_from'].lower() == address.lower():  # back at the address the list gives
+        del broker['moved_from'], broker['moved_to']
+
+
 def take(state, found):
     found = {key: broker for key, broker in found.items() if not by_hand(key)}
     added = sum(1 for key in found if key not in state['brokers'])
     mine = {broker['email']: key for key, broker in state['brokers'].items() if by_hand(key) and broker.get('email') and not broker.get('unseen')}
     named = {broker['name'].lower(): key for key, broker in state['brokers'].items() if by_hand(key) and not broker.get('unseen')}
-    for key, broker in found.items():
+    dead_ends = {(request['broker'], request.get('bounced_to')) for request in state['requests'].values()}
+    for key, broker in list(found.items()):
+        existing = state['brokers'].get(key, {})
+        if existing.get('moved_to') and (key, existing['moved_to']) not in dead_ends and (broker.get('email') or '').lower() == existing.get('moved_from', '').lower():
+            broker = found[key] = {**broker, 'email': existing['moved_to']}  # the list still gives the address you moved from
+        else:  # the list changed the address itself, or the newer one is dead: the list is believed again
+            existing.pop('moved_from', None)
+            existing.pop('moved_to', None)
         if key not in state['brokers'] and broker.get('email') in mine:  # a list now has one you added: yours stays, and it is not written to twice
             broker = {**broker, 'same_as': mine[broker['email']]}
         elif key not in state['brokers'] and broker['name'].lower() in named:

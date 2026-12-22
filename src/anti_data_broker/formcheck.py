@@ -448,7 +448,8 @@ def html_form_fields(page):
     labelled = any(label for label, _ in controls)
     musts, fields, seen = reader.musts.get(number, set()), [], set()
     for label, control in controls:
-        marked = 'required' in control or control.get('aria-required') == 'true' or field_name(control.get('name', '')).lower() in musts
+        # Some forms mark a must only with the class "required" (class="textbox required").
+        marked = 'required' in control or control.get('aria-required') == 'true' or 'required' in (control.get('class') or '').lower().split() or field_name(control.get('name', '')).lower() in musts
         if labelled and not label and not marked:
             continue  # a box nobody can see the question for, and nobody must fill, is a trap for robots
         label = label or control.get('name', '')

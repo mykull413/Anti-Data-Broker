@@ -97,7 +97,7 @@ def undo(state, which):
     if not old['skipped']:
         roster.read_again(state, [key])
     if old['email']:
-        state['brokers'][key]['email'] = old['email']
+        roster.move(state['brokers'][key], old['email'])
     for request in old['requests'].values():
         records.log(state['requests'][request['ref']], 'Undone: you had ' + WHAT.get(entry['what'], entry['what']) + '.')
     entry['undone'] = int(clock.now())
