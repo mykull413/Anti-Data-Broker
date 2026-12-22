@@ -4,8 +4,10 @@ import base64
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
+import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
@@ -346,10 +348,27 @@ class InstallTests(FdbCase):
         self.assertEqual((manifest['name'], manifest['type'], manifest['allowed_extensions']), ('anti_data_broker', 'stdio', [tbridge.ADDON_ID]))
         self.assertIn('tbhost', Path(manifest['path']).read_text(encoding='utf-8'))
 
+    @unittest.skipUnless(os.name == 'nt', 'a batch file')
+    def test_thunderbird_can_start_the_program_from_any_folder(self):
+        for name in ('Jos\u00e9 \u0141ukasz', '100% mine (1)'):
+            home = Path(self.folder.name, name)
+            home.mkdir()
+            ping = io.BytesIO()
+            tbridge.write_frame(ping, {'type': 'ping', 'id': 7})
+            with mock.patch.dict(os.environ, {'FDB_HOME': str(home)}):
+                script = tbridge.host_script()
+            done = subprocess.run('cmd.exe /d /s /c ""' + str(script) + '""', input=ping.getvalue(), capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(tbridge.read_frame(io.BytesIO(done.stdout)), {'id': 7, 'pong': True}, done.stderr)
+            self.assertTrue((home / 'logs' / 'thunderbird.log').is_file(), 'it found this copy\'s own data folder')
+
 
 NODE_TEST = r'''
-const {makeBridge} = require(process.argv[1]);
-const calls = [], posted = [];
+// Run as a plain script, as Thunderbird runs it. require() would go by any package.json in a folder above this one: with
+// "type": "module" there, newer Node loads the file as a module, and makeBridge is not handed over.
+const box = {exports: {}};
+new Function('module', require('fs').readFileSync(process.argv[1], 'utf8'))(box);
+const {makeBridge} = box.exports;
+const calls = [], posted = [], busy = JSON.parse(process.argv[2] || '{}');
 let listener = null, disconnect = null;
 const host = (m) => {
   posted.push(m);
@@ -359,7 +378,8 @@ const host = (m) => {
   if (m.type === 'mail') reply.read = m.items.length;
   if (m.type === 'outgoing') reply.letter = posted.filter((p) => p.type === 'outgoing').length === 1 ? {ref: 'req-1', label: 'request', to: 'privacy@broker.example', identity: 'me@x.example', subject: 's', body: 'b'}
                                          : posted.filter((p) => p.type === 'outgoing').length === 2 ? {ref: 'req-2', label: 'request', to: 'privacy@broker.example', identity: 'nobody@x.example', subject: 's', body: 'b'} : null;
-  if (m.type === 'sent') reply.ok = true;
+  if (m.type === 'sent' || m.type === 'send_failed') reply.ok = true;
+  if (busy[m.type] > 0) { busy[m.type]--; for (const k of Object.keys(reply)) if (k !== 'id') delete reply[k]; reply.error = 'Another run of this tool is still working'; }
   Promise.resolve().then(() => listener(reply));
 };
 const record = (name, value) => (...args) => { calls.push(name); return Promise.resolve(typeof value === 'function' ? value(...args) : value); };
@@ -380,7 +400,8 @@ for (const name of ['setTimeout', 'setInterval', 'clearInterval', 'clearTimeout'
   const real = global[name];
   global[name] = function (...args) { if (this !== undefined && this !== global) throw new TypeError(name + ' called on an object that does not implement interface Window'); return name === 'setTimeout' ? real(args[0], 0) : name === 'setInterval' ? 0 : undefined; };
 }
-makeBridge(api).start().then(() => {
+const over = async () => { const end = Date.now() + 20000; while (Date.now() < end && !posted.some((p) => p.type === 'done')) await new Promise((next) => setImmediate(next)); };
+makeBridge(api).start().then(over).then(() => {
   console.log(JSON.stringify({calls, known: posted.find((p) => p.type === 'known').items, posted: posted.filter((p) => !p.stage).map((p) => Object.assign({}, p, {items: p.items && p.items.length}))}));
 });
 '''
@@ -403,6 +424,16 @@ class AddonTests(FdbCase):
         self.assertIn('no account', result['posted'][8]['error'])
         self.assertEqual(result['calls'].count('compose.sendMessage'), 1, 'the letter from an identity it does not have is never sent')
         self.assertFalse([c for c in result['calls'] if c.startswith('FORBIDDEN')], 'nothing but reading and sending')
+
+    def test_the_add_on_asks_again_while_the_tool_is_busy(self):
+        if not shutil.which('node'):
+            self.skipTest('node is not installed')
+        done = subprocess.run(['node', '-e', NODE_TEST, str(ADDON / 'background.js'), json.dumps({'hello': 2, 'sent': 3})], capture_output=True, text=True, encoding='utf-8', timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        result = json.loads(done.stdout)
+        kinds = [p['type'] for p in result['posted']]
+        self.assertEqual(kinds, ['hello'] * 3 + ['begin', 'report', 'known', 'mail', 'outgoing'] + ['sent'] * 4 + ['outgoing', 'send_failed', 'done'])
+        self.assertEqual(result['calls'].count('compose.sendMessage'), 1, 'told four times, sent once')
 
 
 class SetupWaitTests(BridgeCase):

@@ -11,6 +11,8 @@ const HOST = 'anti_data_broker';
 const DAY = 86400000;
 const BATCH = 10;
 const PAUSE = 2000; // between letters, as when the tool sends through Gmail
+const AGAIN = 30000; // the tool was busy (a daily run can take minutes): how long until it is asked again
+const TELLS = 10; // how often it is told that a letter went, before giving up
 const LISTEN = 30000; // how often it asks the tool whether you pressed Check inbox or Send: on this computer only
 const ADDRESS = /^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$/;
 
@@ -19,7 +21,7 @@ function makeBridge(api, timers) {
   timers = timers || {setTimeout: (f, ms) => setTimeout(f, ms), setInterval: (f, ms) => setInterval(f, ms),
                       clearInterval: (id) => clearInterval(id), clearTimeout: (id) => clearTimeout(id)};
   const said = (problem) => String((problem && problem.message) || problem) + (problem && problem.stack ? ' | ' + problem.stack : '');
-  let port = null, nextId = 1, setup = null, retry = 5000, busy = false, again = false, every = null, soon = null, listen = null;
+  let port = null, nextId = 1, setup = null, retry = 5000, busy = false, again = false, every = null, soon = null, listen = null, starting = null;
   const waiting = new Map();
 
   // A call into Thunderbird that never answers is reported by name, instead of stopping every round after it.
@@ -52,7 +54,7 @@ function makeBridge(api, timers) {
       waiting.clear();
       if (every) { timers.clearInterval(every); every = null; }
       if (listen) { timers.clearInterval(listen); listen = null; }
-      timers.setTimeout(start, retry);
+      startIn(retry);
       retry = Math.min(retry * 2, 30 * 60000);
     });
   }
@@ -84,11 +86,23 @@ function makeBridge(api, timers) {
     }
   }
 
+  // Try to start again after a while. One try waits at a time.
+  function startIn(ms) {
+    if (starting) return;
+    starting = {};
+    timers.setTimeout(() => { starting = null; start(); }, ms);
+  }
+
   async function start() {
+    if (setup) return;
     try {
-      connect();
+      if (!port) connect();
       const answer = await hello();
-      if (answer.error) { console.warn('Anti Data Broker:', answer.error); return; }
+      if (answer.error) { // busy, or not set up yet: without another try nothing is read or sent until Thunderbird restarts
+        console.warn('Anti Data Broker:', answer.error);
+        startIn(AGAIN);
+        return;
+      }
       setup = answer; retry = 5000;
       every = timers.setInterval(cycle, (setup.minutes || 10) * 60000);
       listen = timers.setInterval(wake, setup.listen || LISTEN);
@@ -96,6 +110,7 @@ function makeBridge(api, timers) {
     } catch (problem) {
       console.warn('Anti Data Broker could not start:', problem);
       await ask('report', {error: 'start: ' + said(problem).slice(0, 1500)});
+      if (!setup) startIn(AGAIN);
     }
   }
 
@@ -218,33 +233,45 @@ function makeBridge(api, timers) {
 
   const pause = (ms) => new Promise((done) => timers.setTimeout(done, ms));
 
+  // Tell the tool what became of a letter. When it is too busy to write that down, or was just restarted, it is told
+  // again: a letter that went and is not recorded would hold up the rest, and could be sent twice.
+  async function tell(type, body) {
+    let answer = await ask(type, body);
+    for (let n = 1; answer.ok === undefined && n < TELLS; n++) {
+      await pause(AGAIN);
+      answer = await ask(type, body);
+    }
+    return answer.ok === true;
+  }
+
   async function sendAll() {
-    if (!setup.addresses.some((a) => a.main)) return;
+    const addresses = setup.addresses; // kept: the connection may drop and start again meanwhile
+    if (!addresses.some((a) => a.main)) return;
     for (;;) {
       const answer = await ask('outgoing');
       if (answer.error || !answer.letter) return;
-      if (!(await send(answer.letter))) return;
+      if (!(await send(answer.letter, addresses))) return;
       await pause(PAUSE);
     }
   }
 
-  async function send(letter) {
-    const failed = async (error) => { await ask('send_failed', {ref: letter.ref, label: letter.label, error}); return false; };
-    const identity = setup.addresses.find((a) => a.email === String(letter.identity || '').toLowerCase());
+  async function send(letter, addresses) {
+    const failed = async (error) => { await tell('send_failed', {ref: letter.ref, label: letter.label, error}); return false; };
+    const identity = addresses.find((a) => a.email === String(letter.identity || '').toLowerCase());
     if (!identity) return failed('Thunderbird has no account for ' + letter.identity + '.');
     if (!ADDRESS.test(String(letter.to || ''))) return failed('The address to write to is not one email address.');
     const details = {identityId: identity.identityId, to: [letter.to], subject: String(letter.subject || ''),
                      isPlainText: true, plainTextBody: String(letter.body || '')};
     if (letter.from && String(letter.from).toLowerCase() !== identity.email) details.from = letter.from;
-    let tab;
+    let tab, done;
     try {
       tab = await api.compose.beginNew(details);
       try { await api.windows.update(tab.windowId, {state: 'minimized'}); } catch (ignored) { /* it is sent either way */ }
-      const done = await api.compose.sendMessage(tab.id, {mode: 'sendNow'});
-      return (await ask('sent', {ref: letter.ref, label: letter.label, headerMessageId: (done && done.headerMessageId) || ''})).ok !== false;
+      done = await api.compose.sendMessage(tab.id, {mode: 'sendNow'});
     } catch (problem) {
       return failed(String((problem && problem.message) || problem));
     }
+    return tell('sent', {ref: letter.ref, label: letter.label, headerMessageId: (done && done.headerMessageId) || ''});
   }
 
   function newMail() {

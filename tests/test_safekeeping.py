@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import time
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -103,6 +104,34 @@ class SafekeepingTests(FdbCase):
         storage.save(self.state)
         self.assertEqual(Path(self.folder.name, 'state.bak').read_bytes(), first)
         self.assertNotEqual(Path(self.folder.name, 'state.json').read_bytes(), first)
+
+    def test_a_save_waits_while_something_else_has_the_file_open(self):
+        real, refused = storage.os.replace, []
+
+        def held_twice(*args):
+            if len(refused) < 2:
+                refused.append(1)
+                raise PermissionError(13, 'held')
+            return real(*args)
+
+        self.person()
+        with mock.patch.object(storage.os, 'replace', held_twice), mock.patch.object(storage.time, 'sleep'):
+            storage.save(self.state)
+        self.assertEqual((len(refused), storage.load()['profile']), (2, self.state['profile']))
+        with mock.patch.object(storage.os, 'replace', side_effect=PermissionError(13, 'held')), mock.patch.object(storage, 'HELD_WAIT', 0):
+            self.assertRaises(PermissionError, storage.save, self.state)  # held for good: said, never taken as saved
+
+    @unittest.skipUnless(os.name == 'nt', 'only Windows refuses to replace an open file')
+    def test_a_save_gets_through_once_windows_lets_go(self):
+        self.person()
+        storage.save(self.state)
+        reader = open(Path(self.folder.name, 'state.json'), encoding='utf-8')
+        timer = threading.Timer(0.4, reader.close)
+        timer.start()
+        self.addCleanup(timer.join)
+        self.state['mark'] = 'saved'
+        storage.save(self.state)
+        self.assertEqual(storage.load()['mark'], 'saved')
 
     def test_a_damaged_state_file_is_never_a_stack_trace_and_never_thrown_away(self):
         self.sent_request()

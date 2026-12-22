@@ -497,8 +497,11 @@ def host_script():
     where = folder()
     where.mkdir(parents=True, exist_ok=True)
     script = where / 'thunderbird_host.bat'
-    lines = ['@echo off', 'set "FDB_HOME=' + str(storage.home()) + '"',
-             '"' + str(winsys.python(windowless=False)) + '" -I "' + str(winsys.launcher()) + '" tbhost']
+    # A batch file is read in the PC's old code page unless told otherwise, which garbles a folder such as "José"; and
+    # a % in it stands for a variable unless doubled.
+    plain = lambda path: str(path).replace('%', '%%')
+    lines = ['@echo off', 'chcp 65001 >nul <nul', 'set "FDB_HOME=' + plain(storage.home()) + '"',
+             '"' + plain(winsys.python(windowless=False)) + '" -I "' + plain(winsys.launcher()) + '" tbhost']
     script.write_bytes(('\r\n'.join(lines) + '\r\n').encode('utf-8'))
     return script
 

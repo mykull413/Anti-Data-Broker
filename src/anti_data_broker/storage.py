@@ -58,6 +58,24 @@ def home():
     return path
 
 
+HELD_WAIT = 10  # seconds a file that something else has open is tried again
+
+
+def patiently(action):
+    """Do something to a file, trying again while Windows refuses it (PermissionError). It refuses to replace a file that
+    anything else has open, even only to read it: the dashboard, the Thunderbird bridge, a virus scanner or a backup. A
+    save given up at once could forget a letter that just went out, and it would go out twice."""
+    until, pause = time.monotonic() + HELD_WAIT, 0.02
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if time.monotonic() >= until:
+                raise
+        time.sleep(pause)
+        pause = min(pause * 2, 0.5)
+
+
 def load():
     """Your state, as the last run left it. A file that is there but cannot be read is never treated as a fresh start:
     that would forget every letter that went out, and write them all again."""
@@ -65,7 +83,7 @@ def load():
     if not file.exists():
         return {'profile': None, 'brokers': {}, 'requests': {}}
     try:
-        state = json.loads(file.read_text(encoding='utf-8'))
+        state = json.loads(patiently(lambda: file.read_text(encoding='utf-8')))
     except ValueError:
         state = None
     if not isinstance(state, dict):
@@ -91,15 +109,16 @@ def damaged(file, backup):
 def save(state):
     file = home() / 'state.json'
     temp = file.with_suffix('.tmp')
-    temp.touch(mode=0o600)  # closed before anything is in it, not after
+    patiently(lambda: temp.touch(mode=0o600))  # closed before anything is in it, not after
     only_you(temp, 0o600)
-    temp.write_text(json.dumps(state, indent=1, ensure_ascii=False), encoding='utf-8')
+    text = json.dumps(state, indent=1, ensure_ascii=False)
+    patiently(lambda: temp.write_text(text, encoding='utf-8'))
     if file.exists():  # the state as it was before this save: the way back if this file is ever damaged
         backup = file.with_suffix('.bak')
-        backup.touch(mode=0o600)
+        patiently(lambda: backup.touch(mode=0o600))
         only_you(backup, 0o600)
-        shutil.copyfile(file, backup)
-    os.replace(temp, file)
+        patiently(lambda: shutil.copyfile(file, backup))
+    patiently(lambda: os.replace(temp, file))
     pages.refresh_pages(state)
 
 
