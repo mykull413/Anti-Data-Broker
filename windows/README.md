@@ -82,6 +82,7 @@ Some brokers only take requests through a form on their website. The **Form Subm
    
    The tool keeps it up to date, so you never load it again. No extension? Drag the **Fill this form** bookmark instead.
 2. Press **Open Form**, then click the browser button. Your details go in, and the button knows which broker it is, even when the form is on another company's site. Anything left for you is outlined orange and listed in a small box.
+   - If their reply names a form on a site the program does not know, it is shown next to their own link, with a warning. Check that the page names the broker before you fill it in. If the only link found is their privacy policy or home page, the program says so.
    - If the form sits in a box from another site, the small box offers **Fill in the box from** that site. Your browser asks once if you allow it; after that, boxes from that site fill in like any other form. Allow it only for a form you want filled in. You can take it back on your browser's extensions page. Some boxes, such as Zapier's, can only be opened in a tab of their own: press **Open that box in a tab of its own**, then click the browser button there.
    - The email box gets the sending address, so their reply and any "confirm your email" land in the mailbox the tool reads.
    - The request text, in the form's message box, names your other addresses and asks them to search for and delete records under those too.

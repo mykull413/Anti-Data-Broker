@@ -470,7 +470,9 @@ def confirm_queue(state, rows):
 def warned(state, ref):
     """What was found ahead of you for one form: warnings from its page, and a better address after a bounce."""
     request = state['requests'].get(ref) or {}
-    return {'warnings': [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS],
+    unsure = formwatch.not_a_form(state, request) if request and not request.get('named_form') else ''
+    return {'warnings': [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS] + ([unsure] if unsure else []),
+            'named': request.get('named_form', ''),
             'better': request.get('better_address', ''), 'dead': records.dead_address(state, request) if request else ''}
 
 
@@ -1112,6 +1114,9 @@ function queue(){
   const wrong=wrongMenu(e);
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{skipped.add(e.ref);queue()};
   row.append(opener,done,skip,wrong);box.append(row);
+  if(/^https:\/\//i.test(e.named||'')){let host='';try{host=new URL(e.named).hostname}catch(x){}
+    const a=el('a',{className:'btn',href:e.named,target:'_blank',rel:'noopener noreferrer',title:e.named,textContent:'Open the Form at '+host});a.onclick=opener.onclick;
+    box.append(el('div',{className:'small',style:'color:var(--warn);margin:4px 0 2px',textContent:'⚠ Their reply sends you to a form on another site, '+host+'. It is probably the right one, but the program does not know that site: check that the page names '+e.company+' before you fill it in.'}),el('div',{className:'row small'},a))}
   if(e.better){const b=el('button',{textContent:'Write again to '+e.better});b.onclick=()=>go('again',{ref:e.ref,address:e.better},e.company+': send your letter by email to '+e.better+' instead? It goes when you press Send.');
     box.append(el('div',{className:'row small'},el('span',{textContent:'Their website gives a privacy address: '}),b))}
   const chips=el('div',{className:'chips'});

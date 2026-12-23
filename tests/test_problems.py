@@ -97,6 +97,51 @@ class ProblemsTest(FdbCase):
         request['log'].append('2026-12-18  Form submitted. They have until 2027-02-01.')
         self.assertEqual(replies.read_reply(self.state, request['ref'], self.ASKS_FOR_FORM)['kind'], 'click_link', 'the form went in: this is about it')
 
+    PORTAL = ('To delete your personal information, please submit your request through our online portal: %s To learn more, please review '
+              'our privacy policy: https://www.broker1.example.com/privacy-policy')
+
+    def test_a_form_at_a_privacy_form_service_beats_their_policy(self):
+        portal = 'https://broker1.bigidprivacy.cloud/consumer/#/AbC123/1'
+        request = self.sent_request()
+        replies.read_reply(self.state, request['ref'], self.PORTAL % portal)
+        self.assertEqual((request['form_url'], request.get('named_form')), (portal, None), 'with the part after "#", which is the page itself')
+        page = '<p>Submit a request in our <a href="' + portal + '">privacy portal</a> or read <a href="/privacy-policy#top">this</a>.</p>'
+        self.assertEqual(formcheck.form_on_page(page, 'https://www.broker1.example.com/privacy-policy', self.state['brokers'][request['broker']]), portal)
+
+    def test_a_form_on_an_unknown_site_is_shown_and_not_taken_for_theirs(self):
+        request = self.sent_request()
+        self.state['brokers'][request['broker']]['rights_url'] = 'https://www.broker1.example.com/privacy-policy'
+        other = 'https://forms.elsewhere.example.net/r/12'
+        found = replies.read_reply(self.state, request['ref'], self.PORTAL % other)
+        self.assertIn(other, found['meaning'])
+        self.assertEqual((request.get('form_url'), request['named_form']), (None, other))
+        self.assertEqual((dashboard.warned(self.state, request['ref'])['named'], dashboard.warned(self.state, request['ref'])['warnings']), (other, []))
+        request.pop('named_form')
+        self.assertIn('privacy policy, not a form', dashboard.warned(self.state, request['ref'])['warnings'][0])
+        for link in ('https://optout.networkadvertising.org/', 'https://www.linkedin.com/company/x', 'https://forms.elsewhere.example.net/unsubscribe'):
+            request = self.sent_request()
+            replies.read_reply(self.state, request['ref'], self.PORTAL % link)
+            self.assertNotIn('named_form', request, link)
+
+    def test_a_link_with_only_its_words_in_the_mail_counts_by_those_words(self):
+        request = self.sent_request()
+        other = 'https://forms.elsewhere.example.net/r/12'
+        replies.read_reply(self.state, request['ref'], 'We cannot take requests by email. Please complete our web form to delete your data.',
+                           links=[('https://www.elsewhere.example.net/', 'Our website'), (other, 'Privacy Request Form')])
+        self.assertEqual(request['named_form'], other)
+
+    def test_a_reply_read_before_the_rules_got_better_is_read_again_once(self):
+        request = self.sent_request()
+        self.state['brokers'][request['broker']]['rights_url'] = 'https://www.broker1.example.com/privacy-policy'
+        portal = 'https://broker1.bigidprivacy.cloud/consumer/#/AbC123/1'
+        raw = ('From: privacy@broker1.example.com\nSubject: Re: ' + request['ref'] + '\nMessage-ID: <m2@broker1.example.com>\n\n' + self.PORTAL % portal).encode()
+        keep.keep(self.state, request['ref'], raw, ident='<m2@broker1.example.com>', kind='use_form', how='domain')
+        request.update(state='form', via='form')
+        self.assertEqual([f['form'] for f in inbound.read_forms_again(self.state)], [portal])
+        self.assertEqual(request['form_url'], portal)
+        request.pop('form_url')
+        self.assertEqual(inbound.read_forms_again(self.state), [])
+
     def test_one_misread_before_moves_to_the_forms_at_the_next_check(self):
         request = self.sent_request()
         raw = ('From: privacy@broker1.example.com\nSubject: Re: ' + request['ref'] + '\nMessage-ID: <m1@broker1.example.com>\n\n' + self.ASKS_FOR_FORM).encode()

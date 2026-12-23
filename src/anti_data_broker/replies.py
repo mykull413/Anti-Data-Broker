@@ -985,15 +985,17 @@ def read_reply(state, ref, text, links=None):
         records.drop_confirm(request)
         request.pop('before_verify', None)
         # The email's HTML links too: the text they show may be shortened (".../webform/ab12-..."), the link under it is whole.
-        link = formcheck.form_link(str(text) + ''.join('\n' + url for url, _ in links or []), broker, person.for_broker(profile, broker), ref) if kind == 'use_form' else ''  # a link carrying your per-broker address is yours alone too
-        if link:
-            request['form_url'] = link
+        if kind == 'use_form':
+            formcheck.keep_form(state, request, text, links, person.for_broker(profile, broker))  # a link carrying your per-broker address is yours alone too
         result['form'] = formcheck.request_form(state, request)
         result['meaning'] += ' It is ' + pages.forms_place() + ' now' + pages.say(': run "forms".', '.')
         set_aside = formcheck.strangers_forms(text, broker) if kind == 'use_form' else []
         if set_aside:
             result['meaning'] += (' Their reply also links a Google Form (' + ', '.join(set_aside) + '). Anyone can make one and it is not the form their record names, '
                                   'so I left it out. If you know it is theirs, run "checkform ' + ref + ' ' + set_aside[0] + '" to see what it asks first.')
+        elif request.get('named_form'):
+            result['meaning'] += (' Their reply names a form on a site I do not know to be theirs: ' + request['named_form'] + '. I kept their own page as the form and show that one next to it. '
+                                  'Look at where it goes before you fill it in.')
     elif kind == 'click_link' and request['state'] not in SETTLED:
         # They want you to confirm your email first: the request waits on you. The link is kept only when it goes to
         # their own website (or the form service they use); you open it yourself from the dashboard.

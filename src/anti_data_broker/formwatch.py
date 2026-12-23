@@ -90,6 +90,14 @@ WARNINGS = {
 }
 
 
+def not_a_form(state, request):
+    """What to say when the link on record is no form: it opens a page to read, and the form, if any, is a link on it."""
+    url = formcheck.request_form(state, request)
+    if not url or formcheck.known_form(state, request):
+        return ''
+    return 'The link on record is their ' + ('privacy policy' if formcheck.looks_like_policy(url) else 'home page') + ', not a form. No form was found on it: look there for a link to one.'
+
+
 def warnings_on(page):
     text = formcheck.text_of(re.sub(r'(?is)<(script|style)\b.*?</\1\s*>', ' ', page))
     return [kind for kind, pattern in (('residents_only', RESIDENTS_ONLY), ('wants_id', WANTS_ID), ('wants_device', WANTS_DEVICE)) if pattern.search(text)]
@@ -126,6 +134,8 @@ def look_ahead(state):
         lines.append(item['broker'] + ': your letter bounced, and their website gives ' + item['address'] + ' for privacy matters. Press "Write again" to send it there.')
     for name in inbound.read_confirms_again(state):
         lines.append(name + ': their mail sends you to their form, not to a link to confirm. It is ' + pages.forms_place() + '.')
+    for item in inbound.read_forms_again(state):
+        lines.append(item['broker'] + ': their reply names ' + ('their form' if item['form'] else 'a form on another site') + ' (' + (item['form'] or item['named']) + '). It is ' + pages.forms_place() + '.')
     for item in warn_forms(state):
         lines.append(item['broker'] + ': ' + ' '.join(WARNINGS[k] for k in item['kinds']) + ' It is ' + pages.forms_place() + '.')
     return lines

@@ -16,7 +16,13 @@ from . import VERSION, addresses, clock, errors, person, records, templates, tim
 # Companies that run privacy request forms for many brokers. A link in a broker's reply is kept, and a form page is
 # read, only when it is on the broker's own domain or on one of these. Anything else (a click tracker, a link
 # shortener, a stranger's site) is left alone.
-FORM_HOSTS = ('onetrust.com', 'dporganizer.com', 'datagrail.io', 'ketch.com', 'transcend.io', 'securiti.ai', 'truyo.com', 'osano.com', 'trustarc.com', 'trustsuperset.com')
+FORM_HOSTS = ('onetrust.com', 'dporganizer.com', 'datagrail.io', 'ketch.com', 'transcend.io', 'securiti.ai', 'truyo.com', 'osano.com', 'trustarc.com', 'trustarc.eu', 'trustsuperset.com',
+              'bigidprivacy.cloud', 'cookiepro.com', 'datasubject.com', 'privacypillar.com', 'saymine.io')
+NEXT_LINK = chr(30)  # stands between a mail's text and its links, so the words of one are not read as another's
+# Sites a reply may link to that hold no request form of theirs: ad-industry opt-out pages, mail and link checkers, social media.
+NO_FORM_THERE = re.compile(r'^https://(?:[\w-]+\.)*(?:networkadvertising\.org|thenai\.org|(?:your|about)ad(?:s|choices)\.\w+|aboutads\.info|globalprivacycontrol\.org|aka\.ms|office\.com|'
+                           r'support\.google\.com|google\.com/(?:url|maps)|safelinks\.protection\.outlook\.com|urldefense\.com|linkedin\.com|facebook\.com|instagram\.com|twitter\.com|x\.com|youtube\.com|'
+                           r'oag\.ca\.gov|ftc\.gov|\w+\.gov)(?:[/?#:]|$)|unsubscribe|\.(?:png|jpe?g|gif|svg|pdf)(?:$|\?)', re.IGNORECASE)
 GOOGLE_FORMS = re.compile(r'https://docs\.google\.com/forms/', re.IGNORECASE)
 GOOGLE_FORM_ID = re.compile(r'https://docs\.google\.com/forms/d/(?:e/)?([A-Za-z0-9_-]{10,})', re.IGNORECASE)
 
@@ -99,20 +105,48 @@ def strangers_forms(text, broker):
     return sorted({url for url in found if GOOGLE_FORMS.match(url) and not form_host_allowed(url, broker)})
 
 
-def form_link(text, broker, profile, ref=''):
-    """The form a reply sends you to, if it names one we may read. A link carrying your email address or the request's
+def with_links(text, links):
+    """A mail's text with its links after it, each with its own words before it ("Privacy Request Form https://..."): the
+    text may show a link shortened, or only its words."""
+    return str(text) + ''.join(NEXT_LINK + ' '.join(str(words).split()) + ' ' + url for url, words in links or [])
+
+
+def without_place(link):
+    """A link without the place on the page it jumps to. "#/consumer/form" is no place: some sites keep their pages there."""
+    bare, place = urllib.parse.urldefrag(link)
+    return link if place.startswith(('/', '!')) else bare
+
+
+def keep_form(state, request, text, links, profile):
+    """Note the form a broker's reply names. On their own site or a privacy form service's it becomes the request's form.
+    On any other site it is only shown to you, as anyone can make a form there. Returns the form kept, or ''."""
+    broker, said = state['brokers'][request['broker']], with_links(text, links)
+    link = form_link(said, broker, profile, request['ref'])
+    request.pop('named_form', None)
+    if link:
+        request['form_url'] = link
+    else:
+        other = form_link(said, broker, profile, request['ref'], elsewhere=True)
+        if other:
+            request['named_form'] = other
+    return link
+
+
+def form_link(text, broker, profile, ref='', elsewhere=False):
+    """The form a reply sends you to, if it names one we may read, or, with `elsewhere`, one on a site that is not known
+    to be theirs, where the words before it plainly hand you a form. A link carrying your email address or the request's
     reference was made for you alone, so it is never kept: following it would tell them you read their mail."""
     text = html.unescape(str(text))
     mine = [v.strip().lower() for v in ','.join(filter(None, (profile.get('email'), profile.get('email2'), ref))).split(',') if v.strip()]
-    best, score = '', -1
+    best, score = '', 2 if elsewhere else -1
     for found in re.finditer(r'https://[^\s"<>\'\])]+', text):
         url = found.group(0).rstrip('.,;:!?')
         if re.search(r'[…�]|\.\.\.', found.group(0) + text[found.end():found.end() + 3]):  # shortened for display: opens nowhere
             continue
         # Their home page is no form: it sends you looking, and the first form there may be for something else (issue: a quote form).
-        if home_page(url, broker) or not form_host_allowed(url, broker) or any(v in urllib.parse.unquote(url).lower() for v in mine) or re.search(r'satisfaction|survey|feedback|/rate', urllib.parse.urlsplit(url).path, re.I):  # a rate-our-service link is no form
+        if home_page(url, broker) or form_host_allowed(url, broker) == elsewhere or elsewhere and NO_FORM_THERE.search(url) or any(v in urllib.parse.unquote(url).lower() for v in mine) or re.search(r'satisfaction|survey|feedback|/rate', urllib.parse.urlsplit(url).path, re.I):  # a rate-our-service link is no form
             continue
-        before = text[max(0, found.start() - 120):found.start()].lower()
+        before = text[max(0, found.start() - 120):found.start()].lower().rsplit(NEXT_LINK, 1)[-1]
         path = urllib.parse.urlsplit(url).path.lower()
         points = (3 * bool(re.search(r'delet|eras', before)) + bool(re.search(r'form|portal|request|privacy', before + url.lower())) - bool(re.search(r'opt.?out|unsubscribe', before))
                   # Words just before it that hand you a form ("submit a request through our portal at:"), and a path that is one.
@@ -145,7 +179,7 @@ def form_on_page(page, url, broker):
     here = urllib.parse.urldefrag(url)[0].rstrip('/')
     best, score = '', 2  # it takes more than one weak sign
     for found in re.finditer(r'<a\b[^>]*?\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a\s*>', page, re.IGNORECASE | re.DOTALL):
-        link = urllib.parse.urldefrag(urllib.parse.urljoin(url, html.unescape(found.group(1).strip())))[0]
+        link = without_place(urllib.parse.urljoin(url, html.unescape(found.group(1).strip())))
         words = ' '.join(html.unescape(re.sub(r'<[^<>]+>', ' ', found.group(2))).split()).lower()
         before = ' '.join(html.unescape(re.sub(r'<[^<>]+>', ' ', page[max(0, found.start() - 400):found.start()])).split()).lower()[-160:]
         path = urllib.parse.urlsplit(link).path.lower()
@@ -191,7 +225,7 @@ def form_among_forms(page, url, broker):
     headings = [(m.start(), text_of(m.group(2))) for m in HEADING.finditer(page)]
     scores, theirs = {}, set()
     for found in re.finditer(r'<a\b[^>]*?\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a\s*>', page, re.IGNORECASE | re.DOTALL):
-        link = urllib.parse.urldefrag(urllib.parse.urljoin(url, html.unescape(found.group(1).strip())))[0]
+        link = without_place(urllib.parse.urljoin(url, html.unescape(found.group(1).strip())))
         path = urllib.parse.urlsplit(link).path.rstrip('/').lower()
         if (link.rstrip('/') == here or path.rsplit('/', 1)[-1] == last  # the same page, or the same page in another language
                 or not form_host_allowed(link, broker) or not FORMISH_PATH.search(path) or READING_PATH.search(path) or POLICY_PATH.search(path)):

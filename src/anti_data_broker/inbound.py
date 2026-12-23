@@ -526,6 +526,9 @@ def words_of(message, part, body):
     return str(message['Subject'] or '') + '\n' + (html_text(body) if part and part.get_content_subtype() == 'html' or MARKUP.search(body) else body)[:replies.READ_LIMIT]
 
 
+FORM_RULES = 1  # raise it when the rules for finding a form in a reply change, and waiting forms are looked at again
+
+
 def read_confirms_again(state):
     """Requests waiting for you to confirm your email, where no link to confirm with was found: read the saved mail once
     more, as it may send you to their form instead. Returns the brokers moved to their form."""
@@ -545,6 +548,36 @@ def read_confirms_again(state):
             saved['kind'] = replies.read_reply(state, request['ref'], text, links=links)['kind']
             moved.append(state['brokers'][request['broker']]['name'])
     return moved
+
+
+def read_forms_again(state):
+    """Forms waiting for you whose link is not one their reply named: read that saved reply once more, as the rules for
+    finding the form in it get better. Returns what was found, as {ref, broker, form, named}."""
+    found = []
+    for request in state['requests'].values():
+        if (not records.form_waiting(request) or request['broker'] in state.get('skip', []) or request.get('form_read_again') == FORM_RULES
+                or request.get('form_url') and formcheck.known_form(state, request)):
+            continue
+        request['form_read_again'] = FORM_RULES
+        broker, before = state['brokers'][request['broker']], request.get('named_form')
+        for saved in reversed([r for r in request.get('replies') or [] if r.get('kind') == 'use_form']):
+            try:
+                message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+                part = message.get_body(('plain', 'html'))
+                text, links = words_of(message, part, part.get_content() if part else ''), links_in(message)
+            except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
+                continue
+            link = formcheck.keep_form(state, request, text, links, person.for_broker(person.need_profile(state), broker))
+            named = request.get('named_form', '')
+            if link:
+                records.log(request, 'Their reply, read again, names their form: ' + link + '.')
+            elif named and named != before:
+                records.log(request, 'Their reply, read again, names a form on another site: ' + named + '.')
+            if link or named and named != before:
+                found.append({'ref': request['ref'], 'broker': broker['name'], 'form': link, 'named': named})
+            if link or named:
+                break
+    return found
 
 
 def left_alone(state, key, ident):
