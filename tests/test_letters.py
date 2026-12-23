@@ -20,7 +20,8 @@ class LetterTests(FdbCase):
                  'maryland': 'Com. Law 14-4705(b)(4)', 'minnesota': 'Minn. Stat. 325M.14, subd. 1(d)', 'montana': 'MCA 30-14-2808(1)(c)', 'nebraska': 'Neb. Rev. Stat. 87-1107(2)(c)',
                  'new_hampshire': 'RSA 507-H:4, I(c)', 'oklahoma': '75A O.S. 301(B)(3)', 'oregon': 'ORS 646A.574(1)(c)', 'rhode_island': 'R.I. Gen. Laws 6-48.1-5(e)(2)',
                  'tennessee': 'Tenn. Code 47-18-3203(a)(2)(C)', 'texas': 'Tex. Bus. & Com. Code 541.051(b)(3)', 'utah': 'Utah Code 13-61-201(2)', 'virginia': 'Va. Code 59.1-577(A)(3)',
-                 'peru': 'Law No. 29733', 'uruguay': 'Law No. 18,331', 'israel': 'section 17F(b)', 'india': 'section 12(3)', 'turkey': '6698 sayılı', 'other': 'your privacy policy'}
+                 'peru': 'Law No. 29733', 'uruguay': 'Law No. 18,331', 'israel': 'section 17F(b)', 'india': 'section 12(3)', 'turkey': '6698 sayılı',
+                 'new_zealand': 'Privacy Act 2020', 'philippines': 'Republic Act No. 10173', 'singapore': 'section 16(1)', 'south_korea': 'Article 37(1)', 'other': 'your privacy policy'}
         for place, cite in cites.items():
             state = {'profile': None, 'brokers': {}, 'requests': {}}
             person.set_profile(state, 'Avery Exampleton', 'avery@example.com', 'Sampleville', 'CA', 'USA', place)
@@ -207,6 +208,26 @@ class LetterTests(FdbCase):
                   'ley_29733': 'Article 63', 'ley_18331': 'denuncias-unidad-reguladora'}
         for law, route in routes.items():
             self.assertIn(route, laws.REGULATOR[law][1], law)
+
+    def test_new_zealand_the_philippines_singapore_and_south_korea_ask_for_what_their_laws_give(self):
+        cases = {'new_zealand': ('nz_privacy', ('IPP) 6', 'IPP 9', 'IPP 10', 'IPP 11', 'IPP 3A', '20 working days'), 'privacy.org.nz', ('New Zealand', 'nz', 'Aotearoa')),
+                 'philippines': ('ph_dpa', ('section 34(b)', 'section 16(e)', '30 working days'), 'privacy.gov.ph', ('Philippines', 'The Philippines', 'Pilipinas')),
+                 'singapore': ('sg_pdpa', ('section 16(4)', 'section 25', 'ten business days'), 'pdpc.gov.sg', ('Singapore', 'SG')),
+                 'south_korea': ('kr_pipa', ('Article 37(3)', 'Article 35(1)', 'Article 36(1)', 'ten days'), 'pipc.go.kr', ('South Korea', 'Korea, Republic of', 'KR', '대한민국'))}
+        for place, (law, words, where, names) in cases.items():
+            with self.subTest(place=place):
+                request = self.sent_request(place)
+                self.assertEqual(request['law'], law)
+                for word in words + ('I also ask that you follow your own privacy policy in handling this request.',):
+                    self.assertIn(word, request['body'])
+                # A letter asks; it never argues whether the law reaches the broker.
+                for invite in ('not apply', 'applies to', 'Where the', 'carrying on business', 'overseas'):
+                    self.assertNotIn(invite, laws.LAW_TEXT[law])
+                self.assertIn(where, laws.REGULATOR[law][1])
+                for name in names:
+                    self.assertEqual(laws.guess_place(name), place, name)
+        self.assertEqual(laws.DEADLINE_DAYS['ph_dpa'], 45, '30 working days')
+        self.assertEqual(laws.guess_place('North Korea'), '')
 
     def test_chile_quotes_the_law_in_force_and_israel_the_direct_mailing_demand(self):
         self.assertEqual((laws.PLACES['chile'], laws.PLACES['israel']), (('Chile', 'ley_19628'), ('Israel', 'il_privacy')))

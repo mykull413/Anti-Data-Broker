@@ -50,7 +50,7 @@ class RepositoryTests(FdbCase):
             'a saved password': r'(?i)\b(?:FDB_SMTP_PASS|password|passwd|secret|api[_-]?key)\b\s*[:=]\s*["\'][^"\'\s]{8,}["\']',
         }
         allowed_mail = re.compile(r'@(?:[a-z0-9-]+\.)*example(?:\.(?:com|org|net))?$|\.invalid$|@users\.noreply\.github\.com$')
-        known_mail = {'cai.communications@cai.gouv.qc.ca', 'oaicintake@oaic.gov.au', 'ppa@justice.gov.il', 'contactenos@sic.gov.co','someone@gmail.com', 'avery@gmail.com', 'avery@hotmail.com'}
+        known_mail = {'cai.communications@cai.gouv.qc.ca', 'oaicintake@oaic.gov.au', 'ppa@justice.gov.il', 'complaints@privacy.gov.ph', '118@kisa.or.kr', 'contactenos@sic.gov.co','someone@gmail.com', 'avery@gmail.com', 'avery@hotmail.com'}
         found = []
         for name in names:
             if name.endswith(('.png', '.jpg', '.ico', '.gif')):

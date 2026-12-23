@@ -124,6 +124,10 @@ The letter quotes the law of the place you live. You pick it once, in Setup.
 | Peru | Law 29733 and its Regulation, Article 26.5 | Autoridad Nacional de Protección de Datos Personales |
 | Uruguay | Law 18,331, Articles 15 and 21 | Unidad Reguladora y de Control de Datos Personales |
 | Israel | Protection of Privacy Law, sections 13 and 17F | Privacy Protection Authority |
+| New Zealand | Privacy Act 2020, information privacy principles 3A, 6, 9, 10 and 11 | Office of the Privacy Commissioner |
+| Philippines | Data Privacy Act of 2012, section 16(e), and its Rules, section 34(b) | National Privacy Commission |
+| Singapore | Personal Data Protection Act 2012, sections 16 and 25 | Personal Data Protection Commission |
+| South Korea | Personal Information Protection Act, Articles 35 to 37 | Korea Internet & Security Agency (KISA) |
 | Anywhere else | The broker's own privacy policy | No route configured in this tool |
 
 Each US state letter cites the sections of that state's own law: delete, opt out of sale, targeted advertising and profiling, confirm, the deadline, and the company's duty to explain a refusal. The laws are not all equal, so the letters say only what each one gives. Laws marked * have a catch. These are limits of the laws, not of this program: whichever state you live in, it asks every broker it can to delete your data.

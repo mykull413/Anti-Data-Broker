@@ -27,6 +27,10 @@ PLACES = {
     'israel': ('Israel', 'il_privacy'),
     'india': ('India', 'dpdp'),
     'turkey': ('Türkiye', 'kvkk'),
+    'new_zealand': ('New Zealand', 'nz_privacy'),
+    'philippines': ('Philippines', 'ph_dpa'),
+    'singapore': ('Singapore', 'sg_pdpa'),
+    'south_korea': ('South Korea', 'kr_pipa'),
     'other': ('Anywhere else', 'policy'),
 }
 # Every US state with a privacy law of its own, alphabetically (the others are in us_states.py), then "another US state" and the rest of the world.
@@ -49,8 +53,11 @@ def covers(only, place):
 # Argentina and Uruguay: five business days; Peru: ten; Colombia: fifteen; Ecuador: fifteen days. The letters say so; the tool waits 30.
 # India: the DPDP Act, 2023, and the DPDP Rules, 2025, fix no time to erase; rule 14(3) puts an outer limit of ninety days on answering a grievance.
 # Türkiye: thirty days at the latest (KVKK Article 13(2)). A complaint to the Board must follow within thirty days of the answer and in any case within sixty days of the request (Article 14(1)).
+# New Zealand: 20 working days to answer (Privacy Act 2020 section 44(1)); the tool waits 30. Philippines: 30 working days (NPC Advisory No. 2021-01, section 5(E)); 45.
+# Singapore: "reasonable notice" (PDPA section 16(1)), which the PDPC puts at ten business days as a rule of thumb. South Korea: ten days (PIPA Enforcement Decree Articles 41, 43 and 44). The tool waits 30 for both.
 DEADLINE_DAYS = {'ccpa': 45, 'njdpa': 45, 'us_other': 45, 'pipeda': 30, 'quebec': 30, 'gdpr': 30, 'uk_gdpr': 30, 'lgpd': 30, 'au_privacy': 30, 'fadp': 30, 'lfpdppp': 30, 'popia': 30, 'appi': 30,
-                 'ley_19628': 30, 'ley_25326': 30, 'ley_1581': 30, 'lopdp_ec': 30, 'ley_29733': 30, 'ley_18331': 30, 'il_privacy': 30, 'dpdp': 30, 'kvkk': 30, 'policy': 30}
+                 'ley_19628': 30, 'ley_25326': 30, 'ley_1581': 30, 'lopdp_ec': 30, 'ley_29733': 30, 'ley_18331': 30, 'il_privacy': 30, 'dpdp': 30, 'kvkk': 30, 'policy': 30,
+                 'nz_privacy': 30, 'ph_dpa': 45, 'sg_pdpa': 30, 'kr_pipa': 30}
 
 LAW_NAME = {
     'ccpa': 'California Consumer Privacy Act deletion and opt-out request',
@@ -75,6 +82,10 @@ LAW_NAME = {
     'il_privacy': 'Israel Protection of Privacy Law section 17F deletion demand',
     'dpdp': 'India Digital Personal Data Protection Act, 2023, erasure request',
     'kvkk': 'KVKK 11. madde kapsamında silme başvurusu (Türkiye Law No. 6698, Article 11 erasure request)',
+    'nz_privacy': 'New Zealand Privacy Act 2020 request to stop using and delete my information',
+    'ph_dpa': 'Philippines Data Privacy Act objection and erasure or blocking request',
+    'sg_pdpa': 'Singapore PDPA withdrawal of consent and deletion request',
+    'kr_pipa': 'South Korea Personal Information Protection Act suspension and erasure request',
     'policy': 'Deletion request under your privacy policy',
 }
 
@@ -110,6 +121,12 @@ LAW_TEXT = {
             'In English: under Article 11(1)(e) of Türkiye\'s Law No. 6698 on the Protection of Personal Data (KVKK), I request that the personal data you process about me be erased or destroyed within the framework of Article 7, and under Article 11(1)(f) that this be notified to the third parties to whom my personal data was transferred. '
             'Under Article 11(1)(a), (b) and (ç) I also ask whether you process my personal data and to which third parties, in Türkiye or abroad, you transferred it. '
             'Article 13(2) requires you to conclude this request as soon as possible and within thirty days at the latest, free of charge, and Article 13(3) requires you to accept it or refuse it with your reasons, and to tell me in writing or electronically.',
+    # New Zealand has no right to erasure: the letter asks for it and rests on IPPs 6, 9, 10 and 11. "Do you hold anything" can be asked without asking for a copy (section 44(2)(c)).
+    'nz_privacy': 'Under information privacy principle (IPP) 6 in section 22 of New Zealand\'s Privacy Act 2020, I ask you to confirm whether you hold any personal information about me. Section 44 gives you at most 20 working days from receiving this request to respond. I do not authorise you to disclose my personal information to anyone (IPP 11) or to use it for marketing, profiling or sale (IPP 10), and I ask you to stop. IPP 9 says personal information must not be kept for longer than is required for the purposes for which it may lawfully be used, so I also ask you to delete what you hold about me and confirm in writing that you have. If you collected my information from someone other than me since May 2026, IPP 3A calls for reasonable steps to make me aware of it: tell me who collected it, who holds it, why, and who receives it. I also ask that you follow your own privacy policy in handling this request.',
+    'ph_dpa': 'Under section 34(b) of the Implementing Rules and Regulations of the Philippines\' Data Privacy Act of 2012 (Republic Act No. 10173), I object to the processing of my personal data, including for direct marketing and profiling, and I withdraw any consent I gave. Under section 16(e) of the Act, I request that you block, remove or destroy my personal information in your filing system: I have not authorised its sale or sharing, and it is not necessary for any purpose I agreed to. Please also notify the third parties who received it from you. National Privacy Commission Advisory No. 2021-01 calls for compliance without undue delay and within 30 working days of receipt; for a complex request it allows at most 15 more, if you tell me the reason. I also ask that you follow your own privacy policy in handling this request.',
+    'sg_pdpa': 'Under section 16(1) of Singapore\'s Personal Data Protection Act 2012 (PDPA), I give you notice that I withdraw any consent, given or deemed to have been given, to the collection, use or disclosure of my personal data for any purpose. Section 16(2) requires you to tell me the likely consequences, and section 16(4) requires you to stop, and to have your data intermediaries and agents stop, unless the law requires or authorises you to continue. The Personal Data Protection Commission generally considers ten business days to be reasonable notice. Under section 25, personal data must not be kept once its purpose is no longer served and it is no longer needed for legal or business purposes, so I also ask you to delete what you hold about me. If any of it is business contact information, please remove that too. I also ask that you follow your own privacy policy in handling this request.',
+    # South Korea: erasure (Article 36(1)) is for someone who has had access under Article 35, so the letter asks for both, in that order; suspension and withdrawal (Article 37) need no access first.
+    'kr_pipa': 'Under Article 37(1) of South Korea\'s Personal Information Protection Act (PIPA), I request that you suspend the processing of my personal information, and I withdraw any consent I gave to it. Article 37(2) requires you to suspend it without delay, and Article 37(3) requires you, once consent is withdrawn, to take measures such as destroying the information so that it cannot be recovered. Under Article 35(1) I also ask what personal information you hold about me, for what purpose, and to whom you have provided it. Once you have told me, please treat this letter as my request under Article 36(1) to erase it. Articles 41, 43 and 44 of the Enforcement Decree give you ten days from receipt to answer each of these requests. I also ask that you follow your own privacy policy in handling this request.',
     'policy': 'Under your privacy policy and any privacy law that applies, I request that you delete the personal information you hold about me, stop publishing it, and confirm the action taken or the reason it is declined.',
 }
 
@@ -137,6 +154,10 @@ REGULATOR = {
     'us_other': ('your state attorney general', 'Your state has no consumer privacy law of its own that this tool knows of, so the request rests on the company\'s own privacy policy. A state attorney general takes complaints about unfair or deceptive business practices, including a company that ignores its own privacy policy: find yours at https://www.naag.org/find-my-ag/ , use their consumer complaint form, and attach your request and any reply.'),
     'dpdp': ('the Data Protection Board of India', 'Section 27(1)(b) of the DPDP Act, 2023 lets you complain to the Data Protection Board of India, and section 13(3) asks you to use the company\'s own grievance route first; section 29 gives an appeal from the Board to the Telecom Disputes Settlement and Appellate Tribunal. These sections, and the company\'s duty to answer a grievance within the period it publishes (at most ninety days, rule 14(3) of the DPDP Rules, 2025), come into force on 13 May 2027. The Board\'s portal, https://dpbi.gov.in , opened in November 2026 for Consent Manager registrations. Until May 2027, write to the grievance officer the company names on its privacy page, keep your letters and its replies, and complain to the Board once that date has passed.'),
     'kvkk': ('the Personal Data Protection Board (Kişisel Verileri Koruma Kurulu)', 'Article 14 of the KVKK lets you complain to the Board once the company has refused your request, answered it inadequately or not answered within thirty days; you cannot complain without asking the company first (Article 14(2)), and your letter is that request. Complain within thirty days of learning the company\'s answer, and in any case within sixty days of the day your request reached it (Article 14(1)): do not wait out the reminders. File online in the Authority\'s complaint module, https://sikayet.kvkk.gov.tr : it signs you in through e-Devlet with your T.C. identity number and e-Devlet password, and takes a complaint only once your profile is complete, with your identity details from MERNIS and your NVI address number. Enter the date of your request and upload it, and any reply with its date, as PDF or image files; the module refuses a complaint before the company\'s thirty days have passed (the Authority\'s guide: https://www.kvkk.gov.tr/SharedFolderServer/CMSFiles/1624cbad-5ea1-4d73-8519-4a4835eebdb3.pdf ). Without e-Devlet, write by post to Kişisel Verileri Koruma Kurumu, Nasuh Akar Mahallesi 1407. Sok. No:4, 06520 Çankaya/Ankara, and enclose your request and any reply. A complaint without your name, signature and home or work address is not examined (Article 15(2) and section 6 of Law No. 3071). The Board has sixty days to answer, and silence counts as a refusal (Article 15(4)): https://www.kvkk.gov.tr/Icerik/2063/Sikayet-Hakki'),
+    'nz_privacy': ('the Office of the Privacy Commissioner', 'Try to settle it with the company first: under section 74(1)(a) of the Privacy Act 2020 the Commissioner may decide not to investigate if you have not. Then start with the self-assessment at https://www.privacy.org.nz/your-rights/making-a-complaint-to-the-privacy-commissioner/complaint-self-assessment/ . Attach your request, their response, and any follow-up you sent. A company that has not answered within 20 working days may have told you it needs longer, so check for that.'),
+    'ph_dpa': ('the National Privacy Commission (NPC)', 'Write to the company first and give it the chance to act; your request does that. Then download the complaint form from https://privacy.gov.ph/filing-a-complaint/ , fill it in, have it notarized, and submit it in person, by courier, or scanned by email to complaints@privacy.gov.ph . Fees may apply; the same page links the schedule. Attach your request and any reply.'),
+    'sg_pdpa': ('the Personal Data Protection Commission (PDPC)', 'Contact the company first and wait for its response. If that does not settle it, report the concern under "Organisation\'s Use of Personal Data" at https://www.pdpc.gov.sg/complaints-and-reviews and attach your request and any reply. The PDPA\'s data protection rules do not cover business contact information, and the PDPC does not handle requests for compensation.'),
+    'kr_pipa': ('the Personal Information Infringement Report Center run by the Korea Internet & Security Agency (KISA)', 'Call 118 in South Korea, email 118@kisa.or.kr, or report it at https://privacy.kisa.or.kr . The Personal Information Protection Commission explains the steps at https://pipc.go.kr/eng/user/lgp/ntp/reportingInfringement.do . Keep your request and any reply.'),
     'policy': ('', 'This tool has no complaint route configured for this location.'),
 }
 
@@ -163,6 +184,9 @@ _COUNTRIES = {
     'mexico': ('mexico', 'mx'), 'south_africa': ('south africa', 'za', 'rsa'), 'japan': ('japan', 'nihon', 'nippon', 'jp', '日本'),
     'chile': ('chile',), 'argentina': ('argentina',), 'colombia': ('colombia',), 'ecuador': ('ecuador',), 'peru': ('peru',), 'uruguay': ('uruguay',),
     'israel': ('israel',), 'india': ('india', 'bharat'), 'turkey': ('turkey', 'turkiye'),
+    'new_zealand': ('new zealand', 'nz', 'nzl', 'aotearoa', 'aotearoa new zealand'), 'singapore': ('singapore', 'sg', 'sgp', 'republic of singapore'),
+    'philippines': ('philippines', 'the philippines', 'republic of the philippines', 'ph', 'phl', 'pilipinas'),
+    'south_korea': ('south korea', 'korea', 'republic of korea', 'korea republic of', 'korea south', 'kr', 'kor', 'rok', '대한민국', '한국'),
 }
 _US = ('us', 'usa', 'united states', 'united states of america', 'america')
 

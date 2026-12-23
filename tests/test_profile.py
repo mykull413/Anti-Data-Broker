@@ -98,7 +98,7 @@ class ProfileTests(FdbCase):
             steps = person.more(self.state)
             seen.update(steps)
             self.assertTrue(all('https://' in step for step in steps), place)
-            self.assertEqual(bool(steps), place not in ('brazil', 'switzerland', 'mexico', 'south_africa', 'japan', 'chile', 'argentina', 'colombia', 'ecuador', 'peru', 'uruguay', 'israel', 'other'), place)
+            self.assertEqual(bool(steps), place not in ('brazil', 'switzerland', 'mexico', 'south_africa', 'japan', 'chile', 'argentina', 'colombia', 'ecuador', 'peru', 'uruguay', 'israel', 'new_zealand', 'philippines', 'singapore', 'south_korea', 'other'), place)
         self.assertEqual(len(seen), len(person.MORE))
         self.assertTrue(all(place in laws.PLACES for places, _ in person.MORE for place in places))
         person.set_profile(self.state, 'Sample Person', 'sample@example.com', 'Town', '', '', 'uk')
@@ -110,7 +110,7 @@ class ProfileTests(FdbCase):
             ('Canada', 'Province or territory', 'Québec'),
             ('Australia', 'State or territory', 'Victoria'),
             ('日本', 'Prefecture', '東京都'),
-            ('Singapore', 'County, province, state or other region', ''),
+            ('Thailand', 'County, province, state or other region', ''),
         ):
             with self.subTest(country=country):
                 state = {}
@@ -181,7 +181,7 @@ class ProfileTests(FdbCase):
                                        ('USA', 'TX', 'texas'), ('US', 'New Hampshire', 'new_hampshire'), ('usa', 'r.i.', 'rhode_island'), ('USA', 'Oregon', 'oregon'),
                                        ('USA', 'New York', 'us_other'), ('USA', 'Washington', 'us_other'),
                                        ('Canada', 'Québec', 'quebec'), ('Canada', 'Ontario', 'canada_other'), ('U.K.', '', 'uk'),
-                                       ('Deutschland', '', 'eu'), ('Türkiye', '', 'turkey'), ('USA', '', ''), ('Singapore', '', ''), ('', '', '')):
+                                       ('Deutschland', '', 'eu'), ('Türkiye', '', 'turkey'), ('USA', '', ''), ('Thailand', '', ''), ('', '', '')):
             with self.subTest(country=country, region=region):
                 self.assertEqual(laws.guess_place(country, region), place)
         # One Enter takes the guess, without the list; the domain question is not asked.

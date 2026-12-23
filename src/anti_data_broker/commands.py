@@ -220,10 +220,10 @@ def do_import(state):
 
 BROKER_REGIONS = {
     'Africa': {'south_africa'},
-    'Asia': {'india', 'israel', 'japan', 'turkey'},  # Türkiye with Israel under Western Asia, as the UN M49 regions place them
+    'Asia': {'india', 'israel', 'japan', 'philippines', 'singapore', 'south_korea', 'turkey'},  # Türkiye with Israel under Western Asia, as the UN M49 regions place them
     'Europe': {'eu', 'uk', 'switzerland'},
     'North America': set(laws.US_PLACES) | {'quebec', 'canada_other', 'mexico'},
-    'Oceania': {'australia'},
+    'Oceania': {'australia', 'new_zealand'},
     'South America': {'argentina', 'brazil', 'chile', 'colombia', 'ecuador', 'peru', 'uruguay'},
 }
 
