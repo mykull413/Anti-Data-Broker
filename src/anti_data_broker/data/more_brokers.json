@@ -221,6 +221,16 @@
    "checked": "2026-12-02"
   },
   {
+   "name": "Cotality NZ (CoreLogic NZ Limited, formerly CoreLogic)",
+   "email": "NZ-Privacy@cotality.com",
+   "website": "https://www.cotality.com/nz",
+   "evidence": "https://www.cotality.com/nz/legal/privacy-policy",
+   "only": [
+    "new_zealand"
+   ],
+   "checked": "2026-12-12"
+  },
+  {
    "name": "LeadsBlue (leadsblue.com)",
    "email": "contact@leadsblue.com",
    "website": "https://leadsblue.com",
@@ -1171,6 +1181,53 @@
    "checked": "2026-12-04"
   },
   {
+   "name": "B2B DataMart",
+   "email": "info@b2bdata.co.in",
+   "website": "https://b2bdata.co.in",
+   "rights_url": "https://b2bdata.co.in/data-removal",
+   "evidence": "https://b2bdata.co.in/about",
+   "only": [
+    "india"
+   ],
+   "business": true,
+   "checked": "2026-12-22"
+  },
+  {
+   "name": "Datavanta",
+   "website": "https://datavanta.in",
+   "rights_url": "https://datavanta.in/data-compliance",
+   "evidence": "https://datavanta.in/databases/b2b-and-b2c-database",
+   "only": [
+    "india"
+   ],
+   "business": true,
+   "checked": "2026-12-22"
+  },
+  {
+   "name": "India Biz Data",
+   "email": "info@indiabizdata.com",
+   "website": "https://www.indiabizdata.com",
+   "rights_url": "https://www.indiabizdata.com/opt-out/",
+   "evidence": "https://www.indiabizdata.com/opt-out/",
+   "only": [
+    "india"
+   ],
+   "business": true,
+   "checked": "2026-12-22"
+  },
+  {
+   "name": "LeadSetu",
+   "email": "contact@leadsetu.io",
+   "website": "https://leadsetu.io",
+   "rights_url": "https://leadsetu.io/remove-my-data",
+   "evidence": "https://leadsetu.io/data/decision-makers",
+   "only": [
+    "india"
+   ],
+   "business": true,
+   "checked": "2026-12-22"
+  },
+  {
    "name": "Address Scoop",
    "email": "support@addressscoop.com",
    "website": "https://www.addressscoop.com",
@@ -1406,8 +1463,8 @@
   },
   {
    "name": "PropertyRec",
-   "email": "support@propertyrec.com",
    "website": "https://www.propertyrec.com",
+   "rights_url": "https://dashboard.propertyrec.com/opt-out",
    "evidence": "https://www.propertyrec.com/",
    "only": [
     "california",
@@ -1431,7 +1488,7 @@
     "tennessee",
     "us_other"
    ],
-   "checked": "2026-12-04"
+   "checked": "2026-12-21"
   },
   {
    "name": "PropertyRecord",
@@ -1464,8 +1521,8 @@
   },
   {
    "name": "PropertyRecs",
-   "email": "support@propertyrecs.com",
    "website": "https://www.propertyrecs.com",
+   "rights_url": "https://dashboard.mypropertyrecs.com/opt-out",
    "evidence": "https://www.propertyrecs.com/",
    "only": [
     "california",
@@ -1489,7 +1546,7 @@
     "tennessee",
     "us_other"
    ],
-   "checked": "2026-12-04"
+   "checked": "2026-12-21"
   },
   {
    "name": "PublicRecords.info",
@@ -1748,11 +1805,10 @@
   },
   {
    "name": "CallApp Software Ltd.",
-   "email": "support@callapp.com",
    "website": "https://callapp.com",
    "rights_url": "https://callapp.com/how-to/unlist-phone-number",
    "evidence": "https://callapp.com/privacy",
-   "checked": "2026-12-05"
+   "checked": "2026-12-21"
   },
   {
    "name": "Clodura.AI",
@@ -2221,11 +2277,11 @@
   },
   {
    "name": "AmazingHiring, Inc.",
-   "email": "dpo@amazinghiring.com",
    "website": "https://amazinghiring.com",
    "rights_url": "https://amazinghiring.com/gdpr-form",
    "evidence": "https://amazinghiring.com/privacy-policy",
-   "checked": "2026-12-11"
+   "business": true,
+   "checked": "2026-12-21"
   },
   {
    "name": "B2B-Datenbank.de",
@@ -2240,11 +2296,10 @@
   },
   {
    "name": "N.F.O Software Development Ltd. (me.app)",
-   "email": "help@me.app",
    "website": "https://me.app",
    "rights_url": "https://me.app/opt-out/",
    "evidence": "https://me.app/privacy-policy/",
-   "checked": "2026-12-11"
+   "checked": "2026-12-21"
   },
   {
    "name": "Vainu.io Software Oy",
@@ -2264,6 +2319,17 @@
    "rights_url": "https://privacy.zeotap.com/optout/authentication",
    "evidence": "https://zeotap.com/privacy-policy/",
    "checked": "2026-12-11"
+  },
+  {
+   "name": "Zeotap Data GmbH",
+   "email": "privacy@roq.ad",
+   "website": "https://zeotapdata.net/",
+   "evidence": "https://zeotapdata.net/privacy-policy/",
+   "only": [
+    "eu",
+    "uk"
+   ],
+   "checked": "2026-12-21"
   },
   {
    "name": "Fabian Wolf – Data Services",
@@ -2291,11 +2357,11 @@
   },
   {
    "name": "Binary House LLC (Coresignal)",
-   "email": "privacy@coresignal.com",
    "website": "https://coresignal.com",
    "rights_url": "https://coresignal.com/privacy-rights/",
    "evidence": "https://coresignal.com/privacy-policy/",
-   "checked": "2026-12-11"
+   "business": true,
+   "checked": "2026-12-21"
   },
   {
    "name": "Firmen-Radar UG (haftungsbeschränkt)",
@@ -2520,6 +2586,28 @@
    "checked": "2026-12-14"
   },
   {
+   "name": "Data-IQ",
+   "email": "privacy@data-iq.co.nz",
+   "website": "https://data-iq.co.nz",
+   "rights_url": "https://data-iq.co.nz/privacy-policy/",
+   "evidence": "https://data-iq.co.nz/privacy-policy/",
+   "only": [
+    "new_zealand"
+   ],
+   "checked": "2026-12-14"
+  },
+  {
+   "name": "RecordOwl",
+   "website": "https://recordowl.com",
+   "rights_url": "https://recordowl.com/contact?topic=data",
+   "evidence": "https://recordowl.com/privacy",
+   "only": [
+    "singapore"
+   ],
+   "business": true,
+   "checked": "2026-12-14"
+  },
+  {
    "name": "Dateas",
    "website": "https://www.dateas.com/es/servicios/buscar-personas",
    "rights_url": "https://www.dateas.com/es/baja_datos",
@@ -2622,7 +2710,8 @@
    "rights_url": "https://conexum.com.au/privacy/",
    "evidence": "https://conexum.com.au/data-rental-products/",
    "only": [
-    "australia"
+    "australia",
+    "new_zealand"
    ],
    "checked": "2026-12-16"
   },
@@ -2643,7 +2732,8 @@
    "rights_url": "https://admin.id4me.me/remove",
    "evidence": "https://id4me.me/",
    "only": [
-    "australia"
+    "australia",
+    "new_zealand"
    ],
    "checked": "2026-12-16"
   },
@@ -3754,6 +3844,50 @@
   "consumer.documents@lexisnexisrisk.com": "Checked 2026-12-20. LexisNexis Risk Solutions lists online, postal and phone requests on its consumer privacy page. The three registries list this documents mailbox. Use the published privacy choices in \"found\"."
  },
  "found": {
+  "ca-1501": {
+   "name": "Agile Education Marketing, LLC",
+   "email": "personal_data_opt_out@agile-ed.com",
+   "rights_url": "https://personalinforequest.agile-ed.com/",
+   "checked": "2026-12-22",
+   "why": "California lists this opt-out mailbox; Oregon lists personalinforequests@agile-ed.com, which PR #267 reports as out of date. https://agile-ed.com/privacy-choices/ names no mailbox and links this opt-out form, which also requires a home mailing address."
+  },
+  "ca-1151": {
+   "name": "Speedeon Data LLC",
+   "rights_url": "https://optout.speedeondata.com/",
+   "checked": "2026-12-21",
+   "why": "Speedeon links its dedicated opt-out page from https://speedeondata.com/privacy-policy/. The registration lists an accounting mailbox."
+  },
+  "ca-1860": {
+   "name": "Upwork, Inc.",
+   "rights_url": "https://privacy.upwork.com/",
+   "checked": "2026-12-21",
+   "why": "Use the Upwork privacy center to choose a privacy request. The registry lists a marketing technology mailbox. Avoid account deletion if you only want to opt out."
+  },
+  "tx-20260025": {
+   "name": "Rickenbacher Data LLC",
+   "rights_url": "https://www.datamasters.org/opt-out/",
+   "checked": "2026-12-21",
+   "why": "DataMasters directs consumers to this form or a dedicated phone line to stop marketing by mail, phone or email. The registration lists a sales mailbox."
+  },
+  "ca-1083": {
+   "name": "ContactOut Limited",
+   "rights_url": "https://contactout.com/optout",
+   "checked": "2026-12-21",
+   "why": "ContactOut publishes a dedicated profile opt-out form. The registry lists a named individual."
+  },
+  "ca-1320": {
+   "name": "Wiza, Inc.",
+   "rights_url": "https://wiza.co/optout-contact-info",
+   "checked": "2026-12-21",
+   "why": "Use the dedicated Wiza contact-information form to opt out of its directory. The registry lists a general enquiries mailbox."
+  },
+  "ca-1337": {
+   "name": "RecruitBot",
+   "email": "privacy@recruitbot.com",
+   "rights_url": "https://recruitbot.com/request-for-removal-form/",
+   "checked": "2026-12-21",
+   "why": "RecruitBot names this mailbox for candidate deletion requests at https://recruitbot.com/privacy-policy/. Texas lists it too. California lists the salesbot.io address, but replies come from recruitbot.com (#199). The removal form linked in the reply asks for proof of identity."
+  },
   "ca-1162": {
    "name": "33Across, Inc.",
    "rights_url": "https://udp.33across.com/udp_opt_out/submit_request?type=delete",
@@ -3903,11 +4037,18 @@
    "checked": "2026-12-18",
    "why": "Milestone's current privacy policy (last updated 2026-03-26) and California privacy notice give this address for privacy rights requests. The user who reported the contact linked MedPro Systems' policy by mistake; the address is on Milestone's own page, where Cloudflare email protection hides it from plain text. The registries list accounting@ and mmsprivacy@ instead."
   },
-  "ca-1186": {
-   "name": "Connatix Native Exchange Inc.",
-   "rights_url": "https://portal.connatix.com/data-rights-request",
-   "checked": "2026-11-30",
-   "why": "California lists \"www.jwx.com;\" as its privacy page. Connatix answers that deletion goes through this page: it reads the Connatix cookie in the browser it is opened in, writes an opt-out cookie if asked, and confirms the deletion through a link it emails. It has to be opened in the browser the person normally uses, or there is no cookie for it to read."
+  "ca-1170": {
+   "name": "Whitepages, Inc",
+   "email": "privacyrequest@whitepages.com",
+   "rights_url": "https://www.whitepages.com/privacy/consumer-rights",
+   "checked": "2026-12-19",
+   "why": "California and Texas list the legal mailbox (see \"dead\"). Whitepages' Consumer Privacy Rights page (last updated December 2, 2026) names this address for opt-out, deletion, correction and access requests, beside its online form."
+  },
+  "ca-1427": {
+   "name": "LexisNexis Risk Solutions FL Inc.",
+   "rights_url": "https://consumer.risk.lexisnexis.com/privacy",
+   "checked": "2026-12-20",
+   "why": "The consumer privacy page links to the online form for deletion and opt-out requests and gives postal and phone alternatives. Check which identity details the chosen request requires before proceeding."
   }
  },
  "same": {

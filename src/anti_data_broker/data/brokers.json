@@ -4605,7 +4605,8 @@
    "website": "https://alumnius.net"
   },
   "more-amazinghiring": {
-   "email": "dpo@amazinghiring.com",
+   "business": true,
+   "email": "",
    "name": "AmazingHiring, Inc.",
    "rights_url": "https://amazinghiring.com/gdpr-form",
    "source": "reported, with evidence",
@@ -4720,6 +4721,17 @@
    "source": "reported, with evidence",
    "website": "https://at.az-direct.com"
   },
+  "more-b2b-datamart": {
+   "business": true,
+   "email": "info@b2bdata.co.in",
+   "name": "B2B DataMart",
+   "only": [
+    "india"
+   ],
+   "rights_url": "https://b2bdata.co.in/data-removal",
+   "source": "reported, with evidence",
+   "website": "https://b2bdata.co.in"
+  },
   "more-b2b-datenbank-de": {
    "business": true,
    "email": "connect@b2b-datenbank.de",
@@ -4831,7 +4843,8 @@
    "website": "https://bigdatacorp.com.br"
   },
   "more-binary-house-coresignal": {
-   "email": "privacy@coresignal.com",
+   "business": true,
+   "email": "",
    "name": "Binary House LLC (Coresignal)",
    "rights_url": "https://coresignal.com/privacy-rights/",
    "source": "reported, with evidence",
@@ -4889,7 +4902,7 @@
    "website": "https://www.caci.co.uk"
   },
   "more-callapp-software": {
-   "email": "support@callapp.com",
+   "email": "",
    "name": "CallApp Software Ltd.",
    "rights_url": "https://callapp.com/how-to/unlist-phone-number",
    "source": "reported, with evidence",
@@ -5087,7 +5100,8 @@
    "email": "consumeroptout@conexum.com.au",
    "name": "Conexum Pty Ltd",
    "only": [
-    "australia"
+    "australia",
+    "new_zealand"
    ],
    "rights_url": "https://conexum.com.au/privacy/",
    "source": "reported, with evidence",
@@ -5133,6 +5147,16 @@
    "rights_url": "",
    "source": "reported, with evidence",
    "website": "https://www.cotality.com/au"
+  },
+  "more-cotality-nz-corelogic-nz-formerly-corelogic": {
+   "email": "nz-privacy@cotality.com",
+   "name": "Cotality NZ (CoreLogic NZ Limited, formerly CoreLogic)",
+   "only": [
+    "new_zealand"
+   ],
+   "rights_url": "",
+   "source": "reported, with evidence",
+   "website": "https://www.cotality.com/nz"
   },
   "more-courtrec-com": {
    "email": "support@courtrec.com",
@@ -5243,6 +5267,16 @@
    "source": "reported, with evidence",
    "website": "https://datahq.co.uk"
   },
+  "more-data-iq": {
+   "email": "privacy@data-iq.co.nz",
+   "name": "Data-IQ",
+   "only": [
+    "new_zealand"
+   ],
+   "rights_url": "https://data-iq.co.nz/privacy-policy/",
+   "source": "reported, with evidence",
+   "website": "https://data-iq.co.nz"
+  },
   "more-data-locator-group-consumer-lifestyles-surveys-uk": {
    "email": "compliance@dlg.co.uk",
    "name": "Data Locator Group Ltd (Consumer Lifestyles, Surveys.co.uk)",
@@ -5340,6 +5374,17 @@
    "rights_url": "https://www.datatrac.co.uk/privacy-policy",
    "source": "reported, with evidence",
    "website": "https://www.datatrac.co.uk"
+  },
+  "more-datavanta": {
+   "business": true,
+   "email": "",
+   "name": "Datavanta",
+   "only": [
+    "india"
+   ],
+   "rights_url": "https://datavanta.in/data-compliance",
+   "source": "reported, with evidence",
+   "website": "https://datavanta.in"
   },
   "more-dateas": {
    "email": "",
@@ -5841,7 +5886,8 @@
    "email": "",
    "name": "iD4me Pty Ltd",
    "only": [
-    "australia"
+    "australia",
+    "new_zealand"
    ],
    "rights_url": "https://admin.id4me.me/remove",
    "source": "reported, with evidence",
@@ -5856,6 +5902,17 @@
    "rights_url": "",
    "source": "reported, with evidence",
    "website": "https://www.easyfichiers.com"
+  },
+  "more-india-biz-data": {
+   "business": true,
+   "email": "info@indiabizdata.com",
+   "name": "India Biz Data",
+   "only": [
+    "india"
+   ],
+   "rights_url": "https://www.indiabizdata.com/opt-out/",
+   "source": "reported, with evidence",
+   "website": "https://www.indiabizdata.com"
   },
   "more-info": {
    "email": "service@company.info",
@@ -6049,6 +6106,17 @@
    "rights_url": "",
    "source": "reported, with evidence",
    "website": "https://leadsblue.com"
+  },
+  "more-leadsetu": {
+   "business": true,
+   "email": "contact@leadsetu.io",
+   "name": "LeadSetu",
+   "only": [
+    "india"
+   ],
+   "rights_url": "https://leadsetu.io/remove-my-data",
+   "source": "reported, with evidence",
+   "website": "https://leadsetu.io"
   },
   "more-legendmarketing": {
    "email": "datenschutz@legendmarketing.ch",
@@ -6270,7 +6338,7 @@
    "website": "https://myoffers.co.uk"
   },
   "more-n-f-o-software-development-me-app": {
-   "email": "help@me.app",
+   "email": "",
    "name": "N.F.O Software Development Ltd. (me.app)",
    "rights_url": "https://me.app/opt-out/",
    "source": "reported, with evidence",
@@ -6591,7 +6659,7 @@
    "website": "https://www.propertyiq.com"
   },
   "more-propertyrec": {
-   "email": "support@propertyrec.com",
+   "email": "",
    "name": "PropertyRec",
    "only": [
     "california",
@@ -6615,7 +6683,7 @@
     "utah",
     "virginia"
    ],
-   "rights_url": "",
+   "rights_url": "https://dashboard.propertyrec.com/opt-out",
    "source": "reported, with evidence",
    "website": "https://www.propertyrec.com"
   },
@@ -6649,7 +6717,7 @@
    "website": "https://www.propertyrecord.com"
   },
   "more-propertyrecs": {
-   "email": "support@propertyrecs.com",
+   "email": "",
    "name": "PropertyRecs",
    "only": [
     "california",
@@ -6673,7 +6741,7 @@
     "utah",
     "virginia"
    ],
-   "rights_url": "",
+   "rights_url": "https://dashboard.mypropertyrecs.com/opt-out",
    "source": "reported, with evidence",
    "website": "https://www.propertyrecs.com"
   },
@@ -6793,6 +6861,17 @@
    "rights_url": "https://recentlybooked.com/mugshot-removal-policy",
    "source": "reported, with evidence",
    "website": "https://recentlybooked.com"
+  },
+  "more-recordowl": {
+   "business": true,
+   "email": "",
+   "name": "RecordOwl",
+   "only": [
+    "singapore"
+   ],
+   "rights_url": "https://recordowl.com/contact?topic=data",
+   "source": "reported, with evidence",
+   "website": "https://recordowl.com"
   },
   "more-reveal-phone-owner": {
    "email": "",
@@ -7246,6 +7325,17 @@
    "rights_url": "https://privacy.zeotap.com/optout/authentication",
    "source": "reported, with evidence",
    "website": "https://zeotap.com"
+  },
+  "more-zeotap-data": {
+   "email": "privacy@roq.ad",
+   "name": "Zeotap Data GmbH",
+   "only": [
+    "eu",
+    "uk"
+   ],
+   "rights_url": "",
+   "source": "reported, with evidence",
+   "website": "https://zeotapdata.net/"
   },
   "more-zinkdirect-s-l": {
    "email": "masinfo@zinkdirect.com",
