@@ -1,6 +1,7 @@
 """Reading your other addresses, read only: finding the server, the matching of form replies there, and the
 "confirm your email" status."""
 
+import copy
 import imaplib
 import os
 import subprocess
@@ -151,6 +152,46 @@ class LookupMailboxTests(FdbCase):
         text = 'Your privacy request has been completed. We have deleted your personal information.'
         self.read({'INBOX': {b'1': mail('no-reply@' + 'privacyportal.onetrust.com', 'Your request is complete', text, '<o2@x>')}})
         self.assertEqual(self.request['state'], 'sent')
+
+    AWAY = ('The request you submitted says you live in Idaho. We do not currently accept privacy requests from people in states such as yours, '
+            'which have no privacy law. Your request is closed.')
+
+    def test_a_form_refused_for_your_state_is_marked_refused_to_delete_and_can_be_put_back(self):
+        due = self.request['due_at']
+        self.read({'INBOX': {b'1': mail('no-reply@formonly-broker.example', 'Request Closed', self.AWAY, '<s1@x>')}})
+        self.assertEqual(self.request['state'], 'wont_delete')
+        self.assertFalse(self.state.get('mail'), 'nothing is written to them')
+        tracker.refuses(self.state, self.request['ref'], undo=True)
+        self.assertEqual((self.request['state'], self.request['due_at']), ('sent', due))
+
+    def test_the_same_words_from_a_stranger_change_nothing(self):
+        self.read({'INBOX': {b'1': mail('no-reply@elsewhere.example', 'Request Closed', self.AWAY, '<s2@x>')}})
+        self.assertEqual(self.request['state'], 'sent')
+
+    def test_a_refusal_once_left_alone_is_read_again_once_and_only_from_the_broker(self):
+        for sender, checks, turned in (('no-reply@formonly-broker.example', 'pass', True), ('no-reply@elsewhere.example', 'pass', False), ('no-reply@formonly-broker.example', 'fail', False)):
+            raw = mail(sender, 'Request Closed', self.AWAY, '<s3@x>')
+            raw = b'Authentication-Results: mx.example.com; dmarc=' + checks.encode() + b' header.from=' + sender.split('@')[1].encode() + b'\r\n' + raw
+            state = copy.deepcopy(self.state)
+            request = state['requests'][self.request['ref']]
+            keep.keep(state, request['ref'], raw, ident='<s3@x>', kind='unconfirmed', how='domain')
+            self.assertEqual(inbound.read_refusals_again(state), ['Formonly Broker Inc'] if turned else [], (sender, checks))
+            self.assertEqual(request['state'], 'wont_delete' if turned else 'sent')
+            self.assertEqual(inbound.read_refusals_again(state), [])
+
+    def test_only_a_plain_refusal_about_where_you_live_turns_you_away(self):
+        for text in (self.AWAY, 'Because you reside in Idaho, which does not have a consumer privacy law, we are unable to process your request.',
+                     'Your state does not grant this right, so we will not be processing your request.'):
+            self.assertEqual(replies.classify(text), 'turned_away', text)
+        for text, kind in {'We are unable to process your request until you tell us the state you live in, as rights differ.': None,
+                           'If you live in a state with no privacy law, we do not accept requests.': None,
+                           'We do not accept requests from individuals in states that do not have a privacy law. Please use our web form.': 'use_form',
+                           'Although we are not required to act on requests from residents of states such as yours, we have deleted your personal information.': 'done',
+                           'Your state has no privacy law. We received your request and will process it.': 'received',
+                           'We are unable to process your request.': 'refused'}.items():
+            self.assertNotEqual(replies.classify(text), 'turned_away', text)
+            if kind:
+                self.assertEqual(replies.classify(text), kind, text)
 
     def test_an_unclear_reply_without_the_reference_changes_nothing(self):
         self.read({'INBOX': {b'1': mail('privacy@formonly-broker.example', 'Hello', 'Please send us a copy of your passport.', '<u1@x>')}})

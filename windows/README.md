@@ -128,7 +128,7 @@ If they sent a code, the tool shows the code instead. Type it into the page wher
 ### Fixing a mistake
 
 - **Manage**, on every row of the table, opens what you can do with that broker. It shows only what fits where things stand: mark a letter or form as sent, say what is wrong with their form, write again, save their case number, or **Ignore** (and **Unignore**) the broker.
-- **Refused to Delete** has its own box at the top, listing every broker you marked so (also under **Manage**, for any request). To try one again, press **Manage**, then **Try them again**, or **Write again** to send a new letter.
+- **Refused to Delete** has its own box at the top, listing every broker you marked so (also under **Manage**, for any request), and every broker whose mail plainly says it will not act because of the state you live in. To try one again, press **Manage**, then **Try them again**, or **Write again** to send a new letter.
 - **Can't Be Reached** also has its own box. Open a broker's row to see which addresses were tried and when they bounced. If you find an address yourself, press **Manage**, then **Write again**. One you marked yourself also has **Try them again**.
 - **User log** holds your last 5 actions on requests (Submitted, Form demands ID, Form not for my state, I confirmed it, Ignore, Write again), newest first. Click **Your actions** to open it. Click a name to find that request in the table.
 - **Add new broker** adds a data broker that isn't on the lists: its name and, if you know them, its privacy email and website. With an email, the daily run writes to it; with only a website, it goes to your Forms to Fill. List updates never change or remove the ones you add, and it won't add one that is already on your list.

@@ -63,7 +63,7 @@ SISTER_DOMAINS = ({'gmail.com', 'googlemail.com'}, {'icloud.com', 'me.com', 'mac
 DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
-FORM_KINDS = ('click_link', 'done', 'no_record', 'received')
+FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away')
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -607,6 +607,34 @@ def read_opt_outs_again(state):
             if saved['kind'] == 'click_link':
                 moved.append(state['brokers'][request['broker']]['name'])
     return moved
+
+
+def read_refusals_again(state):
+    """A refusal for the state you live in, once left alone because it did not name your request: the last mail of each open
+    request, from the past month, is read once more. Only mail from the broker itself, or from its privacy-form service,
+    that passed your mail provider's checks. Returns the brokers that turned you away."""
+    found = []
+    for request in list(state['requests'].values()):
+        if request['state'] in CLOSED or request.get('refusal_read_again') or request['broker'] in state.get('skip', []):
+            continue
+        request['refusal_read_again'] = True
+        broker, saved = state['brokers'][request['broker']], (request.get('replies') or [{}])[-1]
+        if saved.get('kind') not in ('unconfirmed', 'unclear', 'received') or saved.get('at', 0) < clock.now() - 30 * clock.DAY:
+            continue
+        try:
+            message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+            part = message.get_body(('plain', 'html'))
+            text = words_of(message, part, part.get_content() if part else '')
+        except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
+            continue
+        sender = addresses.sender(message['From'])
+        theirs = any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL) or saved.get('how') == 'service' and form_service(sender)
+        if not theirs or fails_sender_checks(message) or replies.classify(replies.without_our_words(text, replies.our_letters(state, request)), state.get('learned', ())) != 'turned_away':
+            continue
+        records.log(request, 'Their last mail, read again, turns you away for the state you live in.')
+        saved['kind'] = replies.read_reply(state, request['ref'], text)['kind']
+        found.append(broker['name'])
+    return found
 
 
 def read_forms_again(state):

@@ -282,7 +282,25 @@ REPLY_RULES = [
 
 # Your phone company was asked for the opt-out and to keep your account, so an opt-out answers it in full.
 TEL_OPTED_OUT = 'They report a successful opt-out. That is what your phone company was asked for: your account and service stay, so the request is settled.'
+# Turned away for the state you live in: "your state has no privacy law, so we do not process your request". One sentence has to say both that they do not act and that it is about
+# where YOU live: a notice to everyone ("we accept requests from residents of California only") is their usual automatic
+# reply, and "we cannot process your request until you tell us your state" only asks something.
+NOT_ACTED = (r"\b(?:(?:do|does|are|is|can|could|will|shall)(?: ?not|n['’]t)|unable to|not able to|no longer|declin\w+ to|not (?:required|obligated|obliged) to)(?: \w+){0,2}? "
+             r"(?:accept|process|honou?r|fulfil|act|complet|grant|action|comply)\w*")
+YOUR_STATE = (r"\b(?:states?|jurisdictions?|places|locations?) (?:such as|like) yours\b|\byour (?:home )?(?:state|jurisdiction)\b|\bthe (?:state|jurisdiction) (?:in which |where |that )?you (?:currently )?(?:live|reside)\b"
+              r"|\byou (?:currently )?(?:live|reside|are located|are a resident)\b|\byou are not a[n]? (?:\w+ ){0,2}resident\b|\b(?:as|for) an? (?:\w+ ){1,2}resident\b")
+THE_REASON = r"\blaws?\b|\blegislation\b|\bstatutes?\b|\bregulations?\b|\brights?\b|\bonly\b|\brequests? from\b"
+NOT_SETTLED = r"\b(?:if|until|unless|once|whether|please|without (?:knowing|your)|in order to)\b"
+
+
+def turned_away(text):
+    """Whether they refuse because of the state you live in."""
+    return any(re.search(NOT_ACTED, said) and re.search(YOUR_STATE, said) and re.search(THE_REASON, said) and not re.search(NOT_SETTLED, said)
+               for said in re.split(r'(?<=[.!?;])\s+', ' '.join(str(text).lower().split())))
+
+
 MEANING = {
+    'turned_away': 'They refuse to delete you because of the state you live in. The request is marked "Refused to Delete": nothing more is sent to them. To try them again, press Manage.',
     'done': 'They say it is done. A broker saying so is a claim, not proof, but it is the answer you wanted.',
     'no_record': 'They say they hold nothing on you. Fine. One down.',
     'click_link': 'They want you to click a link to confirm. This tool never clicks links for you. Look at where the link goes: if it is on the broker\'s own website, click it yourself. If it goes anywhere else, ignore it. Decide soon: these links expire, some within the hour, and a request nobody confirms is usually cancelled.',
@@ -556,7 +574,7 @@ def set_aside(kind, flat):
 # The tool rewrites its own rules. A reply it cannot read costs you one line: a few words from it and what they meant.
 # From then on it reads that reply by itself. learned.json holds the rules people sent in, so everyone's copy gets smarter.
 # Replies that still want something from the person, or say the letter did not arrive: a taught rule never closes one.
-HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused')
+HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused', 'turned_away')
 # Words found in nearly every reply, receipts and refusals alike. A rule that closes a request needs at least one other word.
 EVERYDAY_WORDS = set('''a an the and or but of to in on at for from by with as is are was were be been being has have had do does did will would can could
     shall should may might must this that these those it its we us our ours you your yours i me my they them their he she his her
@@ -643,6 +661,9 @@ def classify(text, learned=(), *, letter='', company=''):
             said[kind] = None if kind in NOT_IF and re.search(NOT_IF[kind], checked) else set_aside(kind, flat) if kind in SET_ASIDE else flat
         return said[kind]
     def built_in():
+        found = first_rule()
+        return 'turned_away' if found in ('unclear', 'received', 'refused', 'use_form') and turned_away(flat) else found
+    def first_rule():
         fallback = 'unclear'
         for kind, pattern in REPLY_RULES:
             if words_for(kind) is not None and re.search(pattern, words_for(kind)):
@@ -1040,6 +1061,9 @@ def read_reply(state, ref, text, links=None):
         result['verify_link'] = link
     elif kind == 'bounced':
         formcheck.after_bounce(state, request)
+    elif kind == 'turned_away':
+        if request['state'] not in SETTLED:
+            tracker.refuses(state, ref)
     elif kind in ('done', 'no_record'):
         first = request['state'] not in (*SETTLED, 'wont_delete') or queued_partial  # a later one, or the answer to the extra letter, is never asked about
         request['state'] = request['state'] if extra and request['state'] == 'done' else kind  # deleted, then "nothing more held": still deleted

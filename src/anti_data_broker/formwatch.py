@@ -177,6 +177,8 @@ def look_ahead(state):
         lines.append(name + ': their mail sends you to their form, not to a link to confirm. It is ' + pages.forms_place() + '.')
     for name in inbound.read_opt_outs_again(state):
         lines.append(name + ': their mail has a link to click to finish your opt-out. It is under "Confirm Your Email" in the dashboard.')
+    for name in inbound.read_refusals_again(state):
+        lines.append(name + ': they refuse to delete you because of the state you live in. It is marked "Refused to Delete", and nothing more is sent to them.')
     for item in inbound.read_forms_again(state):
         lines.append(item['broker'] + ': their reply names ' + ('their form' if item['form'] else 'a form on another site') + ' (' + (item['form'] or item['named']) + '). It is ' + pages.forms_place() + '.')
     for item in warn_forms(state):

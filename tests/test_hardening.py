@@ -198,7 +198,7 @@ class HardeningTests(FdbCase):
         taught = [['done', 'in the purge queue']]
         self.assertEqual(replies.classify('Your file is in the purge queue with our vendor.', taught), 'done')
         self.assertEqual(replies.classify('Your file is in the purge queue. First send us a copy of your passport.', taught), 'wants_id')
-        self.assertEqual(replies.classify('Your file is in the purge queue, but we are unable to process deletion requests from your state.', taught), 'refused')
+        self.assertEqual(replies.classify('Your file is in the purge queue, but we are unable to process deletion requests from your state.', taught), 'turned_away')
         # A rule that keeps a request open is taught as before, even over the built-in reading.
         self.assertEqual(replies.classify('We have received your request.', [['refused', 'received your request']]), 'refused')
         for kind in ('done', 'no_record'):
