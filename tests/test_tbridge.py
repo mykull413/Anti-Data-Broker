@@ -310,6 +310,61 @@ class HostTests(BridgeCase):
         self.assertEqual(tbridge.read_frame(out)['addresses'][0]['email'], YAHOO)
         self.assertTrue(storage.load()['thunderbird']['seen_at'], 'saved')
 
+    def written(self):
+        file = storage.home() / 'logs' / 'thunderbird.log'
+        return file.read_text(encoding='utf-8') if file.exists() else ''
+
+    def check_begins(self):
+        self.ask('begin')
+        self.ask('report', stage='listing /INBOX')
+        self.ask('report', account=YAHOO, folders=['/INBOX'], messages=3, fresh=1)
+
+    def test_a_check_that_goes_well_writes_nothing_and_one_that_does_not_writes_its_steps(self):
+        self.addCleanup(tbridge.STEPS.clear)
+        self.addCleanup(tbridge.TROUBLE.__setitem__, 0, 0)
+        self.check_begins()
+        self.ask('done')
+        self.assertEqual(self.written(), '')
+        self.check_begins()
+        self.ask('report', error='messages.query did not answer in 300 seconds')
+        lines = self.written().splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertIn('listing /INBOX', lines[0])
+        self.assertIn('did not answer', lines[2])
+        self.check_begins()  # and one Thunderbird never says the end of
+        self.ask('begin')
+        self.assertIn('That check did not finish.', self.written().splitlines()[-1])
+        self.assertEqual(len(self.written().splitlines()), 6)
+        self.ask('done')
+        self.assertEqual(self.state['thunderbird']['tally']['problems'], 2)
+
+    def test_each_day_with_checks_is_one_line_once_it_is_over(self):
+        for _ in range(3):
+            self.check_begins()
+            self.ask('done')
+        tbridge.tally(self.state, 'replies', 1)
+        day = self.state['thunderbird']['tally']['day']
+        later = clock.now() + 2 * clock.DAY
+        with mock.patch.object(clock, 'now', lambda: later):
+            for _ in range(2):
+                self.ask('done')
+        self.assertEqual(self.written().count('\n'), 1)
+        self.assertIn('On ' + day + ': 3 checks, 1 new reply, no letters sent, no problems.', self.written())
+        self.assertEqual(self.state['thunderbird']['tally']['checks'], 2)
+
+    def test_a_full_log_starts_afresh_and_only_one_old_one_is_kept(self):
+        with mock.patch.object(storage, 'LOG_LIMIT', 100):
+            for n in range(20):
+                tbridge.log('line ' + str(n) + ' ' + 'x' * 20)
+        logs = storage.home() / 'logs'
+        self.assertEqual(sorted(f.name for f in logs.iterdir()), ['thunderbird.log', 'thunderbird.old.log'])
+        self.assertIn('line 19 ', self.written())
+        for file in logs.iterdir():
+            self.assertLess(file.stat().st_size, 200)
+        with mock.patch.object(storage, 'LOG_LIMIT', 1), mock.patch.object(storage.os, 'replace', side_effect=PermissionError):
+            tbridge.log('still written')  # another run has it open
+        self.assertIn('still written', self.written())
+
 
 class InstallTests(FdbCase):
     def test_the_add_on_file_holds_the_add_on(self):

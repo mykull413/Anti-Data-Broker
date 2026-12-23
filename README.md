@@ -55,6 +55,7 @@ Some brokers accept requests only through a form on their website. The **Form Su
 |---|---|
 | "Your data has been deleted" | Marks it finished: they say deleted |
 | "We found no records" | Marks it finished |
+| "Deleted" or "nothing found", but for only some of your addresses | Marks it finished, and asks once about the rest |
 | "We received your request" | Keeps the clock running |
 | "Please send your ID" | Writes a refusal, and asks them to verify you from what they already hold |
 | "Use our form" | Puts it in the Form Submission Tool |

@@ -18,7 +18,7 @@ def counted(state):
     counts = {}
     for request in state['requests'].values():
         key = request['state']
-        if key == 'answered' and request['ref'] in answers:
+        if key in ('answered', *DONE) and request['ref'] in answers:
             key = 'answer_waiting'
         elif records.form_waiting(request):
             key = 'form'

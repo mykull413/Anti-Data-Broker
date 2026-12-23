@@ -81,9 +81,7 @@ def quiet_window():
     """Run with no window (pythonw: the shortcut and the daily task), there is nowhere to print: what would be
     printed goes to logs/background.log instead of stopping the program."""
     if sys.stdout is None or sys.stderr is None:
-        logs = storage.home() / 'logs'
-        logs.mkdir(parents=True, exist_ok=True)
-        sys.stdout = sys.stderr = open(logs / 'background.log', 'a', encoding='utf-8', errors='replace', buffering=1)
+        sys.stdout = sys.stderr = open(storage.log_file('background.log'), 'a', encoding='utf-8', errors='replace', buffering=1)
 
 
 def run_cli(argv=None):

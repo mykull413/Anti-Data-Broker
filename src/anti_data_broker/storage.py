@@ -178,6 +178,23 @@ def one_at_a_time(wait=None):
             handle.close()  # closing the file lets go of the lock
 
 
+LOG_LIMIT = 1024 * 1024  # bytes: a log that has grown to this starts afresh
+
+
+def log_file(name):
+    """A log that is added to for as long as the tool is used. When it is full it is kept as name.old.log, in place of the
+    one before, and a new one starts: the two together never take much more than twice LOG_LIMIT."""
+    folder = home() / 'logs'
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    try:
+        if path.stat().st_size >= LOG_LIMIT:
+            os.replace(path, path.with_suffix('.old.log'))
+    except OSError:  # there is none yet, or another run has it open: it is added to as it is, and changed over next time
+        pass
+    return path
+
+
 def daily_log():
     """Today's log of the daily run: the scheduled one, and Run daily task now on the dashboard."""
     folder = home() / 'logs'

@@ -735,6 +735,7 @@ def our_letters(state, request):
     if request.get('sent_at'):
         letters += [templates.reminder_letter(profile, broker, law, request)[1]] + [templates.answer_letter(profile, broker, law, request, kind)[1] for kind in templates.ANSWERS]
         letters += [templates.final_notice(profile, broker, law, request)[1]] if laws.REGULATOR[law][0] else []
+        letters += [request['partial_body']] if request.get('partial_body') else []
     return letters
 
 
@@ -751,6 +752,76 @@ def without_our_words(text, letters):
             if len(sentence.split()) >= 3 and words:  # whole sentences only, never a stray word that could be part of theirs
                 reply = re.sub(r'(?<!\w)' + r'\W+'.join(map(re.escape, words)) + r'(?!\w)', ' ', reply)
     return reply
+
+
+# --- Answers for only part of what the letter gave ------------------------------------------------------------------
+
+# A confirmation can name one of the addresses the broker was given and say nothing of the rest. These say it covers them all.
+ALL_ADDRESSES = (r'\b(?:other )?(?:e-?mail )?addresses (?:(?:that )?(?:you|were) |(?:named |listed |given |provided |included )?in your (?:message|request|letter|e-?mail))'
+                 r'|\b(?:all|both|each|every|any) (?:of )?(?:(?:the|your|these|those) )?(?:e-?mail )?address(?:es)?\b|\baddress\(es\)')
+# A quoted letter starts with who sent it, and a mailing program's footer says where the mail went. Neither is the broker
+# saying which address it covered.
+AN_ADDRESS = r'(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+'
+QUOTED_SENDER = (r'\b(?:from|von|de|da|van|fra|från) ?: *(?:mailto:|[^:]){0,160}?' + AN_ADDRESS + r'(?:mailto:|[^:]){0,160}?'
+                 r'\b(?:sent|date|to|gesendet|datum|envoyé|enviado|fecha|inviato|data|verzonden|sendt|skickat) ?:'
+                 r'|' + AN_ADDRESS + r'[>\])]* *(?:wrote|a écrit|ha scritto|escribió|schreef|skrev) ?:'
+                 r'|\b(?:schrieb|skrev|schreef) (?:mailto:|[^:]){0,120}?' + AN_ADDRESS + r'[>\])]* ?:'
+                 r'|\bdon[\'’]?t often get e-?mail from ' + AN_ADDRESS)
+SENT_TO = r'\bthis (?:e-?mail|message) (?:was|is|has been) (?:sent|intended|delivered) (?:only )?(?:to|for) ?[<\[(]?' + AN_ADDRESS
+# "We found nothing associated with your email address" answers for one address. Read a sentence at a time: "contact us
+# using the email address below" is not about a search.
+ONE_EMAIL = (r'\b(?:(?:associated|linked|connected|tied|related|relating|registered) (?:with|to)|match(?:es|ing)?|under|for|with|using|by|via|against) '
+             r'(?:only )?(?:your|this|that|the) (?:provided |given |supplied )?e-?mail(?: address\b(?!\(es\))|\b(?! address))')
+A_SEARCH = r'\b(?:no|not|nothing|none|unable|search(?:ed)?|checked|looked)\b|n[\'’]t\b'
+TO_REACH_THEM = r'\b(?:contact|reply|respond|write|reach|questions?|thank(?:s| you))\b'
+# A reply that speaks of a name, or of everything the letter gave, looked further than one address.
+LOOKED_FURTHER = (r'\bnames?\b|\bidentifiers?\b|\b(?:details|information|data) (?:that )?(?:you(?:[\'’]ve| have)? )?(?:provided|gave|supplied|submitted|shared|included)\b'
+                  r'|\b(?:details|information) (?:in|from) your (?:request|letter|e-?mail|message)\b')
+
+
+def names_address(text, address):
+    """Whether the reply names this address, written out or masked the way confirmation pages do (a****n@example.com)."""
+    local, _, domain = address.lower().partition('@')
+    ends = re.escape(domain) + r'(?![\w-]|\.[\w-])'
+    masked = re.escape(local[0]) + r'[*\u2022\ufffdx.]{2,}' + (re.escape(local[-1]) if len(local) > 1 else '') + '@'
+    return bool(re.search(r'(?<![\w.+-])(?:' + re.escape(local) + '@|' + masked + ')' + ends, text.lower()))
+
+
+def left_out(profile, kind, theirs, letter):
+    """What a "deleted" or "nothing held" answered for only in part: the addresses to ask about once more, and the kind
+    of letter that asks. None when it covers everything, or does not say what it covers: that is taken as all of it.
+    Only addresses the letter already gave are ever named again."""
+    listed = {line.split(': ', 1)[1].strip().lower() for line in letter.splitlines() if line.strip().startswith(('Email address: ', 'Other email address: '))}
+    given = [address for address in person.lookup_emails(profile) if address.lower() in listed]
+    text = re.sub(QUOTED_SENDER + '|' + SENT_TO, ' ', ' '.join(str(theirs).split()), flags=re.I).lower()
+    if not given or re.search(ALL_ADDRESSES, text):
+        return [], ''
+    named = [address for address in given if names_address(text, address)]
+    if named:
+        return [address for address in given if address not in named], kind
+    if kind != 'no_record' or (len(given) < 2 and not profile.get('reply_only')) or re.search(LOOKED_FURTHER, text):
+        return [], ''
+    # The address the letter came from, written out, says the same as "your email address".
+    text = re.sub(r'(?:(?:your|this|that|the) e-?mail(?: address)?:? )?[<\[("]?(?<![\w.+-])' + re.escape(profile['email'].lower()) + r'(?![\w-]|\.[\w-])[>\])"]?', 'your email address', text)
+    searched = any(re.search(ONE_EMAIL, piece) and re.search(A_SEARCH, piece) and not re.search(TO_REACH_THEM, piece) for piece in re.split(r'[.!?;]', text))
+    return (given, 'one_email') if searched else ([], '')
+
+
+def ask_about_the_rest(state, request, broker, kind, theirs):
+    """One letter about what their answer left out, or None. The request stays closed as they said: if they never
+    answer this one, nothing is late, no reminder follows, and nothing is listed for a complaint."""
+    if request.get('via') == 'form' or not request.get('sent_at') or not broker.get('email') or 'partial' in request['answers']:
+        return None  # a form is told one address at a time, and nobody is asked twice
+    mine = person.for_broker(state['profile'], broker)
+    missing, why = left_out(mine, kind, theirs, request['body'])
+    if not missing:
+        return None
+    subject, body = templates.partial_letter(mine, broker, request, why, missing)
+    request['answers'].append('partial')
+    request['partial_body'] = body  # known again when they quote it
+    draft = records.queue(state, state['profile'], broker, request['ref'], 'answer-partial', subject, body)
+    records.log(request, 'Answer written (partial): ' + ('they searched by one email address only.' if why == 'one_email' else 'they named only some of your addresses.'))
+    return {'to': broker['email'], 'subject': subject, 'body': body, 'draft': draft, 'kind': 'partial', 'why': why}
 
 
 SETTLED = {'done': 'it is deleted', 'no_record': 'they hold nothing on you'}  # what closes a request for good
@@ -837,7 +908,8 @@ def read_reply(state, ref, text, links=None):
         kind = 'use_form'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}
     records.log(request, 'Reply: ' + kind + '.')
-    if kind == 'bounced':  # the address it went to is dead: the next inbox check looks on their website for a better one
+    extra = request['state'] in SETTLED and 'partial' in request['answers']  # what they answer now is about that one extra letter
+    if kind == 'bounced' and not extra:  # the address it went to is dead: the next inbox check looks on their website for a better one
         request['bounced_to'] = broker.get('email', '')
         request.pop('address_looked', None)
     number = their_ref(text, theirs)
@@ -859,6 +931,7 @@ def read_reply(state, ref, text, links=None):
     # "done", "nothing held", a bounce or a new address leaves nothing to send. "Received", a link to click or a reply
     # nobody can read changes nothing, so the mail waiting for them stays.
     out_of_date = bool(moved) or kind in ('done', 'no_record', 'bounced') or kind in templates.ANSWERS
+    queued_partial = any(item['ref'] == ref and item['label'] == 'answer-partial' for item in state.get('mail', []))
     if out_of_date:  # what they say now replaces it; it is set aside, never counted as sent
         records.clear_mail(state, lambda item: item['ref'] == ref, sent=False)
     if moved:  # only an address on the broker's own domain is believed; anything else could be anyone
@@ -870,6 +943,9 @@ def read_reply(state, ref, text, links=None):
             request.update(subject=subject, body=body)
         request.update(state='draft', draft=outbound.write_draft(mine, moved, request['subject'], request['body'], ref, 'request'))
         result['meaning'] += ' The letter now goes to ' + moved + '. ' + pages.letter_waits()
+    elif kind == 'bounced' and extra:
+        result['meaning'] = 'The extra letter about your other details did not reach them. They already said ' + SETTLED[request['state']] + ', so this stays closed.'
+        records.log(request, 'Kept as ' + request['state'] + ': the extra letter came back.')
     elif kind in templates.ANSWERS and request['state'] in SETTLED:
         # They already said it is deleted, or that they hold nothing. A demand or "use our form" after that is most often
         # their autoreply again; reopening would answer it, then send the final notice and list them for a complaint
@@ -914,7 +990,12 @@ def read_reply(state, ref, text, links=None):
     elif kind == 'bounced':
         formcheck.after_bounce(state, request)
     elif kind in ('done', 'no_record'):
-        request['state'] = kind
+        first = request['state'] not in SETTLED or queued_partial  # a later one, or the answer to the extra letter, is never asked about
+        request['state'] = request['state'] if extra and request['state'] == 'done' else kind  # deleted, then "nothing more held": still deleted
+        result['answer'] = ask_about_the_rest(state, request, broker, kind, theirs) if first else None
+        if result['answer']:
+            result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
+                                  ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
         request.pop('verify_link', None)
         request.pop('before_verify', None)
     elif kind == 'received':

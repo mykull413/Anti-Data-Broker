@@ -130,9 +130,10 @@ def record_send(state, item, bounced=False):
     done, request = [], state['requests'][item['ref']]
     if bounced:  # as a bounce reply: their form if they have one, otherwise the address is dead
         records.clear_mail(state, lambda m: m['ref'] == item['ref'], sent=False)
-        request['bounced_to'] = item['to']
-        request.pop('address_looked', None)
-        formcheck.after_bounce(state, request)
+        if item['label'] != 'answer-partial':  # that one is an extra on a request they already closed: it stays closed
+            request['bounced_to'] = item['to']
+            request.pop('address_looked', None)
+            formcheck.after_bounce(state, request)
         records.log(request, 'Bounced: ' + item['to'] + ' does not exist.')
         done.append(item['ref'] + ' (bounced: ' + item['to'] + ' does not exist)')
     else:
@@ -438,7 +439,7 @@ def status(state):
     counts, waiting = {}, {item['ref'] for item in state.get('mail', []) if item['label'].startswith('answer-')}
     for request in state['requests'].values():
         # An answer is given when it goes out, not when it is written: until then it waits.
-        key = 'answer_waiting' if request['state'] == 'answered' and request['ref'] in waiting else request['state']
+        key = 'answer_waiting' if request['state'] in ('answered', 'done', 'no_record') and request['ref'] in waiting else request['state']
         counts[key] = counts.get(key, 0) + 1
     brokers = state['brokers']
     return {'you': (state['profile'] or {}).get('name', ''), 'brokers_known': len(brokers), 'brokers_with_email': sum(1 for b in brokers.values() if b.get('email')),

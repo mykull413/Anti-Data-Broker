@@ -67,6 +67,24 @@ def answer_letter(profile, broker, law, request, kind):
     return 'Re: ' + request['subject'], '\n'.join(parts + ['', profile['name']])
 
 
+def partial_letter(profile, broker, request, kind, missing):
+    """Asks once about what an answer left out: the addresses it did not name, or, after a search by one email address
+    only (kind 'one_email'), everything else the first letter gave. It gives nothing the first letter did not."""
+    those = ' and '.join(missing) if len(missing) < 3 else ', '.join(missing[:-1]) + ' and ' + missing[-1]
+    one = len(missing) == 1
+    if kind == 'one_email':
+        text = ('You said you found nothing under an email address. My request also gave my full name, ' + profile['name'] + ', and ' + ('this email address: ' if one else 'these email addresses: ') + those + '. '
+                + ('The address I am writing from is one I use only for privacy requests, so a search by it alone will not find my records. ' if profile.get('reply_only') else '')
+                + 'Please search by all the details in my request and act on any record that matches me. If you have already done so, or still find nothing, a reply saying so settles it.')
+    else:
+        text = ('You ' + {'done': 'confirmed that my request was carried out', 'no_record': 'said you hold no record'}[kind] + ' for some of the email addresses I gave you, but did not mention '
+                + ('this one: ' if one else 'these: ') + those + '. Please apply my request to ' + ('that address' if one else 'those addresses')
+                + ' too and confirm it. If you have already done so, or hold nothing under ' + ('it' if one else 'them') + ', a reply saying so settles it.')
+    return 'Re: ' + request['subject'], '\n\n'.join([
+        'To the privacy contact at ' + broker['name'] + ',',
+        'Thank you for your reply to my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '.', text, profile['name']])
+
+
 def final_notice(profile, broker, law, request):
     regulator = laws.REGULATOR[law][0]
     if not regulator:

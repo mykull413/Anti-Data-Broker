@@ -150,6 +150,7 @@ def mail(state, message):
     reader.update(last_read=int(clock.now()), problem='')
     if found:
         bridge(state)['replies'] = bridge(state).get('replies', 0) + len(found)  # for the daily run's total
+        tally(state, 'replies', len(found))
         log('Read from ' + address + ':\n  ' + '\n  '.join(found))
         bridge(state)['found'] = (bridge(state).get('found') or [])[-49:] + [clock.day(clock.now()) + ' ' + line for line in found][-50:]
         for line in found:
@@ -220,6 +221,7 @@ def sent(state, message):
     bridge(state)['problem'] = ''
     bridge(state)['last_sent'] = int(clock.now())
     bridge(state)['sent'] = bridge(state).get('sent', 0) + 1  # for the daily run's total
+    tally(state, 'sent')
     log('Sent through Thunderbird: ' + ', '.join(done))
     news(state, 'Sent: ' + ', '.join(done), 'sent')
     return {'ok': True}
@@ -234,7 +236,7 @@ def send_failed(state, message):
         return {'ok': True}
     state.pop('tb_send', None)
     note_problem(state, 'Thunderbird could not send ' + key.split(':')[0] + ': ' + why + ' Nothing else was sent; it is tried again at the next send.')
-    log('Not sent: ' + key + ': ' + why)
+    trouble('Not sent: ' + key + ': ' + why)
     news(state, 'Thunderbird could not send ' + key.split(':')[0] + ': ' + why + ' Nothing else was sent.', 'problem')
     return {'ok': True}
 
@@ -242,12 +244,12 @@ def send_failed(state, message):
 def report(state, message):
     """What the add-on saw, or what went wrong in it: for the log, and the dashboard when it is a problem."""
     if message.get('stage'):
-        log('Add-on: ' + str(message['stage'])[:300])
+        step('Add-on: ' + str(message['stage'])[:300])
     elif message.get('error'):
         note_problem(state, 'The Thunderbird add-on hit a problem: ' + str(message['error']).splitlines()[0][:300])
-        log('Add-on error: ' + str(message['error'])[:1500])
+        trouble('Add-on error: ' + str(message['error'])[:1500])
     else:
-        log(str(message.get('account', ''))[:80] + ': folders ' + ', '.join(str(f)[:60] for f in (message.get('folders') or [])[:6]) +
+        step(str(message.get('account', ''))[:80] + ': folders ' + ', '.join(str(f)[:60] for f in (message.get('folders') or [])[:6]) +
             '; ' + str(int(message.get('messages') or 0)) + ' messages in the last ' + str(DAYS_BACK) + ' days, ' + str(int(message.get('fresh') or 0)) + ' new')
     return {'ok': True}
 
@@ -287,6 +289,8 @@ def wake(state, message):
 
 
 def begin(state, message):
+    if STEPS:  # Thunderbird never said how the last one ended
+        trouble('That check did not finish.')
     bridge(state)['round_started'] = clock.now()
     return {'ok': True}
 
@@ -298,6 +302,10 @@ def done(state, message):
     if (state.get('tb_wake') or {}).get('at', 0) <= started:
         state.pop('tb_wake', None)
     info['round_done'] = clock.now()
+    STEPS.clear()  # it went well: nothing to write
+    tally(state, 'checks')
+    tally(state, 'problems', TROUBLE[0])
+    TROUBLE[0] = 0
     return {'ok': True}
 
 
@@ -392,14 +400,57 @@ def handle(state, message):
     return answer
 
 
-def log(text):
+# A check that goes well is one of a hundred a day, so its steps are not written: they are held until it ends, and
+# written only when something goes wrong before that. tally() gives the day's checks in one line.
+STEPS = []  # the steps of the check under way, each with its time
+MOST_STEPS = 200
+TROUBLE = [0]  # problems since the last check that ended, for the day's line
+
+
+def write_log(lines):
     try:
-        logs = storage.home() / 'logs'
-        logs.mkdir(parents=True, exist_ok=True)
-        with open(logs / 'thunderbird.log', 'a', encoding='utf-8', errors='replace') as out:
-            out.write(time.strftime('%Y-%m-%d %H:%M ') + text + '\n')
+        with open(storage.log_file('thunderbird.log'), 'a', encoding='utf-8', errors='replace') as out:
+            out.write(''.join(line + '\n' for line in lines))
     except OSError:
         pass
+
+
+def stamped(text):
+    return time.strftime('%Y-%m-%d %H:%M ') + text
+
+
+def log(text):
+    write_log([stamped(text)])
+
+
+def step(text):
+    STEPS.append(stamped(text))
+    del STEPS[:-MOST_STEPS]
+
+
+def log_with_steps(text):
+    """A check stopped before its end: what it had done, then why it stopped."""
+    write_log(STEPS + [stamped(text)])
+    STEPS.clear()
+
+
+def trouble(text):
+    TROUBLE[0] += 1
+    log_with_steps(text)
+
+
+def tally(state, what='', count=1):
+    """Count something for today. The first count of a new day writes the line of the last day that had any."""
+    info, today = bridge(state), clock.day(clock.now())
+    day = info.get('tally') or {}
+    if day.get('day') != today:
+        if day.get('checks'):
+            words = lambda n, one, many: str(n or 'no') + ' ' + (one if n == 1 else many)
+            log('On ' + day['day'] + ': ' + ', '.join((words(day['checks'], 'check', 'checks'), words(day.get('replies', 0), 'new reply', 'new replies'),
+                                                       words(day.get('sent', 0), 'letter sent', 'letters sent'), words(day.get('problems', 0), 'problem', 'problems'))) + '.')
+        day = info['tally'] = {'day': today}
+    if what and count:
+        day[what] = day.get(what, 0) + count
 
 
 def serve(stdin=None, stdout=None):
@@ -421,13 +472,13 @@ def answer_all(stdin, stdout):
         try:
             message = read_frame(stdin)
         except (ValueError, errors.Oops) as problem:
-            log('Bad message: ' + str(problem)[:200])
+            trouble('Bad message: ' + str(problem)[:200])
             return 1
         except Exception as problem:
-            log('Could not read from Thunderbird: ' + (str(problem) or type(problem).__name__)[:200])
+            trouble('Could not read from Thunderbird: ' + (str(problem) or type(problem).__name__)[:200])
             return 1
         if message is None:
-            log('Thunderbird closed the bridge.')
+            log_with_steps('Thunderbird closed the bridge.')
             return 0
         if message.get('type') not in ('known', 'report', 'mail', 'outgoing', 'wake', 'begin', 'done'):
             log('Got ' + str(message.get('type'))[:20] + '.')
@@ -447,7 +498,7 @@ def answer_all(stdin, stdout):
                 if message.get('type') in SAVES:
                     storage.save(state)
         except Exception as problem:  # one bad message is answered and the connection stays up
-            log('Could not handle ' + str(message.get('type'))[:20] + ': ' + (str(problem) or type(problem).__name__)[:300])
+            trouble('Could not handle ' + str(message.get('type'))[:20] + ': ' + (str(problem) or type(problem).__name__)[:300])
             answer = {'id': message.get('id'), 'error': (str(problem) or type(problem).__name__)[:300]}
         write_frame(stdout, answer)
 

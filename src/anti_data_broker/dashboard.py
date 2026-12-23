@@ -510,7 +510,7 @@ def snapshot():
                      'better': request.get('better_address', ''),
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', []), 'views': [], 'extra': []})
         rows[-1]['views'], rows[-1]['extra'] = keep.views(request)
-        if request['state'] == 'answered' and any(label.startswith('answer-') for label in rows[-1]['queued']):
+        if request['state'] in ('answered', 'done', 'no_record') and any(label.startswith('answer-') for label in rows[-1]['queued']):
             rows[-1].update(state='answer_waiting', words=tracker.STATE_WORDS['answer_waiting'])
         if request['broker'] in ignored:
             rows[-1].update(state='ignored', overdue=False, form_waiting=False, form='')
