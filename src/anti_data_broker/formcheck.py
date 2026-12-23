@@ -16,7 +16,7 @@ from . import VERSION, addresses, clock, errors, person, records, templates, tim
 # Companies that run privacy request forms for many brokers. A link in a broker's reply is kept, and a form page is
 # read, only when it is on the broker's own domain or on one of these. Anything else (a click tracker, a link
 # shortener, a stranger's site) is left alone.
-FORM_HOSTS = ('onetrust.com', 'dporganizer.com', 'datagrail.io', 'ketch.com', 'transcend.io', 'securiti.ai', 'truyo.com', 'osano.com', 'trustarc.com', 'trustarc.eu', 'trustsuperset.com',
+FORM_HOSTS = ('onetrust.com', 'dporganizer.com', 'datagrail.io', 'ketch.com', 'privacyportal.co', 'transcend.io', 'securiti.ai', 'truyo.com', 'osano.com', 'trustarc.com', 'trustarc.eu', 'trustsuperset.com',
               'bigidprivacy.cloud', 'bigid.cloud', 'cookiepro.com', 'datasubject.com', 'privacypillar.com', 'saymine.io')
 NEXT_LINK = chr(30)  # stands between a mail's text and its links, so the words of one are not read as another's
 # Sites a reply may link to that hold no request form of theirs: ad-industry opt-out pages, mail and link checkers, social media.
@@ -597,7 +597,7 @@ def after_bounce(state, request):
         request.update(state='form', via='form', body=templates.form_text(person.need_profile(state), request['law'], request['ref']))
     else:
         request['state'] = 'bounced'
-        for old in ('via', 'verify_link', 'verify_code', 'verify_opt_out', 'before_verify'):
+        for old in ('via', 'verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'before_verify'):
             request.pop(old, None)
 
 

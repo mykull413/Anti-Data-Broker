@@ -109,7 +109,7 @@ def install(limit=40, at='09:00'):
         print('Could not write the browser button\'s folder (' + str(problem) + '); the dashboard writes it when asked.')
 
     heading('All set')
-    print('Some brokers only take requests through a form on their website. They show under "Forms to Fill" in the\n'
+    print('Some brokers only take requests through a form on their website. They show under "Forms" in the\n'
           'dashboard. Its "Show the setup steps" adds the browser button, which fills those forms in with one click.\n'
           'If you move this folder later, run Setup.cmd again from its new place.\n'
           'To stop the daily run and forget the app password: Setup.cmd remove')

@@ -297,7 +297,7 @@ def do_forms(state, limit=10, match=''):
         return
     print('\n' + str(len(waiting)) + ' brokers insist on their own form. Of course they do.')
     if not pages.HAND_PAGES:
-        print('They are in the Form Submission Tool: open the dashboard and click the "Forms to Fill" box. It opens each form and helps you fill it in.\n'
+        print('They are in the Form Submission Tool: open the dashboard and click the "Forms" box. It opens each form and helps you fill it in.\n'
               'You press submit and you do the CAPTCHA, then press Form Submitted. If a form demands a photo of your ID, close it and use the Something\'s Wrong dropdown.')
         return
     print('Open this page. It has each form and your details ready to paste:\n  ' + pages.forms_page(state))
@@ -538,7 +538,7 @@ def do_list(state, text='', page=1, hide=False, theirs=None):
 
 def do_add(state, name, email, website):
     broker = state['brokers'][roster.add_broker(state, name, email, website)]
-    nxt = ('The daily run writes to ' + broker['email'] + '.' if broker['email'] else 'With no email address, the daily run puts its website in your Forms to Fill.' if broker['website']
+    nxt = ('The daily run writes to ' + broker['email'] + '.' if broker['email'] else 'With no email address, the daily run puts its website in your Forms.' if broker['website']
            else 'With no email address or website, nothing can be sent to it.')
     print('Added ' + broker['name'] + '. ' + nxt + ' List updates never change or remove a broker you added. To stop the program dealing with it, use Ignore.')
 

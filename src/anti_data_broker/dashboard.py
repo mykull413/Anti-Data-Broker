@@ -46,6 +46,7 @@ COMMANDS = {
     'reply': {'ref': REF, 'text': TEXT},  # this and 'saved' have no button for now: replies are read from the mailbox
     'again': {'ref': REF, 'address': TEXT}, 'undo': {'text': TEXT},
     'broken': {'ref': REF, 'address': TEXT, 'blocked': FLAG}, 'notlisted': {'ref': REF}, 'refuses': {'ref': REF, 'undo': FLAG}, 'unreachable': {'ref': REF, 'undo': FLAG},
+    'message': {'ref': REF, 'said': TEXT},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
     'mailbox': {'address': TEXT, 'how': TEXT},
     'details': {}, 'schedule': {'at': TEXT, 'limit': INT},
@@ -109,6 +110,10 @@ def arguments(command, given):
         return ['add', value['name'], value.get('email', '')] + ([value['website']] if value.get('website') else [])
     if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'expired', 'opened', 'broken', 'notlisted', 'refuses', 'unreachable') and 'ref' not in value:
         raise errors.Oops('Pick a request first.')
+    if command == 'message':
+        if 'ref' not in value or value.get('said') not in tracker.MESSAGE_SAID:
+            raise errors.Oops('Pick a request and what the message said.')
+        return ['message', value['ref'], value['said']]
     if command == 'again':
         if 'ref' not in value:
             raise errors.Oops('Pick a request first.')
@@ -364,6 +369,7 @@ STATE_NOTES = {
     'form': 'They take requests only through their own form. It is waiting in the Form Submission Tool.',
     'form_waiting': 'They take requests only through their own form. It is waiting in the Form Submission Tool.',
     'verify_email': 'They sent a "confirm your email" link or code to one of your addresses. It is waiting in the Email Confirmation Tool. The program never clicks links for you.',
+    'message': 'They left a message about your request in their own portal. It is waiting in the Message Tool: open it, read it, then press what it said.',
     'sent': 'Your request went out. They have until the due date to answer; the tool chases them if they go quiet.',
     'acknowledged': 'They confirmed they got it, but have not said it is done. The deadline still runs.',
     'answered': 'They made an excuse, such as asking for ID, and the tool answered it. Waiting for them again.',
@@ -381,8 +387,8 @@ STATE_NOTES = {
 
 
 # The Status column says it the way the boxes at the top do, one at a time.
-STATUS_WORDS = {'verify_email': 'Confirm Your Email', 'sent': 'Sent; Waiting', 'late': 'Overdue', 'draft': 'Letter to Send', 'answer_waiting': 'Reply to Send', 'form': 'Form to Fill',
-                'form_waiting': 'Form to Fill', 'id_wall': 'Form wants ID', 'acknowledged': 'Answered; "Received"', 'answered': 'Answered; Gave Excuse',
+STATUS_WORDS = {'verify_email': 'Confirmation', 'message': 'Message to Read', 'sent': 'Sent; Waiting', 'late': 'Overdue', 'draft': 'Letter to Send', 'answer_waiting': 'Reply to Send', 'form': 'Form',
+                'form_waiting': 'Form', 'id_wall': 'Form wants ID', 'acknowledged': 'Answered; "Received"', 'answered': 'Answered; Gave Excuse',
                 'done': 'Answered; "Data Deleted"', 'no_record': 'Answered; "No Data"', 'refused': 'Refused Twice', 'wont_delete': 'Refused to Delete', 'bounced': 'Dead Address', 'unreachable': "Can't Be Reached", 'ignored': 'Ignored'}
 
 
@@ -444,7 +450,7 @@ def broker_statuses(state, latest):
         elif broker.get('email'):
             status, kind, note = 'Not Written to Yet', 'todo', 'The daily run writes to it soon, 40 a day.'
         elif addresses.form_url(broker):
-            status, kind, note = 'Form Only, Not Added', 'todo', 'It takes requests only by form. The daily run adds it to your Forms to Fill, up to 40 a day.'
+            status, kind, note = 'Form Only, Not Added', 'todo', 'It takes requests only by form. The daily run adds it to your Forms, up to 40 a day.'
         else:
             status, kind, note = 'No Email or Form', 'skip', 'No email address or form on record, so there is no way to write to it.'
         out.append({'key': key, 'ref': row['ref'] if row else '', 'company': broker['name'], 'status': status, 'kind': kind, 'note': note,
@@ -469,8 +475,24 @@ def confirm_queue(state, rows):
         out.append({'ref': row['ref'], 'company': row['company'], 'link': row['verify_link'], 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', ''),
                     'code': (request.get('verify_code') or ['', ''])[0], 'lasts': (request.get('verify_code') or ['', ''])[1], 'form': formcheck.request_form(state, request) or '',
+                    'access': bool(request.get('verify_access')), 'late': tracker.code_ran_out(request), 'portal': request.get('message_link', '') if request.get('verify_access') else '', 'to_read': request.get('before_verify') == 'message',
                     'opt_out': bool(request.get('verify_opt_out')), 'better': row['better'], 'dead': row['dead'], 'dead_all': row['dead_all'], 'by_form': bool(request.get('via') == 'form' or request.get('before_verify') == 'form')})
     out.sort(key=lambda e: (-e['at'], e['company'].lower()))
+    return out
+
+
+def message_queue(state, rows):
+    """The messages waiting in brokers' portals, oldest first: the link if it was safe to keep, and the email that told of it."""
+    out = []
+    for row in rows:
+        if row['state'] != 'message':
+            continue
+        request = state['requests'][row['ref']]
+        mails = [r for r in request.get('replies') or [] if r.get('kind') == 'new_message']
+        mail = mails[-1] if mails else {}
+        out.append({'ref': row['ref'], 'company': row['company'], 'link': request.get('message_link', ''), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
+                    'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', '')})
+    out.sort(key=lambda e: (e['at'], e['company'].lower()))
     return out
 
 
@@ -523,7 +545,7 @@ def snapshot():
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
                      'verify_link': request.get('verify_link', '') if str(request.get('verify_link', '')).lower().startswith('https://') else '',
-                     'verify_code': (request.get('verify_code') or [''])[0],
+                     'verify_code': (request.get('verify_code') or [''])[0], 'verify_access': bool(request.get('verify_access')),
                      'better': records.better_address(state, request) if broker else '', 'dead': records.dead_address(state, request) if broker else '',
                      'dead_all': records.dead_addresses(state, request) if broker else {}, 'no_form': bool(formcheck.unusable_form(request)), 'by_you': bool((request.get('unreachable') or {}).get('by_you')),
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', []), 'views': [], 'extra': []})
@@ -548,6 +570,7 @@ def snapshot():
         'counts': counts, 'overdue': sum(1 for r in rows if r['overdue']), 'to_send': len(records.unsent(state)), 'requests': rows, 'all_brokers': broker_statuses(state, latest),
         'queue': [dict({k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser')}, **warned(state, e['ref'])) for e in formfill.own_browser_queue(state)] if profile else [],
         'confirms': confirm_queue(state, rows),
+        'messages': message_queue(state, rows),
         'bookmark': formfill.bookmarklet(state) if profile else '',
         'extension': {'ready': extension.ready(state), 'folder': str(extension.folder())},
         'copy': copy_values(profile),
@@ -794,7 +817,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
 tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
-.pill.done,.pill.no_record{color:var(--good)}.pill.verify_email{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.wont_delete,.pill.bounced,.pill.unreachable,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
+.pill.done,.pill.no_record{color:var(--good)}.pill.verify_email,.pill.message{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.wont_delete,.pill.bounced,.pill.unreachable,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
 .detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.log{margin:6px 0;font-size:13px}.logline{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:2px 6px;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.logline:hover,.logline:focus-within{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 3px 0 var(--accent)}.logline button.view{padding:1px 10px;font-size:12px;flex:none}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .row[hidden]{display:none}#infobox h3{font-size:15px;margin:18px 0 4px}#infobox h3:first-of-type{margin-top:12px}#info input:not([type=checkbox]),#info select{width:100%;box-sizing:border-box}.mailline{display:flex;gap:6px;margin-bottom:6px}#info .mailline input{flex:1;min-width:0}#info .changed{border-color:var(--accent)}
@@ -847,6 +870,12 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
     <div class="small" style="margin-top:6px">Directions: 1. Press Open Confirmation Link 2. Finish on their page, some have one more button to press 3. Return here and press I Confirmed It.</div>
     <div class="small">These links can expire, so the newest emails come first. If a link doesn&#39;t work, use the Something&#39;s Wrong dropdown.</div>
     <div id="ccur" style="margin-top:12px"></div>
+  </div>
+  <div class="card" id="messagebox" hidden>
+    <h2 style="margin:0">Message Tool <span class="muted" id="mcount"></span></h2>
+    <div class="small" style="margin-top:6px">Directions: 1. Press Open Their Portal 2. Read their message, and answer it there if they ask you something 3. Return here and press what it said.</div>
+    <div class="small">If their portal emails you an access code, press Check inbox: the code shows under Confirmations. These codes run out quickly, often in 15 minutes.</div>
+    <div id="mcur" style="margin-top:12px"></div>
   </div>
   <div class="card">
     <div class="bar"><h2 style="margin:0;flex:1" id="listname">Requests</h2>
@@ -901,10 +930,10 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
 <script>
 const KEY=new URLSearchParams(location.search).get('t');history.replaceState(null,'','/');
 try{sessionStorage.setItem('adbKey',KEY)}catch(x){}  // this tab only: a reload finds it (see AGAIN)
-let data=null,filter='',open=null,managing=null,typed={},formAt=0,confirmRef='';
+let data=null,filter='',open=null,managing=null,typed={},formAt=0,confirmRef='',messageRef='';
 let seenSaid='';function sayButton(){const v=document.documentElement.dataset.adbButton;if(v&&v!==seenSaid){seenSaid=v;api('/api/run',{do:'seen',args:{version:v}}).catch(()=>{})}}
 document.addEventListener('adb-button',()=>{sayButton();if(data)queue()});setTimeout(sayButton,1500);  // the browser button said hello after the page was drawn
-const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms to Fill','warn'],['verify_email','Confirm Your Email','warn'],['id_wall','Form wants ID','bad'],
+const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms','warn'],['verify_email','Confirmations','warn'],['message','Messages to Read','warn'],['id_wall','Form wants ID','bad'],
   ['acknowledged','Answered; "Received"',''],['answered','Answered; Gave Excuse',''],['done','Answered; "Data Deleted"','good'],['no_record','Answered; "No Data"','good'],['refused','Refused Twice','bad'],['wont_delete','Refused to Delete','bad'],['bounced','Dead Address','bad'],['unreachable',"Can't Be Reached",'bad'],['ignored','Ignored',''],['others','Non-Data Brokers','']];
 const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
 const el=(tag,props,...kids)=>{const e=document.createElement(tag);Object.assign(e,props||{});for(const k of kids)e.append(k);return e};
@@ -924,7 +953,7 @@ async function load(){
   const total={brokers:data.all_brokers.length,others:data.others.length,'':data.requests.length,late:data.overdue,ignored:data.ignored.length};
   for(const [k,l,c] of TILES)tile(k,l,k==='late'&&!data.overdue?'':c,k in total?total[k]:data.counts[k]||0);
   const f=$('f');if(f.options.length<2){for(const [k,l] of TILES)if(k)f.append(el('option',{value:k,textContent:l}))}
-  f.value=filter;rows();queue();confirms();readersPanel();ignoredPanel();changesPanel();strangersPanel();linkedPanel();
+  f.value=filter;rows();queue();confirms();messages();readersPanel();ignoredPanel();changesPanel();strangersPanel();linkedPanel();
   $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
 }
 const REQUEST_HEADS=['Company','Status','Sent','Due','Their no.','Ref',''],OTHER_LINKS=['Opt out','Privacy requests','Delete your account','Download your data','Privacy policy'];
@@ -1005,7 +1034,8 @@ function drawRows(){
     const tr=el('tr',{className:'req'},el('td',{textContent:r.company}),el('td',{},el('span',{className:'pill '+(r.overdue?'late':key),textContent:r.status})),
       el('td',{textContent:r.sent||'—'}),el('td',{textContent:r.due||'—'}),el('td',{textContent:r.theirs||''}),el('td',{className:'ref',textContent:r.ref}),manageCell(r.ref));
     tr.onclick=e=>{if(dragged(e))return;open=open===r.ref?null:r.ref;managing=null;rows();
-      if(filter==='verify_email'){skipped.delete(r.ref);confirmRef=r.ref;confirms()}};  // and that one comes up in the tool
+      if(filter==='verify_email'){skipped.delete(r.ref);confirmRef=r.ref;confirms()}  // and that one comes up in the tool
+      if(filter==='message'){skipped.delete(r.ref);messageRef=r.ref;messages()}};
     body.append(tr);
     if(open===r.ref){const td=el('td',{colSpan:7});
       if(managing===r.ref)td.append(manageBox(r.company,r.key,r,r.state==='ignored'));
@@ -1013,7 +1043,7 @@ function drawRows(){
       td.append(el('div',{className:'small',textContent:(r.to?'Email: '+r.to:'No email on record')+(r.queued.length?' · waiting to go: '+r.queued.join(', '):'')}));
       if(r.form){td.append(el('div',{className:'small'},'Form: ',el('a',{href:r.form,target:'_blank',rel:'noopener noreferrer',textContent:r.form})))}
       if(r.state==='verify_email'&&filter!=='verify_email'){const ok=el('button',{textContent:'I confirmed it'});ok.onclick=e=>{e.stopPropagation();go('confirmed',{ref:r.ref},r.company+': you confirmed your email with their link or code?')};
-        td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:r.verify_code?'Their code: '+r.verify_code+'. Type it into the page where you filled in their form.':'No safe link on record: open their email yourself.'}),ok));
+        td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:r.verify_code?'Their code: '+r.verify_code+'. Type it into '+(r.verify_access?'their portal.':'the page where you filled in their form.'):'No safe link on record: open their email yourself.'}),ok));
         if(r.verify_link)td.append(el('div',{className:'small muted',textContent:'Goes to: '+r.verify_link}))}
       td.append(el('div',{className:'loghead',textContent:'Log'}),logLines(r));body.append(el('tr',{className:'detail'},td))}
   }
@@ -1031,7 +1061,7 @@ function ignoredPanel(){
 function addIt(){
   const name=v('an'),email=v('ae'),website=v('aw');
   if(!name){$('out').textContent="Type the broker's name.";return}
-  go('add',{name,email,website},'Add '+name+'? '+(email?'The daily run will send your deletion letter to '+email+'.':website?'With no email address, it goes to your Forms to Fill.':'With no email address or website, nothing can be sent to it.')).then(r=>{if(r&&!r.code)for(const id of ['an','ae','aw'])$(id).value=''});
+  go('add',{name,email,website},'Add '+name+'? '+(email?'The daily run will send your deletion letter to '+email+'.':website?'With no email address, it goes to your Forms.':'With no email address or website, nothing can be sent to it.')).then(r=>{if(r&&!r.code)for(const id of ['an','ae','aw'])$(id).value=''});
 }
 function ignoreIt(){
   const typed=v('ib').toLowerCase(),b=typed&&data.all_brokers.find(b=>b.kind!=='ignored'&&b.company.toLowerCase()===typed);
@@ -1136,6 +1166,31 @@ function queue(){
     b.onclick=async()=>{try{await navigator.clipboard.writeText(value);b.textContent='Copied';setTimeout(()=>b.textContent='Copy '+label.toLowerCase(),1200)}catch(x){$('out').textContent=value}};chips.append(b)}
   box.append(chips);
 }
+const SAID=[['done','They deleted my data','their message says your data is deleted? This closes the request.'],['no_record','They have nothing on me','their message says they hold nothing on you? This closes the request.'],
+  ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it','']];
+function messages(){
+  $('messagebox').hidden=filter!=='message';
+  const todo=data.messages.filter(e=>!skipped.has(e.ref)),box=$('mcur');box.innerHTML='';
+  $('mcount').textContent=data.messages.length?'('+data.messages.length+')':'';
+  if(!todo.length){box.append(el('div',{className:'muted',textContent:data.messages.length?'You skipped the rest for now. Reload the page to see them again.':'No messages to read.'}));return}
+  const at=Math.max(todo.findIndex(e=>e.ref===messageRef),0),e=todo[at],safe=/^https:\/\//i.test(e.link);messageRef=e.ref;
+  const step=d=>{messageRef=todo[(at+d+todo.length)%todo.length].ref;messages()},move=()=>{messageRef=(todo[at+1]||todo[0]).ref};
+  const prev=el('button',{className:'nav',textContent:'‹ Previous',title:'The message before this one'});prev.onclick=()=>step(-1);
+  const next=el('button',{className:'nav',textContent:'Next ›',title:'The next message'});next.onclick=()=>step(1);
+  prev.disabled=next.disabled=todo.length<2;
+  box.append(el('div',{className:'fhead'},el('span',{className:'fname',textContent:e.company}),el('span',{className:'muted small',textContent:e.ref}),prev,next,el('span',{className:'muted small',textContent:(at+1)+' of '+todo.length})));
+  const about=(label,text)=>{if(text)box.append(el('div',{className:'small',style:'overflow-wrap:anywhere'},el('span',{className:'muted',textContent:label+': '}),text))};
+  about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
+  if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
+  else box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
+  const row=el('div',{className:'row'});
+  if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Portal'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
+  if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
+  const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);messages()};row.append(skip);
+  const said=el('div',{className:'row'},el('span',{className:'muted small',textContent:'What did it say?'}));
+  for(const [k,label,ask] of SAID){const b=el('button',{textContent:label});b.onclick=()=>{move();go('message',{ref:e.ref,said:k},ask&&e.company+': '+ask)};said.append(b)}
+  box.append(row,said);
+}
 function confirms(){
   $('confirmbox').hidden=filter!=='verify_email';
   const todo=data.confirms.filter(e=>!skipped.has(e.ref)),box=$('ccur');box.innerHTML='';
@@ -1153,21 +1208,23 @@ function confirms(){
   if(e.opt_out)box.append(el('div',{className:'small',style:'margin:2px 0',textContent:'This finishes an opt-out, not a deletion. The request stays open after you confirm.'}));
   if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
   else if(!e.code)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
+  if(e.late)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ This code has run out by now. Ask their page for a new one, then check your inbox.'}));
   if(e.code)box.append(el('div',{style:'margin:4px 0'},el('span',{className:'muted',textContent:'Their code: '}),el('b',{style:'font-size:1.25em;letter-spacing:.06em',textContent:e.code})),
-    el('div',{className:'small muted',textContent:'Type it into the page where you filled in their form'+(e.lasts?', within '+e.lasts+' of the email':'')+'. Too late, or that page is closed? Fill in the form again, and they send a new code.'}));
+    el('div',{className:'small muted',textContent:e.access?'Type it into their portal, where you asked for it'+(e.lasts?', within '+e.lasts+' of the email':'')+'. Then press I Used It'+(e.to_read?', and it goes back to Messages to Read so you can say what their message said.':'.'):'Type it into the page where you filled in their form'+(e.lasts?', within '+e.lasts+' of the email':'')+'. Too late, or that page is closed? Fill in the form again, and they send a new code.'}));
   const row=el('div',{className:'row'});
-  if(e.code&&!safe&&/^https?:\/\//i.test(e.form))row.append(el('a',{className:'btn',href:e.form,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Form'}));
+  if(/^https:\/\//i.test(e.portal))row.append(el('a',{className:'btn',href:e.portal,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Portal'}));
+  if(!e.access&&e.code&&!safe&&/^https?:\/\//i.test(e.form))row.append(el('a',{className:'btn',href:e.form,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Form'}));
   if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:'Open Confirmation Link'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
   if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
   const move=()=>{confirmRef=(todo[at+1]||todo[0]).ref};  // the next one comes up
-  const ok=el('button',{textContent:'I Confirmed It'});ok.onclick=()=>{move();go('confirmed',{ref:e.ref})};
+  const ok=el('button',{textContent:e.access?'I Used It':'I Confirmed It'});ok.onclick=()=>{move();go('confirmed',{ref:e.ref})};
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);confirms()};
   const wrong=el('select',{title:"Something's wrong with this link"});wrong.setAttribute('aria-label',wrong.title);
-  for(const [k,label] of [['',"Something's wrong..."],['expired',e.code&&!safe?"The code expired or doesn't work":"The link expired or doesn't work"],...(e.by_form?[['noid','It wants my ID']]:[]),['again','Send it by email instead']])wrong.append(el('option',{value:k,textContent:label}));
+  for(const [k,label] of [['',"Something's wrong..."],['expired',e.code&&!safe?"The code expired or doesn't work":"The link expired or doesn't work"],...(e.by_form&&!e.access?[['noid','It wants my ID']]:[]),...(e.access?[]:[['again','Send it by email instead']])])wrong.append(el('option',{value:k,textContent:label}));
   wrong.onchange=()=>{const k=wrong.value;wrong.value='';if(!k)return;
     if(k==='again'){const to=askAddress(e);if(to===null)return;return go('again',{ref:e.ref,address:to.trim()},e.company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes with the next send.'+bouncedOn(e,to))}
     if(k==='noid')return byMail(k,e,'they demand ID. Carry on in writing instead?',(command,args,ask)=>go(command,args,e.company+': '+ask));
-    go(k,{ref:e.ref},e.company+(e.by_form?': put its form back in Forms to Fill, so they send a new one?':': send your letter again, so they send a new one? It goes with the next send.'))};
+    go(k,{ref:e.ref},e.company+(e.access?': the access code ran out or does not work? You can ask their portal for a new one.':e.by_form?': put its form back in Forms, so they send a new one?':': send your letter again, so they send a new one? It goes with the next send.'))};
   row.append(ok,skip,wrong);box.append(row);
 }
 const DOING={inbox:'Checking your mailbox for replies',send:'Sending your letters',auto:'Running the daily routine',forms:'Getting your forms ready',letters:'Writing your letters',saved:'Reading the emails you saved',brokers:'Updating the broker list'};

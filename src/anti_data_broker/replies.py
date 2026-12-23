@@ -300,6 +300,7 @@ def turned_away(text):
 
 
 MEANING = {
+    'new_message': 'They left a message about your request in their own portal, and the email does not say what it is. Open it from the dashboard ("Messages to Read"), then press what it said.',
     'turned_away': 'They refuse to delete you because of the state you live in. The request is marked "Refused to Delete": nothing more is sent to them. To try them again, press Manage.',
     'done': 'They say it is done. A broker saying so is a claim, not proof, but it is the answer you wanted.',
     'no_record': 'They say they hold nothing on you. Fine. One down.',
@@ -574,7 +575,7 @@ def set_aside(kind, flat):
 # The tool rewrites its own rules. A reply it cannot read costs you one line: a few words from it and what they meant.
 # From then on it reads that reply by itself. learned.json holds the rules people sent in, so everyone's copy gets smarter.
 # Replies that still want something from the person, or say the letter did not arrive: a taught rule never closes one.
-HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused', 'turned_away')
+HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused', 'turned_away', 'new_message')
 # Words found in nearly every reply, receipts and refusals alike. A rule that closes a request needs at least one other word.
 EVERYDAY_WORDS = set('''a an the and or but of to in on at for from by with as is are was were be been being has have had do does did will would can could
     shall should may might must this that these those it its we us our ours you your yours i me my they them their he she his her
@@ -651,6 +652,22 @@ def finishes_opt_out(text):
     return bool(re.search(r'\bopt(?:ing|ed)?[- ]?out\b', flat) and re.search(YOU_ASKED, flat) and re.search(OPT_OUT_CLICK, flat))
 
 
+# Mail that only says a message about your request waits in their portal: what they say is not in the mail. You read it there.
+A_REQUEST = r"(?:privacy |data |deletion |consumer |rights )*(?:request|case|ticket|inquiry|enquiry)\b"
+PORTAL_MESSAGE = (r"\b(?:comment|message|reply|response|note) (?:has been |was |is )?(?:added|posted|left|waiting|available) (?:to|on|for|in|about) (?:you (?:on|in|about) )?your " + A_REQUEST
+                  + r"|\byour " + A_REQUEST + r" has (?:received )?an? (?:new |unread )?(?:comment|message|reply|response)\b"
+                  + r"|\b(?:you have|there is) an? (?:new |unread )(?:comment|message|reply|response)\b[^.!?;]{0,60}\b(?:portal|" + A_REQUEST + r")")
+SEE_IT_THERE = r"\bportal\b|\b(?:view|open|access|see|read) (?:the |your |this |my )?(?:request|comment|message|reply|response|case|ticket)\b|\b(?:log|sign)[- ]?in\b"
+# Mail to check who you are by email: a link to click, not a document to send.
+IDENTITY_LINK = r"\be-?mail verification (?:request|link|message)\b[^.!?;]{0,40}\b(?:confirm|verify) your (?:identity|request)\b"
+
+
+def portal_message(text):
+    """Whether this mail only says that a message about your request waits in their portal."""
+    flat = ' '.join(str(text).lower().split())
+    return bool(re.search(PORTAL_MESSAGE, flat) and re.search(SEE_IT_THERE, flat))
+
+
 def classify(text, learned=(), *, letter='', company=''):
     flat = re.sub(NOT_ASKED, ' ', re.sub(NOT_NEEDED, ' ', ' '.join(str(text).lower().split())))
     said = {}
@@ -662,7 +679,13 @@ def classify(text, learned=(), *, letter='', company=''):
         return said[kind]
     def built_in():
         found = first_rule()
-        return 'turned_away' if found in ('unclear', 'received', 'refused', 'use_form') and turned_away(flat) else found
+        if found in ('unclear', 'received', 'refused', 'use_form') and turned_away(flat):
+            return 'turned_away'
+        if found in ('unclear', 'received', 'use_form') and portal_code(text)[0]:
+            return 'click_link'
+        if found in ('unclear', 'received', 'use_form', 'click_link') and portal_message(flat):
+            return 'new_message'
+        return 'click_link' if found in ('unclear', 'received') and re.search(IDENTITY_LINK, flat) else found
     def first_rule():
         fallback = 'unclear'
         for kind, pattern in REPLY_RULES:
@@ -894,6 +917,22 @@ def links_of(text, links):
     return links if links is not None else [(url.rstrip('.,;:)]>\''), '') for url in re.findall(r'https://[^\s<>"]+', str(text))]
 
 
+# "Access code: A1b2C3": a code you asked for to get into their portal, often letters and digits mixed.
+PORTAL_CODE = re.compile(r"\b(?:access|log[- ]?in|sign[- ]?in) (?:pass)?code(?: is)? ?: ?((?=[A-Za-z]*\d)[A-Za-z0-9]{4,10}|\d{3}[ -]\d{3})(?![\w-])", re.I)
+PORTAL_CODE_FOR = r"\b(?:portal|(?:access|view|open|see) (?:the |your |this )?(?:privacy |data )?request)\b"
+LASTS = r"\b(?:valid|works?|good|expires?)\b[^.!?]{0,20}\b(\d{1,3} (?:minute|hour|day)s?)\b"
+
+
+def portal_code(text):
+    """The one-time code to get into a broker's portal, and how long they say it works: ('A1b2C3', '15 minutes'), or ('', '')."""
+    flat = ' '.join(str(text).split())
+    found = PORTAL_CODE.search(flat)
+    if not found or not re.search(PORTAL_CODE_FOR, flat, re.I):
+        return '', ''
+    lasts = re.search(LASTS, flat, re.I)
+    return found.group(1), lasts.group(1).lower() if lasts else ''
+
+
 def verify_code(text):
     """The code a broker sent to type into its page instead of a link to click, and how long they say it works: ('0412345',
     '30 minutes'), or ('', '')."""
@@ -902,7 +941,7 @@ def verify_code(text):
         number = r'(?<![\w#/-])(\d{4,10}|\d{3}[ -]\d{3})(?![\w/-])'
         found = re.search(number, flat[said.end():said.end() + 160]) or re.search(number + r' is (?:your|the) (?:\w+ ){0,3}$', flat[max(said.start() - 60, 0):said.start()])
         if found:
-            lasts = re.search(r'\b(?:valid|works?|good|expires?)\b[^.!?]{0,20}\b(\d{1,3} (?:minute|hour|day)s?)\b', flat, re.I)
+            lasts = re.search(LASTS, flat, re.I)
             return re.sub(r'\D', '', found.group(1)), lasts.group(1).lower() if lasts else ''
     return '', ''
 
@@ -920,6 +959,27 @@ def verify_link(broker, links, opt_out=False):
         said = (url + ' ' + words).lower()
         finishes = opt_out and re.search(r'\bopt[- ]?out\b|\b(?:complete|finish|finali[sz]e)\b', words.lower()) and not re.search(r'https?://|\bwww\.', words.lower())
         if not host or not (finishes or re.search(VERIFY_WORDS, said)) or re.search(NOT_VERIFY, said):
+            continue
+        if any(inbound.under(host, d) for d in theirs):
+            return url, ''
+        elsewhere = elsewhere or host
+    return '', elsewhere
+
+
+OPENS_IT = r"\b(?:view|open|access|see|read|go to|reply to|log ?in|sign ?in)\b|\bportal\b"
+
+
+def portal_link(broker, links):
+    """The link to the message in their portal, if it is on their own website or a privacy-form service: (link, host of
+    one that goes anywhere else). The tool never opens it."""
+    theirs = {d for d in formcheck.their_domains(broker) if d not in inbound.SHARED_MAIL} | set(formcheck.FORM_HOSTS)
+    elsewhere = ''
+    for url, words in links:
+        parts, said = urllib.parse.urlsplit(url), words.lower()
+        host = (parts.hostname or '').lower()
+        if parts.scheme != 'https' or not host or re.search(NOT_VERIFY, said + ' ' + parts.path.lower()):
+            continue
+        if not (re.search(OPENS_IT, said) or not said.strip(' <>') and re.search(r'portal|privacyaccess|request|ticket', parts.path.lower())):
             continue
         if any(inbound.under(host, d) for d in theirs):
             return url, ''
@@ -1039,6 +1099,14 @@ def read_reply(state, ref, text, links=None):
         elif request.get('named_form'):
             result['meaning'] += (' Their reply names a form on a site I do not know to be theirs: ' + request['named_form'] + '. I kept their own page as the form and show that one next to it. '
                                   'Look at where it goes before you fill it in.')
+    elif kind == 'click_link' and portal_code(text)[0] and request['state'] not in SETTLED and (request['state'] != 'verify_email' or request.get('verify_access')):
+        # You are opening their portal, and this is the code it asks for. Used or run out, the request goes back to where it was.
+        code, lasts = portal_code(text)
+        if request['state'] != 'verify_email':
+            request['before_verify'] = request['state']
+        request.update(state='verify_email', verify_link='', verify_code=[code, lasts], verify_opt_out=False, verify_access=True)
+        records.log(request, 'They sent an access code for their portal' + (', good for ' + lasts if lasts else '') + '.')
+        result['meaning'] = 'They sent the code you need to get into their portal: ' + code + (', good for ' + lasts if lasts else '') + '. It is under "Confirmations" in the dashboard.'
     elif kind == 'click_link' and request['state'] not in SETTLED:
         # They want you to confirm your email first: the request waits on you. The link is kept only when it goes to
         # their own website (or the form service they use); you open it yourself from the dashboard.
@@ -1049,11 +1117,12 @@ def read_reply(state, ref, text, links=None):
         if request['state'] != 'verify_email':  # what it goes back to once you confirm
             request['before_verify'] = request['state']
         code, lasts = verify_code(theirs)
+        request.pop('verify_access', None)
         request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [], verify_opt_out=opt_out)
         records.log(request, 'They want you to ' + ('finish your opt-out' if opt_out else 'confirm your email') + (' (with a code to type into their page)' if code else ' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
         result['meaning'] = ('They want you to confirm your email before they act. ' + ('They sent a code, not a link: ' + code + (', good for ' + lasts if lasts else '') +
             '. Type it into the page where you filled in their form, then press "I confirmed it".' if code and not link else 'This tool never clicks links for you. ' + (
-            'The link goes to their own website: open it from the dashboard ("Confirm Your Email"), then press "I confirmed it".' if link else
+            'The link goes to their own website: open it from the dashboard ("Confirmations"), then press "I confirmed it".' if link else
             'Its link goes to ' + elsewhere + ', which is not their website, so it was not kept. Open the email yourself and check where it really goes before you click.' if elsewhere else
             'No link to their website was found in it. Open the email yourself, and click only a link that goes to their website.')))
         if opt_out:
@@ -1061,6 +1130,17 @@ def read_reply(state, ref, text, links=None):
         result['verify_link'] = link
     elif kind == 'bounced':
         formcheck.after_bounce(state, request)
+    elif kind == 'new_message':
+        if request['state'] not in SETTLED:  # one that is settled stays so
+            link, elsewhere = portal_link(broker, links_of(text, links))
+            if request.get('verify_access'):  # you got in to their portal, or can ask for a new code
+                records.leave_portal_code(request)
+            if request['state'] != 'message':
+                request['before_message'] = request['state']
+            if request['before_message'] == 'form':  # they answer it in their portal, so the form went in
+                request['via'] = 'form'
+            request.update(state='message', message_link=link or request.get('message_link', ''))
+            records.log(request, 'They left a message in their portal' + (' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (its link goes to ' + elsewhere + ', which is not their website)' if elsewhere else '') + '.')
     elif kind == 'turned_away':
         if request['state'] not in SETTLED:
             tracker.refuses(state, ref)
@@ -1071,7 +1151,7 @@ def read_reply(state, ref, text, links=None):
         if result['answer']:
             result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
                                   ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
-        for old in ('verify_link', 'verify_code', 'verify_opt_out', 'before_verify', 'before_refusal'):
+        for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'before_verify', 'before_refusal', 'message_link', 'before_message'):
             request.pop(old, None)
     elif kind == 'received':
         if request['state'] in ('sent', 'verify_email'):  # after "confirm your email", "received" says it went through

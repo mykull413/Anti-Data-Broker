@@ -72,7 +72,7 @@ It runs on this PC only (127.0.0.1) and needs a secret key that changes every ti
 
 ### Form Submission Tool
 
-Some brokers only take requests through a form on their website. The **Form Submission Tool** (press the Forms to Fill tile) takes you through them one at a time, in your own browser, which gets through Cloudflare and other robot checks:
+Some brokers only take requests through a form on their website. The **Form Submission Tool** (press the Forms tile) takes you through them one at a time, in your own browser, which gets through Cloudflare and other robot checks:
 
 1. Once: Setup already made the browser button. Press **Show the setup steps** to add it to your browser:
    - open `chrome://extensions` (in Edge, `edge://extensions`; in Opera, `opera://extensions`)
@@ -93,7 +93,7 @@ The bookmark holds your name, emails, place and the request texts, and sends the
 
 ### Email Confirmation Tool
 
-Some brokers email you a link, or a code to type in, to **confirm your email** before they act. The **Email Confirmation Tool** (press the Confirm Your Email tile) takes you through them one at a time, newest first, as these links can expire:
+Some brokers email you a link, or a code to type in, to **confirm your email** before they act. The **Email Confirmation Tool** (press the Confirmations tile) takes you through them one at a time, newest first, as these links can expire:
 
 1. It shows who the email came from, its subject and which website its link goes to. Press **Open Confirmation Link**; it opens in your own browser. The program never clicks these links itself.
 2. Finish on their page. Some have one more button to press.
@@ -106,21 +106,34 @@ If they sent a code, the tool shows the code instead. Type it into the page wher
 **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, the tool shows no link: open the email and check it yourself.
 
 **Something's wrong...** has:
-- **The link expired or doesn't work**: asks them again. A request you made by form goes back to Forms to Fill; a letter is written again and goes with the next send.
+- **The link expired or doesn't work**: asks them again. A request you made by form goes back to Forms; a letter is written again and goes with the next send.
 - **It wants my ID** (requests made by form): carries on in writing instead.
 - **Send it by email instead**: type their privacy address.
+
+### Message Tool
+
+Some brokers answer in **their own portal** and only email you that a comment or message is waiting. The program cannot see what it says, so it asks you to read it. Press the **Messages to Read** tile:
+
+1. Press **Open Their Portal**. If it emails you an access code, check your inbox in the dashboard: the code shows under **Confirmations**. Type it into the portal and press **I Used It**. Codes often work for only 15 minutes; one that has run out leaves that list at the next inbox check.
+2. Read their message, and answer it there if they ask you something.
+3. Come back and press what it said:
+   - **They deleted my data** or **They have nothing on me** closes the request.
+   - **They refuse** marks it **Refused to Delete**.
+   - **They asked me something, and I answered** or **Still working on it** puts it back to waiting.
+
+It stays under Messages to Read until you press one, and a later message brings it back. **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, no link is shown.
 
 ### When a form or address doesn't work
 
 - **Found for you.** Each inbox check reads a few pages on brokers' own websites, each page once:
-  - When a letter bounces, the broker is marked **Dead Address**, or goes to **Forms to Fill** if it has a form. The program also looks in their privacy policy for a privacy address and offers **Write again to** that address. It remembers every address that bounced and does not suggest one of those. If you said their form can't be used, it stays off your list.
+  - When a letter bounces, the broker is marked **Dead Address**, or goes to **Forms** if it has a form. The program also looks in their privacy policy for a privacy address and offers **Write again to** that address. It remembers every address that bounced and does not suggest one of those. If you said their form can't be used, it stays off your list.
   - If every known address bounced and there is no form you can use, the broker is marked **Can't Be Reached**. There is nothing left for you to do. The program looks at its website again once a month, and puts it back on your list if it finds another address or form.
   - Each form waiting for you is read for anything that would stop you, and a warning shows with it: for residents of some states only, mentions an ID document, asks for your phone's advertising ID, or the page is gone.
 - **Something's wrong...** on each form, pick what happened:
   - **The form doesn't work** or **Their site blocks me**: your request goes by email instead and says so.
   - **It wants my ID** or **It's not for my state**: the same, saying why.
   - If your letter to them bounced, each of these asks for another address first, and fills in the one found on their website, if any. A dead address is not written to again, unless you type it yourself: the program then tells you when it bounced.
-  - **They refuse to delete me**: for a site that turns you away, such as one that serves only states with a privacy law. The broker is marked **Refused to Delete**: it gets no more letters or reminders, its deadline is gone and it leaves Forms to Fill. If it ever does say your data is deleted, that is still recorded.
+  - **They refuse to delete me**: for a site that turns you away, such as one that serves only states with a privacy law. The broker is marked **Refused to Delete**: it gets no more letters or reminders, its deadline is gone and it leaves Forms. If it ever does say your data is deleted, that is still recorded.
   - **I can't reach them at all**: for a broker whose website is gone, for example. It is marked **Can't Be Reached**.
   - **I'm not listed on their site**: closes the request. Undo it from User log if your listing turns up.
   - **Send it by email instead**: type their privacy address.
@@ -131,7 +144,7 @@ If they sent a code, the tool shows the code instead. Type it into the page wher
 - **Refused to Delete** has its own box at the top, listing every broker you marked so (also under **Manage**, for any request), and every broker whose mail plainly says it will not act because of the state you live in. To try one again, press **Manage**, then **Try them again**, or **Write again** to send a new letter.
 - **Can't Be Reached** also has its own box. Open a broker's row to see which addresses were tried and when they bounced. If you find an address yourself, press **Manage**, then **Write again**. One you marked yourself also has **Try them again**.
 - **User log** holds your last 5 actions on requests (Submitted, Form demands ID, Form not for my state, I confirmed it, Ignore, Write again), newest first. Click **Your actions** to open it. Click a name to find that request in the table.
-- **Add new broker** adds a data broker that isn't on the lists: its name and, if you know them, its privacy email and website. With an email, the daily run writes to it; with only a website, it goes to your Forms to Fill. List updates never change or remove the ones you add, and it won't add one that is already on your list.
+- **Add new broker** adds a data broker that isn't on the lists: its name and, if you know them, its privacy email and website. With an email, the daily run writes to it; with only a website, it goes to your Forms. List updates never change or remove the ones you add, and it won't add one that is already on your list.
 - **Ignored** is where you stop the program writing to a broker: pick its name and press **Ignore**. It gets no letters, its form stays out of the Form Submission Tool, and its replies are left alone: no status change, no answer, nothing logged or kept. If you unignore it, the next inbox check reads the replies that came meanwhile. Click **Brokers you ignore** to see them, with a button to **Unignore** each.
 - **Undo** puts a request back exactly as it was before that click. It only works while nothing else has happened to the request since, such as a reply being read or an email going out, because undoing then would lose that. An email that really went can't be taken back.
 - **Write again**, under **Manage**, writes the deletion letter again. Type a new address first if the old one bounced or was wrong; it becomes the broker's address from then on. The letter goes out with the next send, and their time to answer starts again then.
@@ -194,7 +207,7 @@ Forms give brokers the address they already know you by, so their replies often 
 
 Setup can read those addresses too, each with its own app password or through Thunderbird. It only looks: nothing is ever sent from those addresses, and nothing in them is moved, deleted or marked as read. It reads the inbox and the spam folder.
 
-- A **"confirm your email"** reply shows as **Confirm Your Email**. For three days after you open or submit a form, the program looks for this mail from any sender, as many brokers have another company run their form. It counts only when it names that broker. The [Email Confirmation Tool](#email-confirmation-tool) takes you through them. The program never clicks links itself. A link that goes somewhere other than the broker's own site, or the privacy-form service it uses, is not kept.
+- A **"confirm your email"** reply shows under **Confirmations**. For three days after you open or submit a form, the program looks for this mail from any sender, as many brokers have another company run their form. It counts only when it names that broker. The [Email Confirmation Tool](#email-confirmation-tool) takes you through them. The program never clicks links itself. A link that goes somewhere other than the broker's own site, or the privacy-form service it uses, is not kept.
 - A **"your data is deleted"** or **"we have nothing on you"** reply updates the request, as with letters.
 - **Your email addresses**, in **Your info and data** on the dashboard, shows when each was last read, or what went wrong.
 

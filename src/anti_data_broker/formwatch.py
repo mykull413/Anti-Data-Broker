@@ -166,6 +166,13 @@ def out_of_reach(state):
     return found
 
 
+LEFT_ALONE = {
+    'turned_away': 'they refuse to delete you because of the state you live in. It is marked "Refused to Delete", and nothing more is sent to them.',
+    'new_message': 'they left a message in their portal. It is under "Messages to Read" in the dashboard.',
+    'click_link': 'their mail has a link to confirm who you are. It is under "Confirmations" in the dashboard.',
+}
+
+
 def look_ahead(state):
     """Both checks, as an inbox check runs them: what to tell you."""
     lines = [item['broker'] + ': the broker list has a new address for them, ' + item['address'] + '. Press "Write again" to send it there.' for item in look_again(state)]
@@ -173,12 +180,14 @@ def look_ahead(state):
         lines.append(item['broker'] + ': your letter bounced, and their website gives ' + item['address'] + ' for privacy matters. Press "Write again" to send it there.')
     for name in out_of_reach(state):
         lines.append(name + ': no known address or form of theirs works, so it is marked as can\'t be reached. Its website is looked at again each month.')
+    lines += tracker.portal_codes_over(state)
     for name in inbound.read_confirms_again(state):
         lines.append(name + ': their mail sends you to their form, not to a link to confirm. It is ' + pages.forms_place() + '.')
     for name in inbound.read_opt_outs_again(state):
-        lines.append(name + ': their mail has a link to click to finish your opt-out. It is under "Confirm Your Email" in the dashboard.')
-    for name in inbound.read_refusals_again(state):
-        lines.append(name + ': they refuse to delete you because of the state you live in. It is marked "Refused to Delete", and nothing more is sent to them.')
+        lines.append(name + ': their mail has a link to click to finish your opt-out. It is under "Confirmations" in the dashboard.')
+    for item in inbound.read_left_alone_again(state):
+        said = LEFT_ALONE.get(item['kind'])
+        lines += [item['broker'] + ': ' + said] if said else []
     for item in inbound.read_forms_again(state):
         lines.append(item['broker'] + ': their reply names ' + ('their form' if item['form'] else 'a form on another site') + ' (' + (item['form'] or item['named']) + '). It is ' + pages.forms_place() + '.')
     for item in warn_forms(state):

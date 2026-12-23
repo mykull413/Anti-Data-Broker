@@ -29,8 +29,17 @@ def log(request, text):
 
 def drop_confirm(request):
     """Their link or code to confirm your email with is no use any more."""
-    for old in ('verify_link', 'verify_code', 'verify_opt_out'):
+    for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access'):
         request.pop(old, None)
+
+
+def leave_portal_code(request):
+    """A code to get into their portal is used, or no use any more: the request goes back to where it was before the code."""
+    before = request.pop('before_verify', 'sent')
+    if before == 'form':  # there is something to see in their portal, so the form went in
+        request['via'] = 'form'
+    request['state'] = 'sent' if before == 'form' else before
+    drop_confirm(request)
 
 
 def form_waiting(request):

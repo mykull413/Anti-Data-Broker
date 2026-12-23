@@ -59,6 +59,7 @@ Some brokers accept requests only through a form on their website. The **Form Su
 | "We received your request" | Keeps the clock running |
 | "Please send your ID" | Writes a refusal, and asks them to verify you from what they already hold |
 | "Use our form" | Puts it in the Form Submission Tool |
+| "You have a new message in our portal" | Puts it in the Message Tool. You open their portal, read it, and press what it said |
 | "Click this link to confirm" | Puts it in the Email Confirmation Tool, which shows you where the link goes. You open it; the program never clicks links |
 | "We cannot process this" | Writes one answer, then a final notice |
 

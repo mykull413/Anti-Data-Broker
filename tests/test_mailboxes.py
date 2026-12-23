@@ -8,7 +8,7 @@ import subprocess
 from email.message import EmailMessage
 from unittest import mock
 
-from anti_data_broker import dashboard, errors, inbound, keep, mailboxes, replies, storage, tracker
+from anti_data_broker import clock, dashboard, errors, inbound, keep, mailboxes, replies, storage, tracker
 
 from .support import FdbCase
 from .test_inbox import imap_heads
@@ -175,9 +175,9 @@ class LookupMailboxTests(FdbCase):
             state = copy.deepcopy(self.state)
             request = state['requests'][self.request['ref']]
             keep.keep(state, request['ref'], raw, ident='<s3@x>', kind='unconfirmed', how='domain')
-            self.assertEqual(inbound.read_refusals_again(state), ['Formonly Broker Inc'] if turned else [], (sender, checks))
+            self.assertEqual([f['kind'] for f in inbound.read_left_alone_again(state)], ['turned_away'] if turned else [], (sender, checks))
             self.assertEqual(request['state'], 'wont_delete' if turned else 'sent')
-            self.assertEqual(inbound.read_refusals_again(state), [])
+            self.assertEqual(inbound.read_left_alone_again(state), [])
 
     def test_only_a_plain_refusal_about_where_you_live_turns_you_away(self):
         for text in (self.AWAY, 'Because you reside in Idaho, which does not have a consumer privacy law, we are unable to process your request.',
@@ -192,6 +192,123 @@ class LookupMailboxTests(FdbCase):
             self.assertNotEqual(replies.classify(text), 'turned_away', text)
             if kind:
                 self.assertEqual(replies.classify(text), kind, text)
+
+    COMMENT = ('<p>Hello from Formonly Broker.</p><p>A message was posted on your privacy request. Read it by signing in to our portal.</p>'
+               '<a href="%s">View Request</a> <a href="https://formonly-broker.example/privacy-policy">Privacy policy</a>')
+    PORTAL = 'https://formonly.my.' + 'onetrust.com/privacyaccess/abc'
+
+    def comment(self, number, link=PORTAL):
+        self.read({'INBOX': {number.encode(): mail('no-reply@' + 'privacyportal.onetrust.com', 'News on your request', self.COMMENT % link, '<c' + number + '@x>', html=True)}})
+
+    def test_a_comment_in_their_portal_waits_to_be_read_and_comes_back_with_the_next_one(self):
+        self.comment('1')
+        self.assertEqual((self.request['state'], self.request['message_link']), ('message', self.PORTAL))
+        rows = [{'ref': self.request['ref'], 'state': 'message', 'company': 'Formonly Broker Inc'}]
+        self.assertEqual([e['link'] for e in dashboard.message_queue(self.state, rows)], [self.PORTAL])
+        tracker.message_read(self.state, self.request['ref'], 'waiting')
+        self.assertEqual(self.request['state'], 'acknowledged')
+        self.assertNotIn('message_link', self.request)
+        self.comment('2')
+        self.assertEqual(self.request['state'], 'message')
+        tracker.message_read(self.state, self.request['ref'], 'answered')
+        self.assertEqual(self.request['state'], 'acknowledged', 'back to where it was')
+        self.comment('3')
+        tracker.message_read(self.state, self.request['ref'], 'refuses')
+        self.assertEqual(self.request['state'], 'wont_delete')
+        self.comment('4')
+        self.assertEqual(self.request['state'], 'wont_delete', 'you marked them')
+
+    CODE = ('<p>Here is your way in to the Formonly Broker portal, to see your privacy request. It works for 15 minutes.</p>'
+            '<p>Access code: %s</p>')
+
+    def code(self, number, code='B7k2Qx'):
+        self.read({'INBOX': {number.encode(): mail('no-reply@' + 'm.onetrust.com', 'Your way in', self.CODE % code, '<a' + number + '@x>', html=True)}})
+
+    def test_an_access_code_shows_under_confirm_your_email_and_goes_back_to_the_message(self):
+        self.comment('1')
+        self.code('2')
+        self.assertEqual((self.request['state'], self.request['verify_code']), ('verify_email', ['B7k2Qx', '15 minutes']))
+        shown = dashboard.confirm_queue(self.state, [dict(ref=self.request['ref'], state='verify_email', company='F', verify_link='', better='', dead='', dead_all={})])[0]
+        self.assertEqual((shown['access'], shown['portal'], shown['to_read']), (True, self.PORTAL, True))
+        self.code('3', '482913')
+        self.assertEqual(self.request['verify_code'][0], '482913', 'the newest one')
+        tracker.email_confirmed(self.state, self.request['ref'])
+        self.assertEqual((self.request['state'], self.request['message_link']), ('message', self.PORTAL))
+        self.assertNotIn('verify_access', self.request)
+        self.code('4')
+        self.assertIn('new code', tracker.link_expired(self.state, self.request['ref']))
+        self.assertEqual(self.request['state'], 'message', 'never back to their form')
+        self.code('5')
+        self.comment('6')
+        self.assertEqual((self.request['state'], self.request['before_message']), ('message', 'sent'), 'a newer message')
+
+    def test_an_access_code_that_ran_out_goes_back_by_itself(self):
+        self.request['state'] = 'acknowledged'
+        self.code('1')
+        self.request['replies'][-1]['at'] = clock.now() - 60
+        self.assertEqual(tracker.portal_codes_over(self.state), [])
+        self.request['replies'][-1]['at'] = clock.now() - 16 * 60
+        self.assertEqual(len(tracker.portal_codes_over(self.state)), 1)
+        self.assertEqual(self.request['state'], 'acknowledged')
+
+    def test_only_mail_that_carries_the_code_is_an_access_code(self):
+        for text in ('Your request is under way. To see it, get an access code with the button below and log in to the portal.',
+                     'Use the access code: portal to view your request.', 'Your door access code: 4821. See you Monday.'):
+            self.assertEqual(replies.portal_code(text), ('', ''), text)
+
+    def test_what_a_message_said_closes_the_request_and_only_one_waiting_can_be_answered(self):
+        for said in ('done', 'no_record'):
+            self.request['state'] = 'sent'
+            self.comment('5' + said[0])
+            tracker.message_read(self.state, self.request['ref'], said)
+            self.assertEqual(self.request['state'], said)
+            self.comment('6' + said[0])
+            self.assertEqual(self.request['state'], said, 'settled stays settled')
+        with self.assertRaises(errors.Oops):
+            tracker.message_read(self.state, self.request['ref'], 'done')
+        self.assertEqual(dashboard.arguments('message', {'ref': 'req-0a1b2c3d', 'said': 'refuses'}), ['message', 'req-0a1b2c3d', 'refuses'])
+        for bad in ({'said': 'done'}, {'ref': 'req-0a1b2c3d'}, {'ref': 'req-0a1b2c3d', 'said': '--undo'}):
+            with self.assertRaises(errors.Oops):
+                dashboard.arguments('message', bad)
+
+    def test_a_link_to_somewhere_else_is_not_shown_and_a_deletion_still_counts(self):
+        self.comment('7', 'https://tracker.elsewhere.example/view-request')
+        self.assertEqual((self.request['state'], self.request['message_link']), ('message', ''))
+        self.assertIn('tracker.elsewhere.example', '\n'.join(self.request['log']))
+        self.read({'INBOX': {b'8': mail('privacy@formonly-broker.example', 'Complete', 'We have deleted your personal information.', '<c8@x>')}})
+        self.assertEqual(self.request['state'], 'done')
+        self.assertNotIn('before_message', self.request)
+
+    def test_a_message_never_loses_a_confirm_email_that_waits_and_the_other_way_round(self):
+        verify = '<p>Your privacy request.</p><a href="https://formonly-broker.example/verify?t=1">Click here to verify your email address</a>'
+        self.read({'INBOX': {b'1': mail('privacy@formonly-broker.example', 'Verify', verify, '<w1@x>', html=True)}})
+        self.comment('9')
+        tracker.message_read(self.state, self.request['ref'], 'answered')
+        self.assertEqual((self.request['state'], self.request['verify_link']), ('verify_email', 'https://formonly-broker.example/verify?t=1'))
+        self.comment('10')
+        self.read({'INBOX': {b'2': mail('privacy@formonly-broker.example', 'Verify', verify, '<w2@x>', html=True)}})
+        self.assertEqual(self.request['state'], 'verify_email')
+        tracker.email_confirmed(self.state, self.request['ref'])
+        self.assertEqual(self.request['state'], 'message', 'their message is still unread')
+
+    def test_comments_and_identity_links_left_alone_before_are_found_again(self):
+        identity = ('Formonly Broker has your privacy request. Use this email verification link to verify your identity. '
+                    '<a href="https://formonly.' + 'privacyportal.co/identity?token=1">Verify My Identity</a>')
+        for text, was, state_now, field in ((self.COMMENT % self.PORTAL, 'use_form', 'message', 'message_link'), (identity, 'unconfirmed', 'verify_email', 'verify_link')):
+            state = copy.deepcopy(self.state)
+            request = state['requests'][self.request['ref']]
+            keep.keep(state, request['ref'], mail('no-reply@' + 'm.ketch.com', 'Your request', text, '<k@x>', html=True), ident='<k@x>', kind=was, how='service')
+            self.assertEqual(len(inbound.read_left_alone_again(state)), 1)
+            self.assertEqual(request['state'], state_now)
+            self.assertTrue(request[field].startswith('https://formonly.'))
+
+    def test_only_a_notice_that_a_message_waits_is_one(self):
+        for text in ('You have a new message about your privacy request. Sign in to read it.', 'A reply has been posted to your request. View request'):
+            self.assertEqual(replies.classify(text), 'new_message', text)
+        for text in ('Thank you for your message about your request. We will reply soon.', 'You can view our privacy portal and leave a comment.',
+                     'A comment has been added to your request: we have deleted your personal information. View request',
+                     'A comment has been added to your request. Please send a copy of your passport. View request'):
+            self.assertNotEqual(replies.classify(text), 'new_message', text)
 
     def test_an_unclear_reply_without_the_reference_changes_nothing(self):
         self.read({'INBOX': {b'1': mail('privacy@formonly-broker.example', 'Hello', 'Please send us a copy of your passport.', '<u1@x>')}})

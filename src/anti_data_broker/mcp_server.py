@@ -124,7 +124,7 @@ def run_tool(name, args):
                           'enter': {'name': profile['name'], **{'email' + str(n + 1) * bool(n): address for n, address in enumerate(person.lookup_emails(profile))},
                                     **{key: profile[key] for key in ('city', 'region', 'country') if key in profile}, 'request_text': templates.form_message(profile, r, False)}}
                          for r in state['requests'].values() if records.form_waiting(r)],
-               **({'page_for_the_person': pages.forms_page(state)} if pages.HAND_PAGES else {'for_the_person': 'The same forms are in the Form Submission Tool on their dashboard, under Forms to Fill.'})}
+               **({'page_for_the_person': pages.forms_page(state)} if pages.HAND_PAGES else {'for_the_person': 'The same forms are in the Form Submission Tool on their dashboard, under Forms.'})}
     elif name == 'fdb_check_inbox':
         if not os.environ.get('FDB_SMTP_PASS') and not mailboxes.via_thunderbird(state):
             raise errors.Oops('Reading the mailbox from here needs FDB_SMTP_PASS set to an app password, which only the person can create. Without it, ask them to paste each reply and use fdb_read_reply.')

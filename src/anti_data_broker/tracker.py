@@ -1,6 +1,7 @@
 """Each request from draft to done: writing, sending, chasing, the whole routine, and where things stand."""
 
 import os
+import re
 import smtplib
 
 from . import addresses, clock, errors, formcheck, formwatch, inbound, laws, mailboxes, outbound, pages, person, records, replies, roster, storage, templates
@@ -440,16 +441,71 @@ def email_confirmed(state, ref):
         raise errors.Oops('No request with reference ' + str(ref) + '.')
     if request['state'] != 'verify_email':
         raise errors.Oops('That request is not waiting for you to confirm your email (it is: ' + STATE_WORDS.get(request['state'], request['state']) + ').')
+    if request.get('verify_access'):
+        records.leave_portal_code(request)
+        records.log(request, 'You used their access code.')
+        return state['brokers'][request['broker']]['name'] + ': recorded. ' + ('It is back under Messages to Read: say what their message said.' if request['state'] == 'message' else 'It is back where it was: ' + STATE_WORDS.get(request['state'], request['state']) + '.')
     # Back to what it was doing: "they said received" or "you answered their excuse" stays so. A request waiting on
     # its form has had the form sent in (their confirmation mail says so), so it now waits on them.
     before = request.pop('before_verify', 'sent')
-    request['state'] = before if before in ('acknowledged', 'answered') else 'sent'
+    request['state'] = before if before in ('acknowledged', 'answered', 'message') else 'sent'
     records.drop_confirm(request)
     if before == 'form':
         request['via'] = 'form'
         records.log(request, 'Form submitted (they asked you to confirm your email).')
     records.log(request, 'You confirmed your email with them.')
     return state['brokers'][request['broker']]['name'] + ': recorded. It waits on them again; their reply is read as usual.'
+
+
+MESSAGE_SAID = {'done': 'your data is deleted', 'no_record': 'they hold nothing on you', 'refuses': 'they refuse to delete you',
+                'answered': 'they asked you something, and you answered', 'waiting': 'they are still working on it'}
+
+
+def message_read(state, ref, said):
+    """You read the message in their portal and say what it was (a key of MESSAGE_SAID): the request goes where that puts it.
+    A later message brings it back to Messages to Read."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    if said not in MESSAGE_SAID:
+        raise errors.Oops('Say what the message said: ' + ', '.join(MESSAGE_SAID) + '.')
+    if request['state'] != 'message':
+        raise errors.Oops('That request has no message waiting to be read (it is: ' + STATE_WORDS.get(request['state'], request['state']) + ').')
+    name = state['brokers'][request['broker']]['name']
+    records.log(request, 'You read their message: ' + MESSAGE_SAID[said] + '.')
+    before = request.pop('before_message', 'sent')
+    request.pop('message_link', None)
+    if said in ('done', 'no_record'):
+        records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+        records.drop_confirm(request)
+        request.pop('before_verify', None)
+        request['state'] = said
+        return name + ': recorded, ' + MESSAGE_SAID[said] + '. The request is closed.'
+    request['state'] = 'acknowledged' if said == 'waiting' and before != 'verify_email' else before if before in ('acknowledged', 'answered', 'verify_email', 'refused') else 'sent'
+    if said == 'refuses':
+        return refuses(state, ref)
+    request['sent_at'] = request['sent_at'] or clock.now()
+    if request['state'] != 'refused':
+        request['due_at'] = max(request['due_at'] or 0, clock.now() + SILENCE_DAYS * clock.DAY)  # they are talking to you: not late yet
+    return name + ': recorded, ' + MESSAGE_SAID[said] + '. It waits on them again; a new message brings it back.'
+
+
+def code_ran_out(request):
+    """Whether the time a broker gave for its code has passed since the email came."""
+    lasts = re.fullmatch(r'(\d+) (minute|hour|day)s?', (request.get('verify_code') or ['', ''])[1])
+    came = next((r.get('at') for r in reversed(request.get('replies') or []) if r.get('kind') == 'click_link'), 0)
+    return bool(lasts and came and clock.now() > came + int(lasts.group(1)) * {'minute': 60, 'hour': 3600, 'day': clock.DAY}[lasts.group(2)])
+
+
+def portal_codes_over(state):
+    """Access codes for a portal that ran out: each request goes back to where it was. You can ask for a new code there."""
+    names = []
+    for request in state['requests'].values():
+        if request['state'] == 'verify_email' and request.get('verify_access') and code_ran_out(request):
+            records.leave_portal_code(request)
+            records.log(request, 'Their access code ran out.')
+            names.append(state['brokers'][request['broker']]['name'] + ': the access code for their portal has run out. Open their portal and ask it for a new one, then check your inbox.')
+    return names
 
 
 def link_expired(state, ref):
@@ -460,6 +516,10 @@ def link_expired(state, ref):
         raise errors.Oops('No request with reference ' + str(ref) + '.')
     if request['state'] != 'verify_email':
         raise errors.Oops('That request is not waiting for you to confirm your email (it is: ' + STATE_WORDS.get(request['state'], request['state']) + ').')
+    if request.get('verify_access'):
+        records.leave_portal_code(request)
+        records.log(request, 'Their access code ran out or did not work.')
+        return state['brokers'][request['broker']]['name'] + ': recorded. Open their portal again and ask it for a new code' + (': it is back under Messages to Read.' if request['state'] == 'message' else '.')
     name, by_form = state['brokers'][request['broker']]['name'], request.get('via') == 'form' or request.get('before_verify') == 'form'
     if by_form and formcheck.request_form(state, request):
         request.update(state='form', via='form')
@@ -495,7 +555,7 @@ def write_again(state, ref, address=''):
     for kind, why in (('wants_id', templates.ID_WALL), ('not_resident', templates.NOT_RESIDENT), ('form_broken', templates.FORM_BROKEN), ('site_blocked', templates.SITE_BLOCKED)):
         if kind in request['answers'] or kind in request.get('form_walls', []) or why in request['body']:
             body = templates.with_id_wall(body, request['ref'], why)
-    for old in ('via', 'better_address', 'before_refusal', 'unreachable'):
+    for old in ('via', 'better_address', 'before_refusal', 'unreachable', 'message_link', 'before_message'):
         request.pop(old, None)
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
     records.log(request, 'Letter written again, to ' + broker['email'] + '. It goes with the next send; their time to answer starts then.')
@@ -503,7 +563,7 @@ def write_again(state, ref, address=''):
         '' if bounced is None else ' Your letter to that address bounced' + (' on ' + bounced if bounced else '') + ', so it will probably bounce again.')
 
 
-STATE_WORDS = {'verify_email': 'they want you to confirm your email', 'id_wall': 'their only form demands ID', 'form': 'they want their form filled in', 'draft': 'letter written, not sent', 'sent': 'sent, waiting', 'acknowledged': 'they said "received"', 'answered': 'you answered their excuse',
+STATE_WORDS = {'message': 'they left a message in their portal for you to read', 'verify_email': 'they want you to confirm your email', 'id_wall': 'their only form demands ID', 'form': 'they want their form filled in', 'draft': 'letter written, not sent', 'sent': 'sent, waiting', 'acknowledged': 'they said "received"', 'answered': 'you answered their excuse',
                'answer_waiting': 'answer written, not sent', 'refused': 'refused twice', 'wont_delete': 'they refuse to delete you', 'bounced': 'their address is dead', 'unreachable': 'they cannot be reached', 'done': 'they say deleted', 'no_record': 'they hold nothing'}
 
 
