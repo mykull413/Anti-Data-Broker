@@ -272,6 +272,20 @@ class LookupMailboxTests(FdbCase):
         tracker.message_read(self.state, self.request['ref'], 'closed')
         self.assertEqual((self.request['state'], self.request.get('via')), ('draft', None))
 
+    def test_a_form_for_other_states_with_no_address_on_record_can_still_go_on(self):
+        ref, broker = self.request['ref'], self.state['brokers'][self.request['broker']]
+        self.assertFalse(broker.get('email'))
+        self.request.update(state='form', via='form', sent_at=0)
+        with self.assertRaises(errors.Oops):
+            tracker.form_wall(self.state, ref, 'not_resident')
+        other = copy.deepcopy(self.state)
+        tracker.form_wall(other, ref, 'not_resident', 'privacy@' + 'formonly-broker.example')
+        self.assertEqual((other['requests'][ref]['state'], other['requests'][ref].get('via')), ('draft', None))
+        tracker.refuses(self.state, ref)
+        self.assertEqual(self.request['state'], 'wont_delete')
+        for part in ("k==='notmine'?'refuses':'unreachable'", 'has no email address on record. Type a privacy address'):
+            self.assertIn(part, dashboard.PAGE, 'the page asks for one, or ends the request')
+
     def test_an_access_code_that_ran_out_goes_back_by_itself(self):
         self.request['state'] = 'acknowledged'
         self.code('1')

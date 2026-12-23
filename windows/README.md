@@ -134,6 +134,7 @@ It stays under Messages to Read until you press one, and a later message brings 
   - **The form doesn't work** or **Their site blocks me**: your request goes by email instead and says so.
   - **It wants my ID** or **It's not for my state**: the same, saying why.
   - If your letter to them bounced, each of these asks for another address first, and fills in the one found on their website, if any. A dead address is not written to again, unless you type it yourself: the program then tells you when it bounced.
+  - If they have no email address on record, each asks for one from their website. If they give none, leave it empty: **It's not for my state** then marks them **Refused to Delete**, and the first two mark them **Can't Be Reached**. **It wants my ID** needs no address: with none, it is marked **Form wants ID**.
   - **They refuse to delete me**: for a site that turns you away, such as one that serves only states with a privacy law. The broker is marked **Refused to Delete**: it gets no more letters or reminders, its deadline is gone and it leaves Forms. If it ever does say your data is deleted, that is still recorded.
   - **I can't reach them at all**: for a broker whose website is gone, for example. It is marked **Can't Be Reached**.
   - **I'm not listed on their site**: closes the request. Undo it from User log if your listing turns up.

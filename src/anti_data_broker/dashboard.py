@@ -1223,7 +1223,7 @@ function confirms(){
   const wrong=el('select',{title:"Something's wrong with this link"});wrong.setAttribute('aria-label',wrong.title);
   for(const [k,label] of [['',"Something's wrong..."],['expired',e.code&&!safe?"The code expired or doesn't work":"The link expired or doesn't work"],...(e.by_form&&!e.access?[['noid','It wants my ID']]:[]),...(e.access?[]:[['again','Send it by email instead']])])wrong.append(el('option',{value:k,textContent:label}));
   wrong.onchange=()=>{const k=wrong.value;wrong.value='';if(!k)return;
-    if(k==='again'){const to=askAddress(e);if(to===null)return;return go('again',{ref:e.ref,address:to.trim()},e.company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes with the next send.'+bouncedOn(e,to))}
+    if(k==='again'){const to=askAddress(e);if(to===null||!to.trim()&&noMail(e))return;return go('again',{ref:e.ref,address:to.trim()},e.company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes with the next send.'+bouncedOn(e,to))}
     if(k==='noid')return byMail(k,e,'they demand ID. Carry on in writing instead?',(command,args,ask)=>go(command,args,e.company+': '+ask));
     go(k,{ref:e.ref},e.company+(e.access?': the access code ran out or does not work? You can ask their portal for a new one.':e.by_form?': put its form back in Forms, so they send a new one?':': send your letter again, so they send a new one? It goes with the next send.'))};
   row.append(ok,skip,wrong);box.append(row);
@@ -1238,7 +1238,7 @@ function busy(command){
 async function go(command,args,ask){
   if(ask&&!confirm(ask))return;
   const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('out').textContent='Running '+command+'...';busy(command);
-  try{const r=await api('/api/run',{do:command,args:args||{}});$('out').textContent=(r.command?'> '+r.command+'\n\n':'')+r.output;$('out').className='out'+(r.code?' err':'');await load();return r}
+  try{const r=await api('/api/run',{do:command,args:args||{}});$('out').textContent=(r.command?'> '+r.command+'\n\n':'')+r.output;$('out').className='out'+(r.code?' err':'');await load();if(r.code)$('out').scrollIntoView({block:'center'});return r}
   catch(e){$('out').textContent='The dashboard did not answer. Is its window still open?'}
   finally{busy('');buttons.forEach(b=>b.disabled=false);if(data&&data.mail){readersPanel();editSay();dailySay()}}
 }
@@ -1265,17 +1265,23 @@ const CLOSES=['refuses','unreachable','notlisted'];  // these end the request; t
 // The request goes on by email. When the address on record is dead, another one is asked for first.
 function bouncedOn(e,to){const day=((e&&e.dead_all)||{})[String(to||'').trim().toLowerCase()];
   return day===undefined?'':' Your letter to that address bounced'+(day?' on '+day:'')+', so it will probably bounce again.'}
-function askAddress(e){return prompt(e.dead?e.company+': '+e.dead+' is dead, as your letter to it bounced. Type another privacy address of theirs:':'Their privacy email address (leave empty to use the one on record):',e.better||'')}
+const noMail=e=>!e.dead&&!(data.requests.find(r=>r.ref===e.ref)||{to:1}).to;  // the broker has no email address on record
+function askAddress(e,none){return prompt(noMail(e)?e.company+' has no email address on record. Type a privacy address from their website'+(none||'')+':':e.dead?e.company+': '+e.dead+' is dead, as your letter to it bounced. Type another privacy address of theirs:':'Their privacy email address (leave empty to use the one on record):',e.better||'')}
 function byMail(k,e,ask,run){
   const command=k==='blocked'?'broken':k,args=k==='blocked'?{ref:e.ref,blocked:true}:{ref:e.ref};
-  if(e.dead){const to=(askAddress(e)||'').trim();if(!to)return;args.address=to;ask+=' It goes to '+to+'.'+bouncedOn(e,to)}
+  // With no address to write to, and none typed, the request cannot go on by email: it ends where that puts it.
+  const end=!noMail(e)||k==='noid'?'':k==='notmine'?'refuses':'unreachable';
+  if(e.dead||end){const typed=askAddress(e,end&&', or leave this empty if they give none');if(typed===null)return;const to=typed.trim();
+    if(!to&&end)return run(end,{ref:e.ref},end==='refuses'?'they take requests only from some states and give no address to write to. Mark them as Refused to Delete? Nothing more is sent to them. Undo puts it back.'
+      :"their form can't be used and they give no address to write to. Mark them as Can't Be Reached? Their website is looked at again each month. Undo puts it back.");
+    if(!to)return;args.address=to;ask+=' It goes to '+to+'.'+bouncedOn(e,to)}
   return run(command,args,ask)}
 function wrongMenu(e){
   const {ref,company}=e;
   const s=el('select',{title:"Something's wrong with this form"});s.append(el('option',{value:'',textContent:"Something's wrong..."}));
   for(const [k,label] of WRONG)s.append(el('option',{value:k,textContent:label}));
   s.onchange=()=>{const k=s.value;s.value='';if(!k)return;const ask=WRONG.find(w=>w[0]===k)[2];
-    if(k==='again'){const to=askAddress(e);if(to===null)return;return go('again',{ref,address:to.trim()},company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes when you press Send.'+bouncedOn(e,to))}
+    if(k==='again'){const to=askAddress(e);if(to===null||!to.trim()&&noMail(e))return;return go('again',{ref,address:to.trim()},company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes when you press Send.'+bouncedOn(e,to))}
     if(CLOSES.includes(k))return go(k,{ref},company+': '+ask);
     byMail(k,e,ask,(command,args,text)=>go(command,args,company+': '+text))};
   return s}
