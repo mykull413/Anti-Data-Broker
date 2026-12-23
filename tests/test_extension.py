@@ -92,6 +92,8 @@ console.log(JSON.stringify(asked));'''
         self.assertIn('Fill in the box from ', fill)
         self.assertIn('if (!e.isTrusted) return;', fill, 'the page cannot press it for you')
         self.assertIn('Open that box in a tab of its own', fill)
+        self.assertIn('el.shadowRoot', fill, 'a box inside a web component is found too')
+        self.assertIn('You allowed it, but the button still cannot reach', fill, 'it does not ask again and again')
         self.assertEqual(background.count('chrome.permissions.request'), 1)
         self.assertLess(background.index('chrome.permissions.request'), background.index('chrome.action.onClicked'))
 

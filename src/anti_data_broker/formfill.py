@@ -16,13 +16,18 @@ from . import clock, errors, formcheck, person, records
 
 # Read every visible field on the page, number it, and say what it seems to ask. Runs inside the page.
 COLLECT = r'''(() => {
+  // The page, and what its web components hold (a form or a box in one is not found by asking the page alone).
+  const roots = [];
+  const dig = root => { roots.push(root); for (const el of root.querySelectorAll('*')) if (el.shadowRoot && el.id !== 'fdb-helper') dig(el.shadowRoot); };
+  dig(document);
+  const all = what => roots.flatMap(root => [...root.querySelectorAll(what)]);
   const txt = s => (s || '').replace(/\s+/g, ' ').trim();
   const shown = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const own = el => {
     let t = el.labels && el.labels.length ? [...el.labels].map(l => l.innerText).join(' ') : '';
     const by = el.getAttribute('aria-labelledby');
-    if (!t && by) t = by.split(/\s+/).map(id => (document.getElementById(id) || {}).innerText || '').join(' ');
+    if (!t && by) t = by.split(/\s+/).map(id => (el.getRootNode().getElementById(id) || {}).innerText || '').join(' ');
     if (!t) t = el.getAttribute('aria-label') || el.placeholder || el.getAttribute('title') || '';
     if (!t) { const p = el.closest('label'); if (p) t = p.innerText; }
     return txt(t).slice(0, 200);
@@ -46,7 +51,7 @@ COLLECT = r'''(() => {
   const near = el => { // the label of a drop-down built from scratch: often a <label> just above it, tied to nothing
     for (let n = el.parentElement, up = 0; n && up < 3; up++, n = n.parentElement) { const l = n.querySelector('label'); if (l && !l.contains(el)) return txt(l.innerText).slice(0, 200); }
     return ''; };
-  for (const el of document.querySelectorAll('input, textarea, select')) {
+  for (const el of all('input, textarea, select')) {
     const type = (el.type || el.tagName).toLowerCase();
     if (['hidden', 'submit', 'button', 'reset', 'image', 'password', 'search'].includes(type) || el.disabled || el.readOnly || !(shown(el) || behind(el))) continue;
     window.__fdb.push(el);
@@ -58,22 +63,22 @@ COLLECT = r'''(() => {
                  combo: !select && (role === 'combobox' || el.getAttribute('aria-autocomplete') === 'list' || el.getAttribute('aria-haspopup') === 'listbox')});
   }
   // Drop-downs built from scratch: a box you click that pops up a list. Their choices only exist once it is open.
-  for (const el of document.querySelectorAll('[role=combobox], [aria-haspopup=listbox]')) {
+  for (const el of all('[role=combobox], [aria-haspopup=listbox]')) {
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.querySelector('input, select, textarea') || el.closest('[aria-disabled=true]') || !shown(el)) continue;
     if (window.__fdb.some(f => f.contains && (f.contains(el) || el.contains(f)))) continue;
     window.__fdb.push(el);
     const label = own(el), shows = txt(el.innerText);
     fields.push({i: window.__fdb.length - 1, tag: 'combo', type: 'combo', name: el.id || '', label: (label && label !== shows ? label : near(el)) || label,
-                 group: '', required: el.getAttribute('aria-required') === 'true', filled: false, options: [], values: [], combo: true});
+                 group: '', required: el.getAttribute('aria-required') === 'true' || /(?:^|[^t] )\(?required\)?$|\*$/i.test(near(el) || label), filled: false, options: [], values: [], combo: true});
   }
   const kinds = [['Cloudflare', 'iframe[src*="challenges.cloudflare"], iframe[src*="turnstile"], .cf-turnstile, #challenge-form, #cf-challenge-running'],
                  ['hCaptcha', 'iframe[src*="hcaptcha"], .h-captcha'], ['reCAPTCHA', 'iframe[src*="recaptcha"], .g-recaptcha'], ['CAPTCHA', '[data-sitekey]']];
-  const hit = kinds.find(k => document.querySelector(k[1]));
+  const hit = kinds.find(k => all(k[1]).length);
   const captcha = hit ? hit[0] : '';
   // Boxes from another site big enough to hold a form. What is in them cannot be seen from here. Robot checks, ads, videos and maps are left out.
   const other = /captcha|turnstile|cloudflare|doubleclick|googlesyndication|googletagmanager|adservice|amazon-adsystem|criteo|taboola|outbrain|youtube|vimeo|facebook\.com|twitter\.com|\/maps/i;
   const boxes = [];
-  for (const f of document.querySelectorAll('iframe')) {
+  for (const f of all('iframe')) {
     let u; try { u = new URL(f.src); } catch (e) { continue; }
     const r = f.getBoundingClientRect();
     if (!/^https?:$/.test(u.protocol) || u.origin === location.origin || other.test(u.href) || !shown(f) || r.width < 200 || r.height < 100) continue;
@@ -90,7 +95,7 @@ APPLY = r'''((plan) => {
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
   };
   const seen = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const outline = (el, colour) => { const box = seen(el) ? el : (el.nextElementSibling && seen(el.nextElementSibling) ? el.nextElementSibling : el.parentElement);
+  const outline = (el, colour) => { const box = seen(el) && getComputedStyle(el).opacity !== '0' ? el : (el.nextElementSibling && seen(el.nextElementSibling) ? el.nextElementSibling : el.parentElement);
     if (box) box.style.outline = '3px solid ' + colour; };
   const choose = el => { // tell a styled look-alike that its hidden list changed
     const $ = window.jQuery, v = el.value;
@@ -126,8 +131,8 @@ APPLY = r'''((plan) => {
     e.dispatchEvent(new E(t, {bubbles: true, cancelable: true, view: window})); } };
   const listed = el => { const ids = ((el.getAttribute('aria-controls') || '') + ' ' + (el.getAttribute('aria-owns') || '')).split(/\s+/).filter(Boolean);
     let found = [];
-    for (const id of ids) { const l = document.getElementById(id); if (l) found = found.concat([...l.querySelectorAll('[role=option]')]); }
-    if (!found.length) found = [...document.querySelectorAll('[role=option]')];
+    for (const id of ids) { const l = el.getRootNode().getElementById(id) || document.getElementById(id); if (l) found = found.concat([...l.querySelectorAll('[role=option]')]); }
+    if (!found.length) found = [...new Set([document, el.getRootNode()])].flatMap(root => [...root.querySelectorAll('[role=option]')]);
     return found.filter(seen); };
   const best = (options, names) => { const wanted = names.map(norm);
     return options.find(o => wanted.indexOf(norm(o.innerText)) >= 0)
@@ -158,6 +163,8 @@ WHO = r'\bwho\b|\brelationship\b|\bbehalf\b|\bare you\b|\bi am\b|submitting'
 FREE_TEXT = r'\b(?:detail|request|message|comment|describe|description|additional|more information|explain|anything else|notes?|reason|question|inquiry|enquiry|information|tell us|how can we help|help you)'
 # A second email box for another address of yours ("Other email", "Alternate email address"), not "Confirm email".
 OTHER_EMAIL = r'\b(?:other|additional|alternate|alternative|secondary|previous|old|another)\b.{0,25}e-?mail|e-?mail.{0,15}\b(?:2|two)\b'
+# A box about someone who writes for you ("Agent email", "Name of authorized agent"): never yours to fill in.
+AGENT_BOX = r'^\W*(?:authori[sz]ed )?(?:agent|representative)(?![a-z])|\bof (?:the |your )?(?:authori[sz]ed )?(?:agent|representative)(?![a-z])'
 ATTEST = r'\b(?:certify|attest|declare|swear|affirm|penalty of perjury|i agree|i consent|i understand|i acknowledge|terms)\b'
 # "I confirm I am a California resident": a form for one state's residents. Never ticked or answered for you.
 RESIDENT = r'\breside(?:nt|nts|ncy|nce)\b'
@@ -252,6 +259,8 @@ def what_text_field(field):
     """What a text box wants: 'first', 'last', 'name', 'email', 'city', 'region', 'country', 'body', or what else it
     asks for that the letter never gave (a phone number, an address, ...), or '' when it cannot tell."""
     label = (field['label'] + ' ' + field['name']).lower()
+    if re.search(AGENT_BOX, label):
+        return ''
     if re.search(OTHER_EMAIL, label):
         return 'other email'
     if field['type'] == 'email':
@@ -298,6 +307,57 @@ def pick_option(options, wanted, values=()):
             if len(name) > 3 and option.startswith(name) or len(option) > 3 and name.startswith(option):
                 return index
     return None
+
+
+def month_in(option):
+    """The month an option names (April, Apr, 04 - April), or 0."""
+    return next((n + 1 for word in re.findall('[a-z]{3,}', option.lower()) for n, month in enumerate(person.MONTHS) if month.startswith(word)), 0)
+
+
+def date_part(options):
+    """'month', 'day' or 'year' for a list that holds nothing else, going by its choices, or ''."""
+    numbers = {int(o) for o in (o.strip() for o in options) if re.fullmatch(r'\d{1,2}|(?:19|20)\d\d', o)}
+    if len({month_in(o) for o in options} - {0}) == 12 or numbers == set(range(1, 13)):
+        return 'month'
+    if numbers == set(range(1, 32)):
+        return 'day'
+    return 'year' if len([n for n in numbers if n > 1900]) >= 20 else ''
+
+
+def birth_parts(fields):
+    """The fields that ask for one part of your date of birth, by index. A list counts when its label says so, when it
+    stands beside one that does, or when its years go back 80 years or more: "Day" alone could be any date."""
+    found, run = {}, []
+    for field in list(fields) + [{'i': None, 'tag': '', 'type': '', 'label': '', 'name': '', 'options': []}]:
+        label = (field['label'] + ' ' + field['name']).lower()
+        said = [part for part, pattern in BIRTH_PARTS.items() if re.search(pattern, label)] if re.search(BIRTH, label) else []
+        shape = date_part(field['options']) if field['tag'] == 'select' else ''
+        if shape and shape not in [part for _, part, _ in run]:
+            old = shape == 'year' and any(re.fullmatch(r'19\d\d', o.strip()) and int(o) <= int(clock.day(clock.now())[:4]) - 80 for o in field['options'])
+            run.append((field['i'], shape, bool(re.search(BIRTH, label)) or old))
+            continue
+        if any(sure for _, _, sure in run):
+            found.update({i: part for i, part, _ in run})
+        run = []
+        if field['tag'] in ('input', 'combo') and field['type'] not in ('checkbox', 'radio', 'file', 'date') and len(said) == 1:
+            found[field['i']] = said[0]
+    return found
+
+
+def birth_option(options, part, birthday):
+    """Which choice is your month, day or year."""
+    mine = int(birthday.split('-')[('year', 'month', 'day').index(part)])
+    for index, option in enumerate(options):
+        if (int(option) if option.strip().isdigit() else month_in(option) if part == 'month' else -1) == mine:
+            return index
+    return None
+
+
+def birth_words(part, birthday):
+    """That part as a box may want it, the usual way first."""
+    number = birthday.split('-')[('year', 'month', 'day').index(part)]
+    name = person.MONTHS[int(number) - 1].title() if part == 'month' else ''
+    return ([name, name[:3]] if name else []) + [number, str(int(number))]
 
 
 def select_wants(field):
@@ -353,8 +413,24 @@ def plan(fields, profile, body):
               'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), 'body': body, **more_values(profile)}
     names = {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}
     steps, left, radios_set, body_box = [], [], set(), None
+    parts, birthday = birth_parts(fields), profile.get('birthday')
     for field in fields:
         label, group, kind = field['label'], field['group'], field['type']
+        part = parts.get(field['i'])
+        if part:  # one piece of your date of birth
+            index = birth_option(field['options'], part, birthday) if birthday and field['tag'] == 'select' else None
+            if index is not None:
+                steps.append({'i': field['i'], 'option': index})
+            elif birthday and (field['tag'] == 'combo' or field.get('combo')):
+                if not field['filled']:
+                    steps.append({'i': field['i'], 'pick': birth_words(part, birthday), 'type': birth_words(part, birthday)[0], 'label': label[:90]})
+            elif birthday and field['tag'] == 'input':
+                if not field['filled']:
+                    steps.append({'i': field['i'], 'value': birth_words(part, birthday)[-2]})
+            elif not field['filled']:
+                left.append('It asks for part of your date of birth: "' + label[:60] + '". Fill it in only if you are willing to.')
+                steps.append({'i': field['i'], 'mark': True})
+            continue
         if kind in ('checkbox', 'radio'):
             text = (label + ' ' + group).lower()
             option = label.lower()
@@ -437,6 +513,9 @@ def plan(fields, profile, body):
 
 # The same plan as plan() above, for the "Fill this form" bookmark, which runs in your own browser. R holds the
 # patterns above, so both read a form the same way; tests compare the two on the same fields.
+# A date of birth split into boxes or lists for the month, the day and the year.
+BIRTH = r'birth|(?<![a-z])dob|(?<![a-z])bday'
+BIRTH_PARTS = {'month': r'month(?!s)|(?<![a-z])mm(?![a-z])', 'day': r'(?<!birth)day(?!s)|(?<![a-z])dd(?![a-z])', 'year': r'year(?!s)|yyyy|(?<![a-z])yy(?![a-z])'}
 PLAN_JS = r'''
 const t = s => String(s || '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 const has = (p, s) => new RegExp(p).test(s);
@@ -445,6 +524,7 @@ const asks = (label, kind) => { const text = t(label); let what = '';
   if (kind === 'Select') return ['identity document', 'photo of you', 'region', 'country'].indexOf(what) >= 0 ? what : '';
   return what; };
 const whatText = f => { const label = (f.label + ' ' + f.name).toLowerCase();
+  if (has(R.agentBox, label)) return '';
   if (has(R.otherEmail, label)) return 'other email';
   if (f.type === 'email') return 'email';
   if (has(R.middle, label)) return has(R.middleInitial, label) ? 'middle initial' : 'middle';
@@ -473,10 +553,36 @@ const selectWants = f => { const l = f.label.toLowerCase();
   if (!want && f.options.length) want = listOfRegions(f.options) ? 'region' : listOfCountries(f.options) ? 'country' : '';
   return want; };
 const firstOption = (options, test) => { for (let n = 0; n < options.length; n++) if (test(options[n].toLowerCase())) return n; return null; };
+const monthIn = o => { for (const w of o.toLowerCase().match(/[a-z]{3,}/g) || []) { const n = R.months.findIndex(m => m.indexOf(w) === 0); if (n >= 0) return n + 1; } return 0; };
+const datePart = options => { const numbers = new Set(options.map(o => o.trim()).filter(o => /^(?:\d{1,2}|(?:19|20)\d\d)$/.test(o)).map(Number));
+  const to = n => numbers.size === n && [...numbers].every(x => x >= 1 && x <= n);
+  if (new Set(options.map(monthIn).filter(Boolean)).size === 12 || to(12)) return 'month';
+  if (to(31)) return 'day';
+  return [...numbers].filter(n => n > 1900).length >= 20 ? 'year' : ''; };
+const birthParts = fields => { const found = {}; let run = [];
+  for (const f of fields.concat([{i: null, tag: '', type: '', label: '', name: '', options: []}])) { const label = (f.label + ' ' + f.name).toLowerCase(), birth = has(R.birth, label);
+    const said = birth ? Object.keys(R.birthParts).filter(p => has(R.birthParts[p], label)) : [], shape = f.tag === 'select' ? datePart(f.options) : '';
+    if (shape && !run.some(r => r[1] === shape)) {
+      run.push([f.i, shape, birth || (shape === 'year' && f.options.some(o => /^19\d\d$/.test(o.trim()) && Number(o) <= new Date().getFullYear() - 80))]); continue; }
+    if (run.some(r => r[2])) run.forEach(r => { found[r[0]] = r[1]; });
+    run = [];
+    if ((f.tag === 'input' || f.tag === 'combo') && ['checkbox', 'radio', 'file', 'date'].indexOf(f.type) < 0 && said.length === 1) found[f.i] = said[0]; }
+  return found; };
+const birthNumber = (part, iso) => iso.split('-')[['year', 'month', 'day'].indexOf(part)];
+const birthOption = (options, part, iso) => { const n = options.findIndex(o => (/^\s*\d+\s*$/.test(o) ? Number(o) : part === 'month' ? monthIn(o) : -1) === Number(birthNumber(part, iso))); return n < 0 ? null : n; };
+const birthWords = (part, iso) => { const number = birthNumber(part, iso), m = part === 'month' ? R.months[Number(number) - 1] : '', name = m && m[0].toUpperCase() + m.slice(1);
+  return (name ? [name, name.slice(0, 3)] : []).concat([number, String(Number(number))]); };
 const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {}; let bodyBox = null;
   const wants = fields.filter(f => ['checkbox', 'radio', 'file'].indexOf(f.type) < 0 && (f.tag === 'input' || f.tag === 'textarea')).map(whatText);
   const V = Object.assign({}, V0, {email: wants.indexOf('body') >= 0 || wants.indexOf('other email') >= 0 ? V0.email : V0['known email']});
-  for (const f of fields) { const label = f.label, group = f.group, kind = f.type;
+  const parts = birthParts(fields), iso = V.birth && V.birth.iso;
+  for (const f of fields) { const label = f.label, group = f.group, kind = f.type, part = parts[f.i];
+    if (part) { const index = iso && f.tag === 'select' ? birthOption(f.options, part, iso) : null; // one piece of your date of birth
+      if (index !== null) steps.push({i: f.i, option: index});
+      else if (iso && (f.tag === 'combo' || f.combo)) { if (!f.filled) steps.push({i: f.i, pick: birthWords(part, iso), type: birthWords(part, iso)[0], label: label.slice(0, 90)}); }
+      else if (iso && f.tag === 'input') { if (!f.filled) steps.push({i: f.i, value: birthNumber(part, iso)}); }
+      else if (!f.filled) { left.push('It asks for part of your date of birth: "' + label.slice(0, 60) + '". Fill it in only if you are willing to.'); steps.push({i: f.i, mark: true}); }
+      continue; }
     if (kind === 'checkbox' || kind === 'radio') { const text = (label + ' ' + group).toLowerCase(), option = label.toLowerCase();
       if (has(R.resident, text)) { const said = R.notForYou.replace('{}', (group || label).slice(0, 90)) + 'leave this form and press "Form not for my state" in the dashboard.';
         if (left.indexOf(said) < 0) left.push(said); steps.push({i: f.i, mark: true}); }
@@ -541,6 +647,8 @@ const el = (tag, css, text) => { const e = document.createElement(tag); if (css)
 // Ask the button's own background to fill the boxes on this page it may enter, or first to ask you about one site.
 const background = message => !D.button ? Promise.resolve({}) : Promise.race([
   chrome.runtime.sendMessage(message).catch(() => ({})), new Promise(r => setTimeout(() => r({}), message.allow ? 120000 : 20000))]).then(a => a || {});
+// A box whose address sends the browser on to another site: allowing the first does not let the button into the second.
+const moves = /^interfaces\.zapier\.com$/, tried = [];
 const run = async entry => {
   root.innerHTML = '';
   root.append(el('div', 'font:14px system-ui,Segoe UI,sans-serif;background:#fff;border:2px solid #1f5fd6;border-radius:10px;padding:10px 14px', 'Filling in...'));
@@ -576,12 +684,13 @@ const show = (entry, page) => {
   page.waiting.forEach(b => { // a box from another site: enter it only if you say so, or open it as a page of its own
     const part = el('div', 'margin:8px 0;padding:8px;border:1px solid #e0b060;border-radius:8px');
     part.append(el('div', 'color:#a15c00', 'Part of this page is a box from another site: ' + b.host));
-    if (D.button && b.url.indexOf('https:') === 0) {
+    if (tried.indexOf(b.origin) >= 0) part.append(el('div', 'margin-top:4px', 'You allowed it, but the button still cannot reach the form in it. Open it with the link below.'));
+    else if (D.button && b.url.indexOf('https:') === 0 && !moves.test(b.host)) {
       const go = el('button', 'margin:6px 0;padding:6px 10px;border:0;border-radius:6px;background:#1f5fd6;color:#fff;font:inherit;cursor:pointer', 'Fill in the box from ' + b.host);
       go.onclick = async e => { if (!e.isTrusted) return;
         go.disabled = true; go.textContent = 'Your browser asks if you allow it...';
         const answer = await background({allow: b.origin});
-        if (answer.allowed) return run(entry);
+        if (answer.allowed) { tried.push(b.origin); return run(entry); }
         go.disabled = false; go.textContent = 'Fill in the box from ' + b.host;
         said.textContent = 'Not allowed, so it was left alone. You can still open it on its own, or fill it in by hand.'; };
       part.append(go);
@@ -599,7 +708,7 @@ run(matched);
 def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
-            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
+            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
 

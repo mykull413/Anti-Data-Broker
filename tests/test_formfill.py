@@ -1,5 +1,9 @@
 """The form helper: what it fills in, what it leaves for you, and how it records a form you submitted. No browser."""
 
+import json
+import shutil
+import subprocess
+
 from anti_data_broker import formfill, tracker
 
 from .support import FdbCase
@@ -49,6 +53,55 @@ class PlanTest(FdbCase):
     def test_a_list_already_showing_your_state_is_left_alone(self):
         got, _ = self.steps([field(0, 'State', tag='select', options=['Select', 'Ohio'], filled=True)])
         self.assertEqual(got, {})
+
+    MONTHS = ['Select', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+    DAYS = ['Select'] + [str(n) for n in range(1, 32)]
+    YEARS = ['Select'] + [str(n) for n in range(2026, 1826, -1)]
+
+    def dates(self, *labels, years=YEARS, months=MONTHS):
+        return [field(n, label, tag='select', type='select-one', options=options) for n, (label, options) in enumerate(zip(labels, (months, self.DAYS, years)))]
+
+    def both(self, fields, profile):
+        """The steps by index, once from here and once from the browser button's own copy, which must agree."""
+        got, left = self.steps(fields, profile)
+        if shutil.which('node'):
+            values, middle = formfill.bookmark_values(profile)
+            script = 'const R=' + json.dumps(formfill.bookmark_patterns()) + ';' + formfill.PLAN_JS + ';console.log(JSON.stringify(plan(' + json.dumps(fields) + ',' + json.dumps(values) + ',' + json.dumps(middle) + ')))'
+            done = subprocess.run(['node', '-'], input=script, capture_output=True, text=True, encoding='utf-8', timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            steps, notes = json.loads(done.stdout)
+            self.assertEqual(({s['i']: s for s in steps}, notes), (got, left))
+        return got, left
+
+    def test_a_birthday_split_into_lists_is_filled_in(self):
+        born = dict(PROFILE, birthday='1980-04-23')
+        for months in (self.MONTHS, ['MM'] + ['%02d' % n for n in range(1, 13)], ['Month', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec']):
+            got, left = self.both(self.dates('Birth month *', 'Day *', 'Year *', months=months), born)
+            self.assertEqual([got[n]['option'] for n in range(3)], [4, 23, self.YEARS.index('1980')])
+            self.assertEqual(left, [])
+        got, _ = self.both(self.dates('Month', 'Day', 'Year'), born)  # no word of birth, but nothing else goes back this far
+        self.assertEqual(len(got), 3)
+
+    def test_a_birthday_split_into_boxes_is_filled_in(self):
+        born = dict(PROFILE, birthday='1980-04-03', place='us_other')
+        got, _ = self.both([field(0, 'Birth month'), field(1, 'Birth day'), field(2, 'Birth year'), field(3, 'Date of birth (month/day/year)'),
+                            field(4, 'Month of birth', tag='combo', type='combo', combo=True)], born)
+        self.assertEqual([got[n]['value'] for n in range(4)], ['04', '03', '1980', '04/03/1980'])
+        self.assertEqual(got[4]['pick'], ['April', 'Apr', '04', '4'])
+
+    def test_a_split_birthday_is_only_filled_in_if_it_is_one_and_you_gave_it(self):
+        born = dict(PROFILE, birthday='1980-04-23')
+        recent = ['Select'] + [str(n) for n in range(2026, 2000, -1)]
+        self.assertEqual(self.both(self.dates('Month of the incident', 'Day', 'Year', years=recent), born)[0], {})
+        got, left = self.both(self.dates('Birth month *', 'Day *', 'Year *'), PROFILE)
+        self.assertTrue(all(step.get('mark') for step in got.values()))
+        self.assertEqual(len(left), 3)
+
+    def test_a_box_about_an_agent_is_never_yours(self):
+        got, left = self.steps([field(0, 'Email', type='email'), field(1, 'Agent/Representative Email (if not Consumer)', type='email'),
+                                field(2, 'Name of authorized agent'), field(3, 'Your email, or your agent\'s', type='email')])
+        self.assertEqual(sorted(got), [0, 3])
+        self.assertEqual(left, [])
 
     def test_a_drop_down_built_from_scratch_is_opened_and_picked(self):
         got, left = self.steps([field(0, 'State', tag='combo', type='combo', combo=True),
@@ -185,7 +238,7 @@ class BookmarkTest(FdbCase):
         import subprocess
         if not shutil.which('node'):
             self.skipTest('Node.js is not installed')
-        done = subprocess.run(['node', '-e', code], capture_output=True, text=True, encoding='utf-8', timeout=60)
+        done = subprocess.run(['node', '-'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
 
