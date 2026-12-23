@@ -42,6 +42,7 @@ COMMANDS = [
     ('expired', 'their "confirm your email" link expired or does not work: ask them again for a new one', [('ref', {})]),
     ('confirmed', 'you clicked their "confirm your email" link: the request goes back to waiting on them', [('ref', {})]),
     ('message', 'you read the message in their portal: say what it said', [('ref', {}), ('said', dict(choices=list(tracker.MESSAGE_SAID)))]),
+    ('redo', 'start a request over: their form goes back on your list, or with no form your letter is written again', [('ref', {})]),
     ('readers', 'your other addresses, which brokers know you by: read their replies too (read only)', [('action', dict(nargs='?', default='list', choices=['list', 'add', 'remove'])),
                                                                                                          ('address', dict(nargs='?', default='')), ('--server', dict(default='', help='the reading (IMAP) server, if it is not found by itself'))]),
     ('mailbox', 'choose how each of your addresses is read and sent from: App Password, or Mozilla Thunderbird Add-on', [('address', dict(nargs='?', default='')), ('how', dict(nargs='?', default='', choices=['', 'app-password', 'thunderbird', 'direct', 'none']))]),
@@ -143,7 +144,7 @@ def run_cli(argv=None):
 
 
 # Your own clicks on one request: a copy of that broker's records is kept first, so "undo" can put it back.
-UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'expired', 'ignore', 'again', 'list', 'broken', 'notlisted', 'refuses', 'unreachable', 'message'}
+UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'expired', 'ignore', 'again', 'list', 'broken', 'notlisted', 'refuses', 'unreachable', 'message', 'redo'}
 
 
 def clicked_on(args):
@@ -169,6 +170,7 @@ def run_command(args):
         'business': lambda: commands.do_business(state, args.switch), 'registered': lambda: commands.do_registered(state, args.switch), 'update': lambda: commands.do_update(state, args.switch), 'noid': lambda: commands.do_noid(state, args.ref, args.address), 'notmine': lambda: commands.do_notmine(state, args.ref, args.address), 'checkform': lambda: commands.do_checkform(state, args.ref, args.url), 'send': lambda: commands.do_send(state, args.limit), 'forms': lambda: commands.do_forms(state, args.limit, args.match),
         'extension': lambda: print(extension.install(state)),
         'confirmed': lambda: print(tracker.email_confirmed(state, args.ref)),
+        'redo': lambda: print(tracker.ask_again(state, args.ref)),
         'message': lambda: print(tracker.message_read(state, args.ref, args.said)),
         'expired': lambda: print(tracker.link_expired(state, args.ref)),
         'again': lambda: commands.do_again(state, args.ref, args.address),

@@ -242,6 +242,36 @@ class LookupMailboxTests(FdbCase):
         self.comment('6')
         self.assertEqual((self.request['state'], self.request['before_message']), ('message', 'sent'), 'a newer message')
 
+    def test_a_request_they_closed_starts_over_with_their_form(self):
+        ref = self.request['ref']
+        self.request.update(form_url='https://formonly-broker.example/privacy-request', reminded=5, their_ref='OLD1')
+        self.comment('1')
+        self.assertIn('redo', dashboard.can_do(self.state, self.request, None))
+        tracker.message_read(self.state, ref, 'closed')
+        self.assertEqual((self.request['state'], self.request['via'], self.request['due_at']), ('form', 'form', 0))
+        for gone in ('message_link', 'before_message', 'reminded', 'their_ref'):
+            self.assertNotIn(gone, self.request)
+        self.assertNotIn('redo', dashboard.can_do(self.state, self.request, None))
+        with self.assertRaises(errors.Oops):
+            tracker.ask_again(self.state, ref)
+        dashboard.snapshot()
+        tracker.mark_sent(self.state, [ref])
+        self.assertEqual(self.request['state'], 'sent')
+        self.assertGreater(self.request['due_at'], clock.now() + 20 * clock.DAY, 'their time starts again')
+        self.comment('2')
+        self.assertEqual(self.request['state'], 'message')
+        self.request['state'] = 'done'
+        with self.assertRaises(errors.Oops):
+            tracker.ask_again(self.state, ref)
+
+    def test_starting_over_without_a_form_that_works_writes_the_letter_again(self):
+        self.state['brokers'][self.request['broker']]['email'] = 'privacy@formonly-broker.example'
+        self.request.update(form_url='https://formonly-broker.example/privacy-request', form_walls=['form_broken'])
+        self.comment('1')
+        self.assertNotIn('redo', dashboard.can_do(self.state, self.request, None))
+        tracker.message_read(self.state, self.request['ref'], 'closed')
+        self.assertEqual((self.request['state'], self.request.get('via')), ('draft', None))
+
     def test_an_access_code_that_ran_out_goes_back_by_itself(self):
         self.request['state'] = 'acknowledged'
         self.code('1')

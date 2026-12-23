@@ -120,6 +120,7 @@ Some brokers answer in **their own portal** and only email you that a comment or
    - **They deleted my data** or **They have nothing on me** closes the request.
    - **They refuse** marks it **Refused to Delete**.
    - **They asked me something, and I answered** or **Still working on it** puts it back to waiting.
+   - **They closed it, ask again** starts over: their form goes back to **Forms**, or your letter is written again if you wrote to them by email. For any request made by form, **Manage** has the same: **Fill it in again**.
 
 It stays under Messages to Read until you press one, and a later message brings it back. **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, no link is shown.
 

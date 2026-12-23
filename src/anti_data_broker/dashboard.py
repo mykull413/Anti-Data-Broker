@@ -46,7 +46,7 @@ COMMANDS = {
     'reply': {'ref': REF, 'text': TEXT},  # this and 'saved' have no button for now: replies are read from the mailbox
     'again': {'ref': REF, 'address': TEXT}, 'undo': {'text': TEXT},
     'broken': {'ref': REF, 'address': TEXT, 'blocked': FLAG}, 'notlisted': {'ref': REF}, 'refuses': {'ref': REF, 'undo': FLAG}, 'unreachable': {'ref': REF, 'undo': FLAG},
-    'message': {'ref': REF, 'said': TEXT},
+    'message': {'ref': REF, 'said': TEXT}, 'redo': {'ref': REF},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
     'mailbox': {'address': TEXT, 'how': TEXT},
     'details': {}, 'schedule': {'at': TEXT, 'limit': INT},
@@ -108,7 +108,7 @@ def arguments(command, given):
         if not value.get('name'):
             raise errors.Oops('A broker needs a name.')
         return ['add', value['name'], value.get('email', '')] + ([value['website']] if value.get('website') else [])
-    if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'expired', 'opened', 'broken', 'notlisted', 'refuses', 'unreachable') and 'ref' not in value:
+    if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'expired', 'opened', 'broken', 'notlisted', 'refuses', 'unreachable', 'redo') and 'ref' not in value:
         raise errors.Oops('Pick a request first.')
     if command == 'message':
         if 'ref' not in value or value.get('said') not in tracker.MESSAGE_SAID:
@@ -423,6 +423,7 @@ def can_do(state, request, queued):
     out += ['notlisted', 'retry' if refuses else 'refuses'] if not closed else []
     out += ['reachable'] if gone and (request.get('unreachable') or {}).get('by_you') else ['unreachable'] if not closed and not refuses and not gone else []
     out += ['checkform'] if not closed and not refuses and formcheck.request_form(state, request) else []
+    out += ['redo'] if request.get('via') == 'form' and now in ('sent', 'acknowledged', 'answered', 'message', 'verify_email', 'refused') and not waiting and formcheck.known_form(state, request) and not formcheck.unusable_form(request) else []
     out += ['again'] if not closed and (now != 'draft' or waiting) else []
     return out + ['theirs']
 
@@ -986,7 +987,7 @@ function manageBox(company,key,r,ignored){
     ...WRONG.filter(([k])=>CLOSES.includes(k)&&can.includes(k)).map(([k,text,ask])=>button(text,()=>run(k,{ref},ask))),
     ...(can.includes('retry')?[button('Try them again',()=>run('refuses',{ref,undo:true},'put this request back where it was? The program carries on with it.'))]:[]),
     ...(can.includes('reachable')?[button('Try them again',()=>run('unreachable',{ref,undo:true},'put this request back where it was? The program carries on with it.'))]:[]));
-  line('Their form',...some([['checkform','Check what it asks for']]),
+  line('Their form',...some([['checkform','Check what it asks for'],['redo','Fill it in again','put its form back in Forms, to start your request over? Undo puts it back.']]),
     ...WRONG.filter(([k])=>!CLOSES.includes(k)&&k!=='again'&&can.includes(k)).map(([k,text,ask])=>button(text,()=>byMail(k,r,ask,run))));
   if(can.includes('again')){const to=field('address','New privacy email (optional)',r.better);
     line('Letter',to,button('Write again',()=>{const a=to.value.trim();run('again',{ref,address:a},'write the deletion letter again'+(a?', to '+a:'')+'? It goes out with the next send, and their time to answer starts again then.'+bouncedOn(r,a))}))}
@@ -1167,7 +1168,7 @@ function queue(){
   box.append(chips);
 }
 const SAID=[['done','They deleted my data','their message says your data is deleted? This closes the request.'],['no_record','They have nothing on me','their message says they hold nothing on you? This closes the request.'],
-  ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it','']];
+  ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it',''],['closed','They closed it, ask again','start over? Their form goes back in Forms, or your letter is written again if you wrote to them by email.']];
 function messages(){
   $('messagebox').hidden=filter!=='message';
   const todo=data.messages.filter(e=>!skipped.has(e.ref)),box=$('mcur');box.innerHTML='';

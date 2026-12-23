@@ -458,7 +458,31 @@ def email_confirmed(state, ref):
 
 
 MESSAGE_SAID = {'done': 'your data is deleted', 'no_record': 'they hold nothing on you', 'refuses': 'they refuse to delete you',
-                'answered': 'they asked you something, and you answered', 'waiting': 'they are still working on it'}
+                'answered': 'they asked you something, and you answered', 'waiting': 'they are still working on it', 'closed': 'they closed the request, and you ask again'}
+
+
+def ask_again(state, ref):
+    """Start a request over, such as one they closed while they waited for your answer: their form goes back on your list
+    to fill in again, or, when you wrote to them or their form does not work, your letter is written again."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    name = state['brokers'][request['broker']]['name']
+    if request['broker'] in state.get('skip', []):
+        raise errors.Oops('You ignore ' + name + '. Unignore it first.')
+    if request['state'] in ('done', 'no_record'):
+        raise errors.Oops(name + ' already answered this request (' + STATE_WORDS[request['state']] + '). Nothing was changed.')
+    if records.form_waiting(request):
+        raise errors.Oops(name + ': its form is already ' + pages.forms_place() + '.')
+    if request.get('via') != 'form' or not formcheck.known_form(state, request) or formcheck.unusable_form(request):
+        return write_again(state, ref)
+    records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+    records.drop_confirm(request)
+    for old in ('before_verify', 'message_link', 'before_message', 'before_refusal', 'unreachable', 'reminded', 'their_ref'):
+        request.pop(old, None)
+    request.update(state='form', via='form', due_at=0, body=templates.form_text(person.need_profile(state), request['law'], request['ref']))
+    records.log(request, 'You ask them again: their form is to be filled in once more.')
+    return name + ': its form is ' + pages.forms_place() + ' again. Their time to answer starts again when you submit it.'
 
 
 def message_read(state, ref, said):
@@ -472,6 +496,10 @@ def message_read(state, ref, said):
     if request['state'] != 'message':
         raise errors.Oops('That request has no message waiting to be read (it is: ' + STATE_WORDS.get(request['state'], request['state']) + ').')
     name = state['brokers'][request['broker']]['name']
+    if said == 'closed':
+        done = ask_again(state, ref)
+        records.log(request, 'They closed the request before.')
+        return done
     records.log(request, 'You read their message: ' + MESSAGE_SAID[said] + '.')
     before = request.pop('before_message', 'sent')
     request.pop('message_link', None)
