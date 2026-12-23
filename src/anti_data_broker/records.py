@@ -29,7 +29,7 @@ def log(request, text):
 
 def drop_confirm(request):
     """Their link or code to confirm your email with is no use any more."""
-    for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access'):
+    for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply'):
         request.pop(old, None)
 
 

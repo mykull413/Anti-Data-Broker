@@ -9,7 +9,7 @@ import os
 import re
 from unittest import mock
 
-from anti_data_broker import clock, commands, errors, formfill, inbound, person, replies, roster, storage, timings, tracker
+from anti_data_broker import clock, commands, dashboard, errors, formfill, inbound, keep, person, replies, roster, storage, timings, tracker
 
 from .support import FdbCase
 
@@ -469,11 +469,16 @@ class InboxTests(FdbCase):
             b'2': self.raw_mail('someone@other-firm.example.net', 'RE: ' + two['subject'], 'We have deleted your personal information.', '<other-1@x.example>')}})
         self.assertEqual([i['kind'] for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], ['stranger', 'stranger'])
         listed = {s['ref']: s for s in self.state['strangers']}
+        storage.save(self.state)
+        self.assertEqual(len(dashboard.snapshot()['strangers']), 2)
+        for shown in dashboard.snapshot()['strangers']:  # each has a saved copy for its View Email button
+            self.assertTrue((keep.folder() / shown['file']).is_file(), shown)
         self.assertEqual(listed[one['ref']]['sender'], 'privacy@parent-group.example.net')
         inbound.answer_stranger(self.state, listed[one['ref']]['key'], True)
         inbound.answer_stranger(self.state, listed[two['ref']]['key'], False)
         self.assertEqual(self.state['strangers'], [])
-        self.assertEqual([(i['ref'], i['kind']) for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], [(one['ref'], 'done')])
+        self.assertEqual(one['state'], 'done', 'read at once from its saved copy')
+        self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [], 'and not a second time')
         self.assertEqual(self.state['also_from'], {one['broker']: ['parent-group.example.net']})
         self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [], 'the one set aside is never looked at again')
         with self.assertRaises(errors.Oops):

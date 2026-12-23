@@ -661,6 +661,21 @@ SEE_IT_THERE = r"\bportal\b|\b(?:view|open|access|see|read) (?:the |your |this |
 # Mail to check who you are by email: a link to click, not a document to send.
 IDENTITY_LINK = r"\be-?mail verification (?:request|link|message)\b[^.!?;]{0,40}\b(?:confirm|verify) your (?:identity|request)\b"
 
+# Mail that asks you to confirm the request if it was yours: the link stands after it, with no "click" said.
+CONFIRM_HERE = r"\bif you (?:made|submitted|sent) (?:this|the|that) request,? (?:please )?(?:confirm|verify) (?:it|this|that|your request)\b"
+# They want a word sent back instead of a click.
+REPLY_WORD = re.compile(r"\b(?:reply|respond) (?:to (?:this|the|our) (?:e-?mail|message) )?(?:with|by typing|saying) (?:just |only )?(?:the )?(?:word )?[\"'“”‘’]?(confirm(?:ed)?|verify|verified|yes)\b[\"'“”‘’.,]*(?= |$)", re.I)
+
+
+def reply_word(text):
+    """The word a broker wants sent back to confirm your request, and how long you have: ('CONFIRM', '45 days'), or ('', '')."""
+    flat = ' '.join(str(text).split())
+    found = REPLY_WORD.search(flat)
+    if not found or not re.search(r'\brequests?\b', flat, re.I) or not re.search(r'\b(?:to|and) (?:verify|confirm|validate)\b|\b(?:must|need to|should) be (?:verified|confirmed)\b', flat, re.I):
+        return '', ''
+    lasts = re.search(r'\bwithin (\d{1,3} (?:hour|day)s?)\b', flat[max(found.start() - 200, 0):found.end() + 300], re.I)
+    return found.group(1).upper(), lasts.group(1).lower() if lasts else ''
+
 
 def portal_message(text):
     """Whether this mail only says that a message about your request waits in their portal."""
@@ -681,11 +696,11 @@ def classify(text, learned=(), *, letter='', company=''):
         found = first_rule()
         if found in ('unclear', 'received', 'refused', 'use_form') and turned_away(flat):
             return 'turned_away'
-        if found in ('unclear', 'received', 'use_form') and portal_code(text)[0]:
+        if found in ('unclear', 'received', 'use_form') and (portal_code(text)[0] or reply_word(text)[0]):
             return 'click_link'
         if found in ('unclear', 'received', 'use_form', 'click_link') and portal_message(flat):
             return 'new_message'
-        return 'click_link' if found in ('unclear', 'received') and re.search(IDENTITY_LINK, flat) else found
+        return 'click_link' if found in ('unclear', 'received') and re.search(IDENTITY_LINK + '|' + CONFIRM_HERE, flat) else found
     def first_rule():
         fallback = 'unclear'
         for kind, pattern in REPLY_RULES:
@@ -893,7 +908,7 @@ SETTLED = {'done': 'it is deleted', 'no_record': 'they hold nothing on you'}  # 
 
 
 VERIFY_WORDS = r'verif|confirm|validat|activat'
-NOT_VERIFY = r'unsubscribe|opt-?out of (?:e-?mail|marketing)|privacy[- ]?(?:policy|notice|statement)|terms|preferences|cookie|satisfaction|survey|feedback|rate (?:us|our)'
+NOT_VERIFY = r'unsubscribe|opt-?out of (?:e-?mail|marketing)|privacy[- ]?(?:policy|notice|statement)|terms|preferences|cookie|not[- ]my[- ]request|did ?n.?t (?:make|send|submit)|satisfaction|survey|feedback|rate (?:us|our)'
 # A help desk's "how did we do?" mail: it has a link to click, but asks nothing of your request.
 SURVEY = r'\b(?:how would you rate|rate (?:our|your|the) (?:customer )?(?:service|support|experience)|satisfaction survey|customer satisfaction|tell us how we did|how did we do)\b'
 
@@ -1107,6 +1122,15 @@ def read_reply(state, ref, text, links=None):
         request.update(state='verify_email', verify_link='', verify_code=[code, lasts], verify_opt_out=False, verify_access=True)
         records.log(request, 'They sent an access code for their portal' + (', good for ' + lasts if lasts else '') + '.')
         result['meaning'] = 'They sent the code you need to get into their portal: ' + code + (', good for ' + lasts if lasts else '') + '. It is under "Confirmations" in the dashboard.'
+    elif kind == 'click_link' and reply_word(theirs)[0] and request['state'] not in SETTLED and not verify_link(broker, links_of(text, links))[0]:
+        # They want a word sent back, not a click. You send it yourself, from the mailbox their mail came to.
+        word, lasts = reply_word(theirs)
+        if request['state'] != 'verify_email':
+            request['before_verify'] = request['state']
+        records.drop_confirm(request)
+        request.update(state='verify_email', verify_reply=[word, lasts])
+        records.log(request, 'They want you to reply ' + word + ' to their email' + (', within ' + lasts if lasts else '') + '.')
+        result['meaning'] = 'They want you to confirm your request: reply to their email with the word ' + word + (', within ' + lasts if lasts else '') + ', from the mailbox it came to. Then press "I Replied" under "Confirmations" in the dashboard.'
     elif kind == 'click_link' and request['state'] not in SETTLED:
         # They want you to confirm your email first: the request waits on you. The link is kept only when it goes to
         # their own website (or the form service they use); you open it yourself from the dashboard.
@@ -1118,6 +1142,7 @@ def read_reply(state, ref, text, links=None):
             request['before_verify'] = request['state']
         code, lasts = verify_code(theirs)
         request.pop('verify_access', None)
+        request.pop('verify_reply', None)
         request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [], verify_opt_out=opt_out)
         records.log(request, 'They want you to ' + ('finish your opt-out' if opt_out else 'confirm your email') + (' (with a code to type into their page)' if code else ' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
         result['meaning'] = ('They want you to confirm your email before they act. ' + ('They sent a code, not a link: ' + code + (', good for ' + lasts if lasts else '') +
@@ -1151,7 +1176,7 @@ def read_reply(state, ref, text, links=None):
         if result['answer']:
             result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
                                   ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
-        for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'before_verify', 'before_refusal', 'message_link', 'before_message'):
+        for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'before_verify', 'before_refusal', 'message_link', 'before_message'):
             request.pop(old, None)
     elif kind == 'received':
         if request['state'] in ('sent', 'verify_email'):  # after "confirm your email", "received" says it went through

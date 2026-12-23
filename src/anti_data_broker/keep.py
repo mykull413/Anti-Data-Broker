@@ -168,6 +168,15 @@ def path_of(state, ref, name):
     raise errors.Oops('That saved letter or reply is not there any more.')
 
 
+def sent_to(state, ref, name):
+    """The address a saved email came to, or ''."""
+    try:
+        head = email.message_from_bytes(path_of(state, ref, name).read_bytes(), policy=email.policy.default)
+        return addresses.sender(head['To'])
+    except (errors.Oops, OSError, LookupError, ValueError, TypeError, AttributeError):
+        return ''
+
+
 def open_saved(state, ref, name):
     """Open a saved letter or reply in the program Windows uses for it (your mail program, for .eml)."""
     path = path_of(state, ref, name)

@@ -477,6 +477,8 @@ def confirm_queue(state, rows):
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', ''),
                     'code': (request.get('verify_code') or ['', ''])[0], 'lasts': (request.get('verify_code') or ['', ''])[1], 'form': formcheck.request_form(state, request) or '',
                     'access': bool(request.get('verify_access')), 'late': tracker.code_ran_out(request), 'portal': request.get('message_link', '') if request.get('verify_access') else '', 'to_read': request.get('before_verify') == 'message',
+                    'reply': (request.get('verify_reply') or ['', ''])[0], 'reply_by': (request.get('verify_reply') or ['', ''])[1],
+                    'came_to': keep.sent_to(state, row['ref'], mail['file']) if request.get('verify_reply') and mail.get('file') else '',
                     'opt_out': bool(request.get('verify_opt_out')), 'better': row['better'], 'dead': row['dead'], 'dead_all': row['dead_all'], 'by_form': bool(request.get('via') == 'form' or request.get('before_verify') == 'form')})
     out.sort(key=lambda e: (-e['at'], e['company'].lower()))
     return out
@@ -546,7 +548,7 @@ def snapshot():
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
                      'verify_link': request.get('verify_link', '') if str(request.get('verify_link', '')).lower().startswith('https://') else '',
-                     'verify_code': (request.get('verify_code') or [''])[0], 'verify_access': bool(request.get('verify_access')),
+                     'verify_code': (request.get('verify_code') or [''])[0], 'verify_access': bool(request.get('verify_access')), 'verify_reply': (request.get('verify_reply') or [''])[0],
                      'better': records.better_address(state, request) if broker else '', 'dead': records.dead_address(state, request) if broker else '',
                      'dead_all': records.dead_addresses(state, request) if broker else {}, 'no_form': bool(formcheck.unusable_form(request)), 'by_you': bool((request.get('unreachable') or {}).get('by_you')),
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', []), 'views': [], 'extra': []})
@@ -579,7 +581,8 @@ def snapshot():
         'ignored': sorted(({'key': key, 'name': state['brokers'][key]['name'], 'ref': (latest.get(key) or {}).get('ref', '')} for key in ignored if key in state['brokers']),
                           key=lambda b: b['name'].lower()),
         'strangers': [{'key': s['key'], 'ref': s['ref'], 'company': (state['brokers'].get((state['requests'].get(s['ref']) or {}).get('broker')) or {}).get('name', s['ref']),
-                       'sender': s.get('sender', ''), 'subject': s.get('subject', ''), 'day': clock.day(s['at']) if s.get('at') else ''}
+                       'sender': s.get('sender', ''), 'subject': s.get('subject', ''), 'day': clock.day(s['at']) if s.get('at') else '',
+                       'file': next((r['file'] for r in state['requests'][s['ref']].get('replies') or [] if r['key'] == keep.key(s['ident'])), '')}
                       for s in state.get('strangers', []) if s['ref'] in state['requests'] and state['requests'][s['ref']]['broker'] not in ignored],
         'linked': sorted(({'company': latest[key]['company'], 'ref': latest[key]['ref'], 'sender': said}
                           for key, senders in (state.get('also_from') or {}).items() if key in latest for said in senders), key=lambda s: (s['company'].lower(), s['sender'])),
@@ -900,7 +903,7 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
       <div class="row"><label for="sl">Max letters</label><input class="num" id="sl" value="40"></div>
     </div>
     <div class="group"><h2>Link Unknown Sender</h2>
-      <div class="muted small">Possible broker replies from unrecognized addresses.<br>Check your inbox to verify who sent each one.</div>
+      <div class="muted small">Possible broker replies from unrecognized addresses.<br>Press View Email to check who sent each one before you answer. Don&#39;t click links in an email you don&#39;t trust.</div>
       <div id="strangers" class="small"></div>
       <div class="muted small" style="margin-top:10px">Got a reply the program missed?<br>Enter the sender's email and select the broker. We'll link future emails from that address and re-check your inbox.</div>
       <div class="row"><input id="la" placeholder="Sender's email" style="width:190px"><input id="lb" list="lbs" placeholder="Broker" style="width:190px"><datalist id="lbs"></datalist><button onclick="linkIt()">Add</button></div>
@@ -1044,7 +1047,7 @@ function drawRows(){
       td.append(el('div',{className:'small',textContent:(r.to?'Email: '+r.to:'No email on record')+(r.queued.length?' · waiting to go: '+r.queued.join(', '):'')}));
       if(r.form){td.append(el('div',{className:'small'},'Form: ',el('a',{href:r.form,target:'_blank',rel:'noopener noreferrer',textContent:r.form})))}
       if(r.state==='verify_email'&&filter!=='verify_email'){const ok=el('button',{textContent:'I confirmed it'});ok.onclick=e=>{e.stopPropagation();go('confirmed',{ref:r.ref},r.company+': you confirmed your email with their link or code?')};
-        td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:r.verify_code?'Their code: '+r.verify_code+'. Type it into '+(r.verify_access?'their portal.':'the page where you filled in their form.'):'No safe link on record: open their email yourself.'}),ok));
+        td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:r.verify_reply?'Reply to their email with the word '+r.verify_reply+'.':r.verify_code?'Their code: '+r.verify_code+'. Type it into '+(r.verify_access?'their portal.':'the page where you filled in their form.'):'No safe link on record: open their email yourself.'}),ok));
         if(r.verify_link)td.append(el('div',{className:'small muted',textContent:'Goes to: '+r.verify_link}))}
       td.append(el('div',{className:'loghead',textContent:'Log'}),logLines(r));body.append(el('tr',{className:'detail'},td))}
   }
@@ -1099,9 +1102,10 @@ function strangersPanel(){
   const box=$('strangers');box.innerHTML='';
   if(!data.strangers.length){box.append(el('div',{className:'muted',textContent:'None waiting.'}));return}
   for(const s of data.strangers){const from=s.sender.split('@').pop();
-    const yes=el('button',{className:'primary',textContent:"It's theirs"});yes.onclick=()=>go('stranger',{key:s.key,answer:'theirs'},'Count mail from '+from+' as '+s.company+"'s from now on, and read this reply?");
+    const yes=el('button',{className:'primary',textContent:"It's theirs"});yes.onclick=()=>go('stranger',{key:s.key,answer:'theirs'},'Count mail from '+from+' as '+s.company+"'s from now on, and read this email again to set its status?");
     const no=el('button',{textContent:'Not theirs'});no.onclick=()=>go('stranger',{key:s.key,answer:'not'},'Set this email aside for good?');
-    box.append(el('div',{},el('b',{textContent:s.company}),' · from '+s.sender+(s.day?' · '+s.day:''),el('div',{className:'muted',textContent:s.subject}),el('div',{className:'row'},yes,no)))}
+    const see=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});see.onclick=()=>view(s.ref,s.file);
+    box.append(el('div',{},el('b',{textContent:s.company}),' · from '+s.sender+(s.day?' · '+s.day:''),el('div',{className:'muted',textContent:s.subject}),el('div',{className:'row'},...(s.file?[see]:[]),yes,no)))}
 }
 function readersPanel(){
   const box=$('readers');box.innerHTML='';
@@ -1208,7 +1212,9 @@ function confirms(){
   about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
   if(e.opt_out)box.append(el('div',{className:'small',style:'margin:2px 0',textContent:'This finishes an opt-out, not a deletion. The request stays open after you confirm.'}));
   if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
-  else if(!e.code)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
+  else if(!e.code&&!e.reply)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
+  if(e.reply)box.append(el('div',{style:'margin:4px 0'},el('span',{className:'muted',textContent:'Reply to their email with this word: '}),el('b',{style:'font-size:1.25em;letter-spacing:.06em',textContent:e.reply})),
+    el('div',{className:'small muted',textContent:'Send it from '+(e.came_to||'the mailbox their email came to')+(e.reply_by?', within '+e.reply_by+' of the email':'')+'. Then press I Replied.'}));
   if(e.late)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ This code has run out by now. Ask their page for a new one, then check your inbox.'}));
   if(e.code)box.append(el('div',{style:'margin:4px 0'},el('span',{className:'muted',textContent:'Their code: '}),el('b',{style:'font-size:1.25em;letter-spacing:.06em',textContent:e.code})),
     el('div',{className:'small muted',textContent:e.access?'Type it into their portal, where you asked for it'+(e.lasts?', within '+e.lasts+' of the email':'')+'. Then press I Used It'+(e.to_read?', and it goes back to Messages to Read so you can say what their message said.':'.'):'Type it into the page where you filled in their form'+(e.lasts?', within '+e.lasts+' of the email':'')+'. Too late, or that page is closed? Fill in the form again, and they send a new code.'}));
@@ -1218,10 +1224,10 @@ function confirms(){
   if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:'Open Confirmation Link'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
   if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
   const move=()=>{confirmRef=(todo[at+1]||todo[0]).ref};  // the next one comes up
-  const ok=el('button',{textContent:e.access?'I Used It':'I Confirmed It'});ok.onclick=()=>{move();go('confirmed',{ref:e.ref})};
+  const ok=el('button',{textContent:e.access?'I Used It':e.reply?'I Replied':'I Confirmed It'});ok.onclick=()=>{move();go('confirmed',{ref:e.ref})};
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);confirms()};
   const wrong=el('select',{title:"Something's wrong with this link"});wrong.setAttribute('aria-label',wrong.title);
-  for(const [k,label] of [['',"Something's wrong..."],['expired',e.code&&!safe?"The code expired or doesn't work":"The link expired or doesn't work"],...(e.by_form&&!e.access?[['noid','It wants my ID']]:[]),...(e.access?[]:[['again','Send it by email instead']])])wrong.append(el('option',{value:k,textContent:label}));
+  for(const [k,label] of [['',"Something's wrong..."],['expired',e.reply?"They didn't take my reply":e.code&&!safe?"The code expired or doesn't work":"The link expired or doesn't work"],...(e.by_form&&!e.access?[['noid','It wants my ID']]:[]),...(e.access?[]:[['again','Send it by email instead']])])wrong.append(el('option',{value:k,textContent:label}));
   wrong.onchange=()=>{const k=wrong.value;wrong.value='';if(!k)return;
     if(k==='again'){const to=askAddress(e);if(to===null||!to.trim()&&noMail(e))return;return go('again',{ref:e.ref,address:to.trim()},e.company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes with the next send.'+bouncedOn(e,to))}
     if(k==='noid')return byMail(k,e,'they demand ID. Carry on in writing instead?',(command,args,ask)=>go(command,args,e.company+': '+ask));

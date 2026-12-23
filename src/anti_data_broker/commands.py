@@ -605,9 +605,11 @@ def do_saved(state):
 
 
 def do_stranger(state, key, answer):
-    """Your answer about a reply from a sender the tool did not know; after "theirs", the inbox is read at once."""
-    print(inbound.answer_stranger(state, key, answer == 'theirs'))
-    if answer == 'theirs':
+    """Your answer about a reply from a sender the tool did not know; after "theirs", its saved copy is read at once, or
+    the inbox when there is none."""
+    said = inbound.answer_stranger(state, key, answer == 'theirs')
+    print(said)
+    if said.endswith('The next inbox check reads this reply.'):
         read_now(state)
 
 

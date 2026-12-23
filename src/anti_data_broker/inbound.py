@@ -409,12 +409,36 @@ def answer_stranger(state, key, theirs):
     domain = addresses.plain_domain(entry['sender'])
     if request is None or not domain:
         raise errors.Oops('That email has no sender or request on record any more; paste it with "reply" instead.')
-    said = entry['sender'] if domain in SHARED_MAIL else domain
+    said = entry['sender'] if domain in SHARED_MAIL or form_service(entry['sender']) else domain  # a form service writes for many brokers
     also = state.setdefault('also_from', {}).setdefault(request['broker'], [])
     if said not in also:
         also.append(said)
     records.log(request, 'You said mail from ' + said + ' is theirs.')
-    return 'Mail from ' + said + ' now counts as ' + state['brokers'][request['broker']]['name'] + '\'s. The next inbox check reads this reply.'
+    now, name = 'Mail from ' + said + ' now counts as ' + state['brokers'][request['broker']]['name'] + '\'s. ', state['brokers'][request['broker']]['name']
+    before, found = request['state'], read_saved_copy(state, entry)
+    if not found:
+        return now + 'The next inbox check reads this reply.'
+    if request['state'] == before and found['kind'] in ('unclear', 'unconfirmed', 'stranger'):
+        return now + 'This reply was read again, but the program can\'t tell what it means, so ' + name + '\'s status stays as it is. Read the email yourself: "Manage" on its request has the statuses you can set.'
+    return now + 'This reply was read: ' + found['meaning']
+
+
+def read_saved_copy(state, entry):
+    """Read the kept copy of a reply once you said whose it is, with no wait for the next inbox check. None when there is no copy."""
+    request, ctx = state['requests'][entry['ref']], reading_context(state)
+    saved = next((r for r in request.get('replies') or [] if r['key'] == keep.key(entry['ident'])), None)
+    if not saved or entry['ref'] not in ctx['sent']:
+        return None
+    try:
+        raw = keep.path_of(state, entry['ref'], saved['file']).read_bytes()
+        found = read_message(state, ctx['profile'], ctx['sent'], ctx['mine'], ctx['seen'], entry['ref'], saved.get('how') or 'form', raw)
+    except (errors.Oops, OSError, LookupError, ValueError):
+        return None
+    if found:
+        state['read'] = sorted(ctx['seen'] | {entry['ident']})
+        state['held'] = [i for i in state.get('held', []) if i != entry['ident']]
+        state['strangers'] = [s for s in state.get('strangers', []) if s['ident'] != entry['ident']]
+    return found
 
 
 def link_sender(state, ref, address, undo=False):

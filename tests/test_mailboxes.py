@@ -8,7 +8,7 @@ import subprocess
 from email.message import EmailMessage
 from unittest import mock
 
-from anti_data_broker import clock, dashboard, errors, inbound, keep, mailboxes, replies, storage, tracker
+from anti_data_broker import clock, commands, dashboard, errors, inbound, keep, mailboxes, replies, storage, tracker
 
 from .support import FdbCase
 from .test_inbox import imap_heads
@@ -285,6 +285,54 @@ class LookupMailboxTests(FdbCase):
         self.assertEqual(self.request['state'], 'wont_delete')
         for part in ("k==='notmine'?'refuses':'unreachable'", 'has no email address on record. Type a privacy address'):
             self.assertIn(part, dashboard.PAGE, 'the page asks for one, or ends the request')
+
+    def stranger(self, address, subject, body, ident):
+        found = self.read({'INBOX': {ident.encode(): mail(address, subject + ' ' + self.request['ref'], body, '<' + ident + '@x>', html=True)}})
+        self.assertEqual([s['sender'] for s in self.state['strangers']], [address], found)
+        return self.state['strangers'][0]['key']
+
+    def test_saying_a_reply_is_theirs_reads_it_at_once_from_the_saved_copy(self):
+        key = self.stranger('desk@' + 'forms-r-us.example', 'Your privacy request', '<p>Formonly Broker: your request must be verified. Respond with CONFIRM within 20 days.</p>', 's1')
+        with mock.patch.object(commands, 'read_now') as inbox:
+            commands.do_stranger(self.state, key, 'theirs')
+        inbox.assert_not_called()
+        self.assertEqual((self.request['state'], self.request['verify_reply'], self.state['strangers']), ('verify_email', ['CONFIRM', '20 days'], []))
+        storage.save(self.state)
+        shown = dashboard.snapshot()['confirms'][0]
+        self.assertEqual((shown['reply'], shown['reply_by'], shown['came_to']), ('CONFIRM', '20 days', ''))  # this mail has no To line
+        tracker.email_confirmed(self.state, self.request['ref'])
+        self.assertEqual(self.request['state'], 'sent')
+        self.assertNotIn('verify_reply', self.request)
+
+    def test_a_reply_that_is_theirs_but_not_understood_changes_no_status(self):
+        key = self.stranger('desk@' + 'forms-r-us.example', 'Your privacy request', '<p>Formonly Broker says hello about your privacy request.</p>', 's2')
+        self.assertIn("can't tell what it means", inbound.answer_stranger(self.state, key, True))
+        self.assertEqual((self.request['state'], self.state['strangers']), ('sent', []))
+
+    def test_without_a_saved_copy_the_inbox_is_read_instead(self):
+        key = self.stranger('desk@' + 'forms-r-us.example', 'Your privacy request', '<p>Formonly Broker says hello about your privacy request.</p>', 's3')
+        for saved in self.request['replies']:
+            (keep.folder() / saved['file']).unlink()
+        with mock.patch.object(commands, 'read_now') as inbox:
+            commands.do_stranger(self.state, key, 'theirs')
+        inbox.assert_called_once()
+        self.assertEqual(self.request['state'], 'sent')
+
+    def test_a_form_services_second_address_is_known_and_its_link_is_offered(self):
+        host = 'https://dsr.' + 'trustsuperset.com/'
+        body = ('<p>Formonly Broker got a privacy request with your address. If you sent that request, please confirm it:</p><a href="' + host + 'not-my-request?id=1">That was not me</a>'
+                '<a href="' + host + 'verify?id=1">Yes, it was me</a>')
+        self.read({'INBOX': {b'1': mail('formonly@' + 'supersetinbox.com', 'About your request', body, '<ss1@x>', html=True)}})
+        self.assertEqual((self.request['state'], self.request['verify_link']), ('verify_email', host + 'verify?id=1'))
+        self.assertFalse(self.state.get('strangers'))
+
+    def test_only_a_word_to_send_back_to_confirm_a_request_counts(self):
+        for text, word in (('Please respond with "YES" to verify your deletion request.', 'YES'), ('Your request must be verified: reply with confirm.', 'CONFIRM')):
+            self.assertEqual(replies.reply_word(text)[0], word, text)
+            self.assertEqual(replies.classify(text), 'click_link', text)
+        for text in ('Reply with confirmation of your address to verify your request.', 'Reply YES to get our offers.', 'We will reply with confirm status to your request.',
+                     'We have deleted your data. Respond with YES to verify your request.'):
+            self.assertNotEqual(replies.classify(text), 'click_link', text)
 
     def test_an_access_code_that_ran_out_goes_back_by_itself(self):
         self.request['state'] = 'acknowledged'

@@ -101,6 +101,8 @@ Some brokers email you a link, or a code to type in, to **confirm your email** b
 
 Some brokers send a link to **finish an opt-out** instead. It shows here too, marked "This finishes an opt-out, not a deletion", and your request stays open after you confirm.
 
+If they want a word sent back, such as **CONFIRM**, the tool shows the word and the address to reply from. Send it yourself, then press **I Replied**.
+
 If they sent a code, the tool shows the code instead. Type it into the page where you filled in their form, so keep that page open: codes often work for only 30 minutes. If it is too late, fill in their form again.
 
 **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, the tool shows no link: open the email and check it yourself.
@@ -150,6 +152,10 @@ It stays under Messages to Read until you press one, and a later message brings 
 - **Ignored** is where you stop the program writing to a broker: pick its name and press **Ignore**. It gets no letters, its form stays out of the Form Submission Tool, and its replies are left alone: no status change, no answer, nothing logged or kept. If you unignore it, the next inbox check reads the replies that came meanwhile. Click **Brokers you ignore** to see them, with a button to **Unignore** each.
 - **Undo** puts a request back exactly as it was before that click. It only works while nothing else has happened to the request since, such as a reply being read or an email going out, because undoing then would lose that. An email that really went can't be taken back.
 - **Write again**, under **Manage**, writes the deletion letter again. Type a new address first if the old one bounced or was wrong; it becomes the broker's address from then on. The letter goes out with the next send, and their time to answer starts again then.
+
+### A reply from an address it doesn't know
+
+**Link Unknown Sender** lists mail that names one of your requests or brokers but came from an address nothing ties to them. Press **View Email** to read the saved copy, then **It's theirs** or **Not theirs**. **It's theirs** reads the email again at once and moves the broker to the status it calls for. If the program can't tell what the email means, it says so and changes nothing.
 
 ### A reply the program missed
 
