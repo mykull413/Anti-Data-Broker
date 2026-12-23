@@ -116,6 +116,10 @@ class ProblemsTest(FdbCase):
         self.assertIn(other, found['meaning'])
         self.assertEqual((request.get('form_url'), request['named_form']), (None, other))
         self.assertEqual((dashboard.warned(self.state, request['ref'])['named'], dashboard.warned(self.state, request['ref'])['warnings']), (other, []))
+        self.assertTrue(dashboard.warned(self.state, request['ref'])['named_first'], 'all there is of their own is a policy')
+        request['form_url'] = 'https://www.broker1.example.com/privacy-request'
+        self.assertFalse(dashboard.warned(self.state, request['ref'])['named_first'], 'their own form stays the main one')
+        request.pop('form_url')
         request.pop('named_form')
         self.assertIn('privacy policy, not a form', dashboard.warned(self.state, request['ref'])['warnings'][0])
         for link in ('https://optout.networkadvertising.org/', 'https://www.linkedin.com/company/x', 'https://forms.elsewhere.example.net/unsubscribe'):

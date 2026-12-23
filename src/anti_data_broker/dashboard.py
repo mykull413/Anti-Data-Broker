@@ -479,7 +479,8 @@ def warned(state, ref):
     request = state['requests'].get(ref) or {}
     unsure = formwatch.not_a_form(state, request) if request and not request.get('named_form') else ''
     return {'warnings': [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS] + ([unsure] if unsure else []),
-            'named': request.get('named_form', ''),
+            'named': request.get('named_form', ''),  # the main button when all there is of their own is a home page or a policy
+            'named_first': bool(request.get('named_form') and not formcheck.known_form(state, request)),
             'better': records.better_address(state, request) if request else '', 'dead': records.dead_address(state, request) if request else '',
             'dead_all': records.dead_addresses(state, request) if request else {}}
 
@@ -1117,16 +1118,17 @@ function queue(){
     e.own_browser?el('span',{className:'badge',textContent:e.own_browser+' check: only your own browser gets through'}):''));
   for(const w of e.warnings||[])box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ '+w}));
   const row=el('div',{className:'row'});
-  const opener=el('a',{className:'btn primary',href:/^https:\/\//i.test(e.url)?e.url:'#',target:'_blank',rel:'noopener noreferrer',textContent:/^https:\/\//i.test(e.url)?'Open Form':'No form link on record'});
+  const web=u=>/^https:\/\//i.test(u||''),lead=e.named_first&&web(e.named),main=lead?e.named:e.url;
+  const opener=el('a',{className:'btn primary',href:web(main)?main:'#',title:web(main)?main:'',target:'_blank',rel:'noopener noreferrer',textContent:web(main)?'Open Form':'No form link on record'});
   opener.onclick=()=>{api('/api/run',{do:'opened',args:{ref:e.ref}}).catch(()=>{})};
   opener.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';
   const done=el('button',{textContent:'Form Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
   const wrong=wrongMenu(e);
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{skipped.add(e.ref);queue()};
   row.append(opener,done,skip,wrong);box.append(row);
-  if(/^https:\/\//i.test(e.named||'')){let host='';try{host=new URL(e.named).hostname}catch(x){}
-    const a=el('a',{className:'btn',href:e.named,target:'_blank',rel:'noopener noreferrer',title:e.named,textContent:'Open the Form at '+host});a.onclick=opener.onclick;
-    box.append(el('div',{className:'small',style:'color:var(--warn);margin:4px 0 2px',textContent:'⚠ Their reply sends you to a form on another site, '+host+'. It is probably the right one, but the program does not know that site: check that the page names '+e.company+' before you fill it in.'}),el('div',{className:'row small'},a))}
+  if(web(e.named)){let host='';try{host=new URL(e.named).hostname}catch(x){}
+    const a=el('a',{className:'btn',href:lead?e.url:e.named,target:'_blank',rel:'noopener noreferrer',title:lead?e.url:e.named,textContent:lead?'Open Their Own Site':'Open the Form at '+host});if(!lead)a.onclick=opener.onclick;
+    box.append(el('div',{className:'small',style:'color:var(--warn);margin:4px 0 2px',textContent:'⚠ '+(lead?'Open Form goes to the form their reply names, on another site: ':'Their reply sends you to a form on another site, ')+host+'. It is probably the right one, but the program does not know that site: check that the page names '+e.company+' before you fill it in.'}),lead&&!web(e.url)?'':el('div',{className:'row small'},a))}
   if(e.better){const b=el('button',{textContent:'Write again to '+e.better});b.onclick=()=>go('again',{ref:e.ref,address:e.better},e.company+': send your letter by email to '+e.better+' instead? It goes when you press Send.');
     box.append(el('div',{className:'row small'},el('span',{textContent:'Their website gives a privacy address: '}),b))}
   const chips=el('div',{className:'chips'});
