@@ -326,6 +326,32 @@ class LookupMailboxTests(FdbCase):
         self.assertEqual((self.request['state'], self.request['verify_link']), ('verify_email', host + 'verify?id=1'))
         self.assertFalse(self.state.get('strangers'))
 
+    def test_mail_to_confirm_that_older_code_set_aside_is_picked_up_once(self):
+        body = '<p>Formonly Broker got a privacy request with your address. If you sent that request, please confirm it:</p><a href="https://dsr.' + 'trustsuperset.com/verify?id=%s">Yes, it was me</a>'
+        sender = 'formonly@' + 'supersetinbox.com'
+        self.read({'INBOX': {b'1': mail(sender, 'About your request', body % '1', '<o1@x>', html=True)}})
+        self.assertTrue(self.request['verify_link'].endswith('id=1'))
+        def left(state, number, kind='unconfirmed', text=body):
+            request = state['requests'][self.request['ref']]
+            keep.keep(state, request['ref'], mail(sender, 'About your request', text % number, '<o' + number + '@x>', html=True), ident='<o' + number + '@x>', kind=kind, how='linked')
+            request['replies'][-1]['at'] = clock.now() + 60
+            request['left_read_again'] = 2
+            return request
+        state = copy.deepcopy(self.state)
+        request = left(state, '2')
+        self.assertEqual([f['kind'] for f in inbound.read_left_alone_again(state)], ['click_link'])
+        self.assertTrue(request['verify_link'].endswith('id=2'), 'the newer link')
+        self.assertEqual(inbound.read_left_alone_again(state), [])
+        state = copy.deepcopy(self.state)
+        request = left(state, '3')
+        request['replies'][-1]['at'] = clock.now()
+        tracker.email_confirmed(state, request['ref'])
+        self.assertEqual((inbound.read_left_alone_again(state), request['state']), ([], 'sent'), 'you confirmed since')
+        state = copy.deepcopy(self.state)
+        tracker.email_confirmed(state, self.request['ref'])
+        left(state, '4', 'unclear', self.COMMENT)
+        self.assertEqual(inbound.read_left_alone_again(state), [], 'a message was looked for before')
+
     def test_only_a_word_to_send_back_to_confirm_a_request_counts(self):
         for text, word in (('Please respond with "YES" to verify your deletion request.', 'YES'), ('Your request must be verified: reply with confirm.', 'CONFIRM')):
             self.assertEqual(replies.reply_word(text)[0], word, text)

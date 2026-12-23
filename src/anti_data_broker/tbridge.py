@@ -482,7 +482,7 @@ def answer_all(stdin, stdout):
             return 0
         if message.get('type') not in ('known', 'report', 'mail', 'outgoing', 'wake', 'begin', 'done'):
             log('Got ' + str(message.get('type'))[:20] + '.')
-        if message.get('type') == 'wake' and updater.running_old():  # the program was updated: end, and the add-on starts the new one
+        if message.get('type') == 'wake' and (updater.running_old() or updater.files_changed()):  # the program was updated: end, and the add-on starts the new one
             log('The program was updated: the bridge restarts with it.')
             return 0
         if message.get('type') == 'wake':  # every 30 seconds: a look, without the lock a command may be holding

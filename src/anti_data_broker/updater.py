@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import time
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -200,6 +201,24 @@ def install(state, fetcher=fetch, top=None):
     put_in_place(top, files)
     state['update'].update(installed=got, installed_at=int(clock.now()))
     return 'Updated Anti Data Broker from ' + VERSION + ' to ' + got + '. Your details and records were not touched.'
+
+
+def code_files():
+    """The program's files on disk, as (name, size, when changed)."""
+    return sorted((p.name, p.stat().st_size, p.stat().st_mtime_ns) for p in Path(__file__).resolve().parent.glob('*.py'))
+
+
+LOADED = code_files()  # as they were when this process started
+SETTLED_FOR = 15  # seconds with no file changing: an update being copied in is left to finish
+
+
+def files_changed():
+    """Whether the program was put in place again since this process started, under the same version number too."""
+    try:
+        now = code_files()
+    except OSError:  # being replaced this moment
+        return False
+    return bool(now) and now != LOADED and max(when for _, _, when in now) / 1e9 < time.time() - SETTLED_FOR
 
 
 def running_old():

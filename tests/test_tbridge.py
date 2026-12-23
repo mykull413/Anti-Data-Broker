@@ -7,12 +7,13 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import clock, inbound, mailboxes, person, roster, storage, tbridge, tracker
+from anti_data_broker import clock, inbound, mailboxes, person, roster, storage, tbridge, tracker, updater
 from tests.support import REGISTRY, FdbCase
 
 YAHOO = 'avery@' + 'yahoo.com'
@@ -27,6 +28,22 @@ def raw_mail(sender, subject, body, ident='<reply-1@broker1.example.com>', date=
 
 
 class RoutingTests(FdbCase):
+    def test_the_bridge_ends_when_the_program_was_put_in_place_again_under_the_same_version(self):
+        same = updater.code_files()
+        self.assertFalse(updater.files_changed())
+        name, size, when = same[0]
+        hour_ago = int((time.time() - 3600) * 1e9)
+        with mock.patch.object(updater, 'code_files', lambda: [(name, size + 1, hour_ago)]):
+            self.assertTrue(updater.files_changed())
+            frames, out = io.BytesIO(), io.BytesIO()
+            tbridge.write_frame(frames, {'type': 'wake', 'id': 1})
+            frames.seek(0)
+            with mock.patch('sys.stdout'), mock.patch('sys.stderr'):
+                self.assertEqual(tbridge.serve(frames, out), 0)
+            self.assertEqual(out.getvalue(), b'', 'it ends, and the add-on starts the new one')
+        with mock.patch.object(updater, 'code_files', lambda: [(name, size + 1, int(time.time() * 1e9))]):
+            self.assertFalse(updater.files_changed(), 'still being copied in')
+
     def test_an_address_set_up_before_the_choice_was_recorded_keeps_its_way(self):
         person.set_profile(self.state, 'Avery Exampleton', GMAIL, '', '', '', 'other', email2=YAHOO + ',' + HOTMAIL + ',avery@' + 'proton.me')
         self.assertEqual(mailboxes.route(self.state, GMAIL), 'direct')

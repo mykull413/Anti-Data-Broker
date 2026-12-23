@@ -64,7 +64,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message')
-LEFT_RULES = 2  # counts up when read_left_alone_again learns more
+LEFT_RULES = 3  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -641,9 +641,9 @@ def read_left_alone_again(state):
     Returns what was found, as {broker, kind}."""
     found = []
     for request in list(state['requests'].values()):
-        if request['state'] in (*CLOSED, 'draft', 'verify_email', 'message') or request.get('left_read_again') == LEFT_RULES or request['broker'] in state.get('skip', []):
+        if request['state'] in (*CLOSED, 'draft', 'message') or request.get('verify_access') or request.get('left_read_again') == LEFT_RULES or request['broker'] in state.get('skip', []):
             continue
-        request['left_read_again'] = LEFT_RULES
+        looked, request['left_read_again'] = request.get('left_read_again'), LEFT_RULES
         broker = state['brokers'][request['broker']]
         for saved in reversed(request.get('replies') or []):
             if saved.get('kind') not in ('unconfirmed', 'unclear', 'received', 'use_form') or saved.get('at', 0) < clock.now() - 30 * clock.DAY:
@@ -655,9 +655,14 @@ def read_left_alone_again(state):
             except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
                 continue
             sender, words = addresses.sender(message['From']), replies.without_our_words(text, replies.our_letters(state, request))
-            theirs = any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL) or saved.get('how') == 'service' and form_service(sender)
+            theirs = any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL) or saved.get('how') in ('service', 'linked') and form_service(sender)
             kind = replies.classify(words, state.get('learned', ()))
-            if not theirs or fails_sender_checks(message) or not (kind in ('turned_away', 'new_message') or kind == 'click_link' and saved['kind'] == 'unconfirmed' and re.search(replies.IDENTITY_LINK, words, re.I)):
+            asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE, words, re.I) or replies.reply_word(words)[0])
+            if asks and any('You confirmed your email' in line and line[:10] >= clock.day(saved['at']) for line in request['log']):
+                continue  # you did since
+            if request['state'] == 'verify_email' and not (asks and saved['at'] > max((r['at'] for r in request['replies'] if r.get('kind') == 'click_link'), default=0)):
+                continue  # only a newer link takes the place of the one you have
+            if not theirs or fails_sender_checks(message) or not (asks or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
                 continue
             records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again.')
             saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message))['kind']
