@@ -949,6 +949,7 @@ def read_reply(state, ref, text, links=None):
     if kind == 'bounced' and not extra:  # the address it went to is dead: the next inbox check looks on their website for a better one
         request['bounced_to'] = broker.get('email', '')
         request.pop('address_looked', None)
+        formcheck.note_bounce(state, request)
     number = their_ref(text, theirs)
     if number and number != request.get('their_ref'):  # the first one stays theirs; a later one is kept in the log
         records.log(request, 'Their reference: ' + number + '.')
@@ -1000,7 +1001,7 @@ def read_reply(state, ref, text, links=None):
         # Their form already went in, so a second "use our form" reply changes nothing. Such a reply is often a new copy
         # of their autoreply, and a move back to the forms page asks for the form twice and restarts the clock.
         result['meaning'] = 'They point to their web form again, but it was already submitted, so nothing changes.'
-    elif kind == 'use_form' and addresses.form_url(broker) or kind == 'bounced' and formcheck.known_form(state, request):
+    elif kind == 'use_form' and addresses.form_url(broker) or kind == 'bounced' and formcheck.known_form(state, request) and not formcheck.unusable_form(request):
         # You are right here, so filling their form beats arguing about it by email: the form they named, not just their home page.
         request.update(state='form', via='form', body=templates.form_text(profile, request['law'], ref))
         records.drop_confirm(request)

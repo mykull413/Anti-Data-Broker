@@ -107,8 +107,18 @@ def strangers_forms(text, broker):
 
 def with_links(text, links):
     """A mail's text with its links after it, each with its own words before it ("Privacy Request Form https://..."): the
-    text may show a link shortened, or only its words."""
-    return str(text) + ''.join(NEXT_LINK + ' '.join(str(words).split()) + ' ' + url for url, words in links or [])
+    text may show a link shortened, or only its words. A link that is only a word or two ("this page", "here") gets the start
+    of its sentence too, which says what it is for: "to see or delete your data, please visit this page"."""
+    flat, at, out = ' '.join(str(text).split()), 0, [str(text)]
+    for url, words in links or []:
+        words = ' '.join(str(words).split())
+        if words and len(words.split()) <= 5 and '//' not in words:
+            place = re.compile(r'(?<!\w)' + re.escape(words) + r'(?!\w)', re.IGNORECASE).search(flat, at)
+            if place:  # the links come in the order they stand in the text
+                at = place.end()
+                words = re.split(r'[.!?;]\s', flat[max(0, place.start() - 160):place.start()])[-1] + words
+        out.append(words + ' ' + url)
+    return NEXT_LINK.join(out)
 
 
 def without_place(link):
@@ -132,6 +142,10 @@ def keep_form(state, request, text, links, profile):
     return link
 
 
+# "form" in the address or the words of a link, but not in "information", "platform" or "format".
+FORM_WORD = r'(?<!in)(?<!plat)(?<!per)form(?!at|al|er|ul)'
+
+
 def form_link(text, broker, profile, ref='', elsewhere=False):
     """The form a reply sends you to, if it names one we may read, or, with `elsewhere`, one on a site that is not known
     to be theirs, where the words before it plainly hand you a form. A link carrying your email address or the request's
@@ -148,10 +162,10 @@ def form_link(text, broker, profile, ref='', elsewhere=False):
             continue
         before = text[max(0, found.start() - 120):found.start()].lower().rsplit(NEXT_LINK, 1)[-1]
         path = urllib.parse.urlsplit(url).path.lower()
-        points = (3 * bool(re.search(r'delet|eras', before)) + bool(re.search(r'form|portal|request|privacy', before + url.lower())) - bool(re.search(r'opt.?out|unsubscribe', before))
+        points = (3 * bool(re.search(r'delet|eras', before)) + bool(re.search(FORM_WORD + r'|portal|request|privacy', before + url.lower())) - bool(re.search(r'opt.?out|unsubscribe', before))
                   # Words just before it that hand you a form ("submit a request through our portal at:"), and a path that is one.
                   + 3 * bool(re.search(r'portal|web ?form|request form|submit (?:a|your) (?:\w+ )?request|(?:fill|complete) (?:out |in )?(?:the|our|this)', before[-90:]))
-                  + 2 * bool(re.search(r'request|form|portal|dsar|rights|opt-?out|delet|erasure', path))
+                  + 2 * bool(re.search(FORM_WORD + r'|request|portal|dsar|rights|opt-?out|do-?not-?sell|delet|erasure', path))
                   # Their privacy policy is where the registry already points: the reply cites it, it is not the form (issue: AppLovin).
                   - 4 * bool(re.search(r'polic(?:y|ies)\W{0,3}$', before) or POLICY_PATH.search(path)))
         if points > score:
@@ -279,11 +293,12 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
     panel and other data, job applicants), is followed to the one for you, whether it was their form link or the link
     their policy gave."""
     found, watch = [], timings.Stopwatch('privacy pages read for form links')
-    asks = lambda r: records.form_waiting(r) or r['state'] == 'bounced' and r.get('bounced_to')  # a dead address: is there a form instead?
+    asks = lambda r: records.form_waiting(r) or r['state'] == 'bounced' and r.get('bounced_to') or r['state'] == 'unreachable'  # a dead address: is there a form instead?
     page_of = lambda address: watch.timed('page from their site', read or read_page, address, broker)
     for request in [r for r in state['requests'].values() if asks(r) and not r.get('policy_read') and r['broker'] not in state.get('skip', [])
                     and (looks_like_policy(request_form(state, r)) or on_their_own_site(request_form(state, r), state['brokers'][r['broker']]))][:most]:
         broker, url = state['brokers'][request['broker']], request_form(state, request)
+        given = url
         request['policy_read'] = clock.day(clock.now())
         policy, chosen, link = '', '', ''
         unreadable = (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException)
@@ -304,12 +319,16 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
                 chosen = form_among_forms(page_of(link), link, broker)
             except unreadable:
                 pass
+        if request['state'] == 'unreachable' and (not link or link == given):  # nothing new for one that cannot be reached
+            continue
         if chosen and chosen != link:
             records.log(request, 'Their privacy policy links ' + link + ', a page of several forms.')
             link = chosen
         if link:
             request['form_url'] = link
-            if request['state'] == 'bounced':
+            if request['state'] in ('bounced', 'unreachable'):
+                request.pop('unreachable', None)
+                request.pop('form_walls', None)  # what you said was about the page they gave before
                 after_bounce(state, request)
             records.log(request, ('Their form link was a page of several forms; the one for you is ' + link + '.') if chosen else (
                 'Their form link was their ' + ('home page' if policy else 'privacy policy') + '; the request form '
@@ -326,6 +345,11 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
                 and dead == str(state['brokers'][request['broker']].get('email') or '').lower() and not any('Reply: use_form' in line for line in request['log'])):
             after_bounce(state, request)
             records.log(request, 'No form found on their website, so this is down as a dead address.')
+        elif (request['state'] == 'form' and (request.get('replies') or [{}])[-1].get('kind') == 'bounced' and unusable_form(request)
+                and request['broker'] not in state.get('skip', []) and records.dead_address(state, request)):  # put back by an older version
+            note_bounce(state, request)
+            after_bounce(state, request)
+            records.log(request, 'You said their form cannot be used, so this is down as a dead address.')
     if watch.steps and read is None:  # pages really fetched: those take time too
         watch.write()
     return found
@@ -547,10 +571,29 @@ def known_form(state, request):
     return '' if not url or looks_like_policy(url) or home_page(url, state['brokers'][request['broker']]) else url
 
 
+FORM_WALLS = ('not_resident', 'form_broken', 'site_blocked')
+
+
+def unusable_form(request):
+    """Why you said their form cannot be used, if you did."""
+    return list(dict.fromkeys([*request.get('form_walls', []), *(kind for kind in FORM_WALLS if kind in request['answers']),
+                               *(['wants_id'] if templates.ID_WALL in request.get('body', '') else [])]))
+
+
+def note_bounce(state, request):
+    """A letter to request['bounced_to'] came back: that address is remembered as dead, and what the letter said about
+    their form was never heard, so the next one says it again."""
+    request['dead_addresses'] = {**records.dead_addresses(state, request), str(request['bounced_to']).lower(): clock.day(clock.now())}
+    walls = unusable_form(request)
+    if walls:
+        request['form_walls'] = walls
+        request['answers'] = [kind for kind in request['answers'] if kind not in FORM_WALLS]
+
+
 def after_bounce(state, request):
-    """The address is dead: their form if one is known, otherwise a dead address. The next inbox check looks on their
-    website for a form and for another address."""
-    if known_form(state, request):
+    """The address is dead: their form if one is known and you did not say it cannot be used, otherwise a dead address.
+    The next inbox check looks on their website for a form and for another address."""
+    if known_form(state, request) and not unusable_form(request):
         request.update(state='form', via='form', body=templates.form_text(person.need_profile(state), request['law'], request['ref']))
     else:
         request['state'] = 'bounced'

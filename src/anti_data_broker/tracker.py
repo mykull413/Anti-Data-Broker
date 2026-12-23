@@ -132,6 +132,7 @@ def record_send(state, item, bounced=False):
         if item['label'] != 'answer-partial':  # that one is an extra on a request they already closed: it stays closed
             request['bounced_to'] = item['to']
             request.pop('address_looked', None)
+            formcheck.note_bounce(state, request)
             formcheck.after_bounce(state, request)
         records.log(request, 'Bounced: ' + item['to'] + ' does not exist.')
         done.append(item['ref'] + ' (bounced: ' + item['to'] + ' does not exist)')
@@ -184,7 +185,7 @@ def new_address(state, request, address):
     if not typed:
         dead = records.dead_address(state, request)
         if dead:
-            better = request.get('better_address')
+            better = records.better_address(state, request)
             raise errors.Oops(broker['name'] + ': ' + dead + ' is dead, as your letter to it bounced. ' + ('Their website gives ' + better + ': use that one' if better else 'Look in their privacy policy for another address')
                               + ', or press "Ignore" if there is no other way to ask them. Nothing changed.')
         return
@@ -196,6 +197,9 @@ def new_address(state, request, address):
     if found != broker.get('email', '').lower():
         records.log(request, 'Their address changed from ' + (broker.get('email') or 'none') + ' to ' + found + '.')
         roster.move(broker, found)
+    dead = records.dead_addresses(state, request)
+    if dead.pop(found, None) is not None:  # you chose to try it again: dead once more only if it bounces once more
+        request['dead_addresses'] = dead
     request.pop('better_address', None)
 
 
@@ -260,7 +264,7 @@ def form_wall(state, ref, kind, address=''):
     if not broker.get('email') and not str(address or '').strip():
         raise errors.Oops(broker['name'] + ' has no email address on record, and ' + said + '. Find a privacy address on their website and '
                           'use "Write again" with it, or press "Ignore" if there is no other way to ask them. Nothing changed.')
-    if kind in request['answers']:
+    if kind in request['answers'] and not records.dead_address(state, request):  # a letter that bounced told them nothing
         raise errors.Oops('You already told ' + broker['name'] + ' ' + said + '. Their reply to that is read as usual.')
     new_address(state, request, address)
     profile = person.for_broker(profile, broker)
@@ -279,7 +283,7 @@ def form_wall(state, ref, kind, address=''):
         return result
     subject, body = templates.first_letter(profile, broker, request['law'], request['ref'])
     body = templates.with_id_wall(body, request['ref'], why)
-    request['answers'].append(kind)
+    request['answers'] = [a for a in request['answers'] if a != kind] + [kind]
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
     result['meaning'] = 'Your request now goes to them by email instead, to ' + broker['email'] + ', and says ' + said + '. ' + pages.letter_waits()
     return result
@@ -324,6 +328,31 @@ def refuses(state, ref, undo=False):
     request.update(state='wont_delete', due_at=0)
     records.log(request, 'They refuse to delete you: nothing more is sent to them.')
     return name + ': marked as refusing to delete you. Nothing more goes to them, and nothing waits for them. To try them again later, press Manage.'
+
+
+def unreachable(state, ref, undo=False, by_you=True):
+    """No known address or form of theirs works: nothing waits for you here any more, and their website is looked at again
+    each month (see formwatch.look_again). `by_you`: you said so, else the inbox check found it. With `undo`, a request you
+    marked goes back to where it was."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    broker = state['brokers'][request['broker']]
+    name = broker['name']
+    if undo:
+        if request['state'] != 'unreachable':
+            raise errors.Oops(name + ' is not marked as one that cannot be reached.')
+        before = request.pop('unreachable', None) or {}
+        request.update(state=before.get('state', 'bounced'), due_at=before.get('due_at', 0))
+        records.log(request, 'You put this request back: ' + STATE_WORDS[request['state']] + '.')
+        return name + ': back to where it was (' + STATE_WORDS[request['state']] + ').'
+    if request['state'] in ('done', 'no_record', 'wont_delete', 'unreachable'):
+        raise errors.Oops(name + ': this request is already closed (' + STATE_WORDS[request['state']] + ').')
+    records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+    request['unreachable'] = {'state': request['state'], 'due_at': request['due_at'], 'by_you': by_you, 'address': broker.get('email') or '', 'looked': clock.now()}
+    request.update(state='unreachable', due_at=0)
+    records.log(request, ('You said they cannot be reached.' if by_you else 'No known address or form of theirs works, so they cannot be reached.') + ' Their website is looked at again each month.')
+    return name + ": marked as can't be reached. Nothing more goes to them, and their website is looked at again each month."
 
 
 SILENCE_DAYS, AGAIN_DAYS = 14, 180
@@ -455,23 +484,25 @@ def write_again(state, ref, address=''):
         raise errors.Oops(broker['name'] + ' already answered this request (' + STATE_WORDS[request['state']] + '). Nothing was changed.')
     if request['state'] == 'draft' and request.get('via') != 'form':
         raise errors.Oops(broker['name'] + ': its letter has not gone yet. ' + pages.letter_waits())
+    bounced = records.dead_addresses(state, request).get(str(address or '').strip().lower())
     new_address(state, request, address)
     if not broker.get('email'):
         raise errors.Oops(broker['name'] + ' has no email address on record. Type the address to write to.')
     profile = person.for_broker(person.need_profile(state), broker)
     subject, body = write_letter(profile, broker, request['law'], request['ref'], False)
     for kind, why in (('wants_id', templates.ID_WALL), ('not_resident', templates.NOT_RESIDENT), ('form_broken', templates.FORM_BROKEN), ('site_blocked', templates.SITE_BLOCKED)):
-        if kind in request['answers'] or why in request['body']:
+        if kind in request['answers'] or kind in request.get('form_walls', []) or why in request['body']:
             body = templates.with_id_wall(body, request['ref'], why)
-    for old in ('via', 'better_address', 'before_refusal'):
+    for old in ('via', 'better_address', 'before_refusal', 'unreachable'):
         request.pop(old, None)
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
     records.log(request, 'Letter written again, to ' + broker['email'] + '. It goes with the next send; their time to answer starts then.')
-    return broker['name'] + ': the letter is ' + pages.say('on your send page', 'written') + ' again, to ' + broker['email'] + '. ' + pages.say('It goes when you press Send.', 'It goes out with the next send.')
+    return broker['name'] + ': the letter is ' + pages.say('on your send page', 'written') + ' again, to ' + broker['email'] + '. ' + pages.say('It goes when you press Send.', 'It goes out with the next send.') + (
+        '' if bounced is None else ' Your letter to that address bounced' + (' on ' + bounced if bounced else '') + ', so it will probably bounce again.')
 
 
 STATE_WORDS = {'verify_email': 'they want you to confirm your email', 'id_wall': 'their only form demands ID', 'form': 'they want their form filled in', 'draft': 'letter written, not sent', 'sent': 'sent, waiting', 'acknowledged': 'they said "received"', 'answered': 'you answered their excuse',
-               'answer_waiting': 'answer written, not sent', 'refused': 'refused twice', 'wont_delete': 'they refuse to delete you', 'bounced': 'their address is dead', 'done': 'they say deleted', 'no_record': 'they hold nothing'}
+               'answer_waiting': 'answer written, not sent', 'refused': 'refused twice', 'wont_delete': 'they refuse to delete you', 'bounced': 'their address is dead', 'unreachable': 'they cannot be reached', 'done': 'they say deleted', 'no_record': 'they hold nothing'}
 
 
 def status(state):

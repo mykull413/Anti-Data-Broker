@@ -188,6 +188,41 @@ class ProblemsTest(FdbCase):
         old['requests'][request['ref']]['log'].append('2026-01-01  You confirmed your email with them.')
         self.assertEqual(inbound.read_opt_outs_again(old), [], 'one you already finished stays finished')
 
+    OPT_OUT_PAGE = 'https://www.broker1.example.com/do-not-sell-my-personal-information/'
+    DELETE_FORM = 'https://privacyportal-eu-cdn.onetrust.com/dsarwebform/2464/3550.html'
+    TWO_PAGES = ("If you're looking to opt out, please visit " + OPT_OUT_PAGE + ' . If you want to make a request to see or delete your data, please visit this page . '
+                 'Read our privacy policy at https://www.broker1.example.com/privacy-policy/ .')
+    TWO_LINKS = [(OPT_OUT_PAGE, OPT_OUT_PAGE), (DELETE_FORM, 'this page')]
+
+    def test_the_form_to_delete_your_data_comes_before_an_opt_out_page(self):
+        request = self.sent_request()
+        replies.read_reply(self.state, request['ref'], self.TWO_PAGES, links=self.TWO_LINKS)
+        self.assertEqual((request['state'], request['form_url']), ('form', self.DELETE_FORM))
+        # With only their opt-out page to go by, that is still the form.
+        broker = self.state['brokers'][request['broker']]
+        self.assertEqual(formcheck.form_link("If you're looking to opt out, please visit " + self.OPT_OUT_PAGE, broker, {}), self.OPT_OUT_PAGE)
+        # "here" twice: each is read with its own sentence, in either order.
+        for text, links in (('To opt out, click here. To delete your data, click here.', ['a', 'b']), ('To delete your data, click here. To opt out, click here.', ['b', 'a'])):
+            links = [('https://www.broker1.example.com/' + page, 'here') for page in links]
+            self.assertEqual(formcheck.form_link(formcheck.with_links(text, links), broker, {}), 'https://www.broker1.example.com/b', text)
+
+    def test_a_waiting_form_picked_wrong_is_put_right_once(self):
+        def waiting(form):
+            request = self.sent_request()
+            body = self.TWO_PAGES.replace(self.OPT_OUT_PAGE, '<a href="' + self.OPT_OUT_PAGE + '">' + self.OPT_OUT_PAGE + '</a>').replace('this page', '<a href="' + self.DELETE_FORM + '">this page</a>')
+            raw = ('From: privacy@broker1.example.com\nSubject: Re: ' + request['ref'] + '\nMessage-ID: <m9@broker1.example.com>\nContent-Type: text/html\n\n<p>' + body + '</p>').encode()
+            keep.keep(self.state, request['ref'], raw, ident='<m9@broker1.example.com>', kind='use_form', how='domain')
+            request.update(state='form', via='form', form_url=form, form_read_again=1)
+            return request
+        request = waiting(self.OPT_OUT_PAGE)
+        self.assertEqual([f['form'] for f in inbound.read_forms_again(self.state)], [self.DELETE_FORM])
+        self.assertEqual(request['form_url'], self.DELETE_FORM)
+        self.assertEqual(inbound.read_forms_again(self.state), [])
+        self.state['requests'].clear()
+        other = waiting('https://www.broker1.example.com/privacy-request')  # found on their website, not in this mail
+        self.assertEqual(inbound.read_forms_again(self.state), [])
+        self.assertEqual(other['form_url'], 'https://www.broker1.example.com/privacy-request')
+
     def test_one_misread_before_moves_to_the_forms_at_the_next_check(self):
         request = self.sent_request()
         raw = ('From: privacy@broker1.example.com\nSubject: Re: ' + request['ref'] + '\nMessage-ID: <m1@broker1.example.com>\n\n' + self.ASKS_FOR_FORM).encode()
@@ -242,6 +277,117 @@ class ProblemsTest(FdbCase):
                  'https://www.broker1.example.com/privacy-policy/': '<p>' + dead + ', dmca@broker1.example.com or Dsr@broker1.example.com</p>'}
         formwatch.find_better_addresses(self.state, read=lambda url, whose: read.append(url) or pages[url])
         self.assertEqual((read, request['better_address']), (list(pages), 'dsr@broker1.example.com'))
+
+    BOUNCE = 'Mail delivery failed: user unknown. The address could not be found.'
+
+    def test_two_dead_addresses_are_not_offered_in_turn(self):
+        request = self.bounced()
+        ref, broker = request['ref'], self.state['brokers'][request['broker']]
+        first, second = broker['email'], 'dsr@broker1.example.com'
+        page = lambda url, whose: first + ' ' + second
+        formwatch.find_better_addresses(self.state, read=page)
+        tracker.form_not_for_me(self.state, ref, second)
+        self.assertEqual((request['state'], request['answers']), ('draft', ['not_resident']))
+        tracker.mark_sent(self.state, [ref])
+        replies.read_reply(self.state, ref, self.BOUNCE)
+        self.assertEqual((request['state'], request['answers'], request['form_walls']), ('bounced', [], ['not_resident']), 'their form does not come back')
+        self.assertEqual(formwatch.find_better_addresses(self.state, read=page), [])
+        self.assertEqual(formwatch.out_of_reach(self.state), ['Example Broker 1'])
+        self.assertEqual(request['state'], 'unreachable')
+        self.assertEqual((sorted(records.dead_addresses(self.state, request)), records.better_address(self.state, request)), (sorted([first, second]), ''))
+        storage.save(self.state)
+        row = next(r for r in dashboard.snapshot()['requests'] if r['ref'] == ref)
+        self.assertIn('no known way to reach them', row['note'])
+        self.assertIn(first + ' (bounced ', row['note'])
+        self.assertEqual(row['status'], "Can't Be Reached")
+        self.assertEqual((sorted(row['dead_all']), 'again' in row['can']), (sorted([first, second]), True))
+        # A third address: the letter says again why their form cannot be used, as nothing told them so.
+        third = copy.deepcopy(self.state)
+        tracker.write_again(third, ref, 'privacy2@broker1.example.com')
+        self.assertIn(templates.NOT_RESIDENT, third['requests'][ref]['body'])
+        # A dead one you type yourself is tried again, with a word about it.
+        said = tracker.write_again(self.state, ref, first)
+        self.assertIn('probably bounce again', said)
+        self.assertEqual((request['state'], records.dead_address(self.state, request)), ('draft', ''))
+        tracker.mark_sent(self.state, [ref])
+        replies.read_reply(self.state, ref, self.BOUNCE)
+        self.assertEqual(sorted(records.dead_addresses(self.state, request)), sorted([first, second]))
+
+    def test_one_that_cannot_be_reached_is_looked_at_again_each_month(self):
+        request = self.bounced()
+        self.state['brokers'][request['broker']]['rights_url'] = 'https://www.broker1.example.com/privacy-policy'
+        ref = request['ref']
+        request.update(state='bounced', policy_read='2026-01-01')
+        request.pop('via', None)
+        self.assertEqual(formwatch.out_of_reach(self.state), [], 'their website was not read for another address yet')
+        read = []
+        nothing = lambda url, whose: read.append(url) or ''
+        formwatch.find_better_addresses(self.state, read=nothing)
+        self.assertEqual(formwatch.out_of_reach(self.state), ['Example Broker 1'])
+        self.assertEqual((request['state'], request['due_at'], report.counted(self.state).get('unreachable')), ('unreachable', 0, 1))
+        self.assertNotIn('reachable', dashboard.can_do(self.state, request, []), 'it would be marked again at once')
+        self.assertEqual(tracker.chase(self.state)['reminders'], [])
+        read.clear()
+        self.assertEqual(formwatch.look_again(self.state), [])
+        formwatch.find_better_addresses(self.state, read=nothing)
+        self.assertEqual(read, [], 'not before a month is over')
+        request['unreachable']['looked'] -= 31 * clock.DAY
+        formwatch.look_again(self.state)
+        self.assertNotIn('policy_read', request)
+        later = copy.deepcopy(self.state)
+        found = formwatch.find_better_addresses(self.state, read=lambda url, whose: 'Write to dsr@broker1.example.com')
+        self.assertEqual(([f['address'] for f in found], request['state'], 'unreachable' in request), (['dsr@broker1.example.com'], 'bounced', False))
+        self.assertEqual(formwatch.out_of_reach(self.state), [], 'there is something to try')
+        # A form their policy links now brings it back to the forms.
+        page = '<a href="https://www.broker1.example.com/privacy-request-form">Submit a privacy request</a>'
+        formcheck.find_forms_in_policies(later, read=lambda url, whose: page)
+        self.assertEqual((later['requests'][ref]['state'], later['requests'][ref]['form_url']), ('form', 'https://www.broker1.example.com/privacy-request-form'))
+
+    def test_a_new_address_on_the_list_brings_one_back(self):
+        request = self.bounced()
+        request.update(state='bounced', address_looked='2026-01-01', form_walls=['form_broken'])
+        self.assertEqual(formwatch.out_of_reach(self.state), ['Example Broker 1'])
+        self.state['brokers'][request['broker']]['email'] = 'new@broker1.example.com'
+        self.assertEqual([f['address'] for f in formwatch.look_again(self.state)], ['new@broker1.example.com'])
+        self.assertEqual((request['state'], records.better_address(self.state, request)), ('bounced', 'new@broker1.example.com'))
+
+    def test_you_can_mark_one_yourself_and_take_it_back(self):
+        request = self.sent_request()
+        ref, due = request['ref'], request['due_at']
+        storage.save(self.state)
+        self.assertIn('unreachable', dashboard.can_do(self.state, request, []))
+        code, said = self.cli('unreachable', ref)
+        self.assertEqual(code, 0, said)
+        state = storage.load()
+        self.assertEqual((state['requests'][ref]['state'], state['requests'][ref]['due_at']), ('unreachable', 0))
+        self.assertEqual(formwatch.look_again(state), [], 'the address it had is not news')
+        can = dashboard.can_do(state, state['requests'][ref], [])
+        self.assertTrue('reachable' in can and 'again' in can and 'unreachable' not in can, can)
+        code, said = self.cli('unreachable', ref, '--undo')
+        state = storage.load()
+        self.assertEqual((code, state['requests'][ref]['state'], state['requests'][ref]['due_at']), (0, 'sent', due), said)
+        self.cli('unreachable', ref)
+        state = storage.load()
+        tracker.write_again(state, ref)
+        self.assertEqual((state['requests'][ref]['state'], 'unreachable' in state['requests'][ref]), ('draft', False))
+        self.assertEqual(dashboard.arguments('unreachable', {'ref': ref, 'undo': True}), ['unreachable', ref, '--undo'])
+
+    def test_a_request_stuck_between_two_dead_addresses_is_freed(self):
+        request = self.bounced()
+        ref, broker = request['ref'], self.state['brokers'][request['broker']]
+        first, second = broker['email'], 'dsr@broker1.example.com'
+        del request['dead_addresses']  # as an older version left it
+        tracker.roster.move(broker, second)
+        request.update(state='form', via='form', answers=['not_resident'], bounced_to=second, better_address=first, policy_read='2026-01-01', replies=[{'kind': 'bounced'}],
+                       log=['2026-01-01  Sent. They have until 2026-02-01.', '2026-01-01  Reply: bounced.', '2026-01-04  Their address changed from ' + first + ' to ' + second + '.',
+                            '2026-01-05  Sent. They have until 2026-02-05.', '2026-01-05  Reply: bounced.'])
+        self.assertEqual(records.dead_addresses(self.state, request), {first: '2026-01-01', second: '2026-01-05'})
+        self.assertEqual(records.better_address(self.state, request), '')
+        again = copy.deepcopy(self.state)
+        tracker.form_not_for_me(again, ref, 'privacy2@broker1.example.com')
+        self.assertEqual((again['requests'][ref]['state'], again['requests'][ref]['answers']), ('draft', ['not_resident']), 'not "you already told them"')
+        formcheck.find_forms_in_policies(self.state, read=lambda url, whose: '')
+        self.assertEqual((request['state'], 'via' in request, request['form_walls']), ('bounced', False, ['not_resident']))
 
     def test_a_dead_address_is_never_written_to_again(self):
         request = self.bounced()

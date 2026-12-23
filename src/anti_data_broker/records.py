@@ -1,5 +1,6 @@
 """One request record: its reference, its log, and the mail queued for it."""
 
+import re
 import secrets
 
 from . import clock, errors, laws, outbound, person
@@ -36,10 +37,39 @@ def form_waiting(request):
     return request['state'] == 'form' or request['state'] == 'draft' and request.get('via') == 'form'
 
 
+def dead_addresses(state, request):
+    """Every address of this request's broker that a letter bounced from: {address: the day}. One you chose to try again is
+    left out until it bounces again."""
+    if 'dead_addresses' in request:
+        return dict(request['dead_addresses'])
+    if not request.get('bounced_to'):
+        return {}
+    # A request from before they were kept: its log says where each letter went and which bounced.
+    log, dead = request.get('log', []), {}
+    moves = [re.search(r'Their address changed from (\S+) to (\S+)\.$', line) for line in log]
+    first = next((m.group(1) for m in moves if m), '') or str(request['bounced_to'])
+    now = first.lower()
+    for line, move in zip(log, moves):
+        again = re.search(r'Letter written again, to ([^\s@]+@\S+?)\.(?:\s|$)', line)
+        if move or again:
+            now = (move.group(2) if move else again.group(1)).lower()
+            dead.pop(now, None)
+        elif re.search(r'\bReply: bounced\.|\bBounced: ', line) and '@' in now:
+            dead[now] = line[:10]
+    dead.setdefault(str(request['bounced_to']).lower(), '')
+    return dead
+
+
 def dead_address(state, request):
     """The address on record for this request's broker, if a letter to it bounced and nobody has given another since; else ''."""
     email = state['brokers'][request['broker']].get('email') or ''
-    return email if email and email.lower() == str(request.get('bounced_to') or '').lower() else ''
+    return email if email and email.lower() in dead_addresses(state, request) else ''
+
+
+def better_address(state, request):
+    """The address found on their website after a bounce, unless a letter to that one bounced as well."""
+    better = request.get('better_address') or ''
+    return better if better and better.lower() not in dead_addresses(state, request) else ''
 
 
 def queue(state, profile, broker, ref, label, subject, body):

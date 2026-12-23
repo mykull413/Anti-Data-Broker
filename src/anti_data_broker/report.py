@@ -4,7 +4,7 @@ from . import VERSION, clock, extension, formfill, keep, laws, mailboxes, record
 
 DONE = ('done', 'no_record')
 WAITING = ('sent', 'acknowledged', 'answered')
-STUCK = ('refused', 'wont_delete', 'bounced', 'id_wall')
+STUCK = ('refused', 'wont_delete', 'bounced', 'unreachable', 'id_wall')
 YOURS = ('form', 'draft', 'answer_waiting', 'verify_email')
 
 

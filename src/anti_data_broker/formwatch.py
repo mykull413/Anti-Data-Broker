@@ -13,7 +13,7 @@ import http.client
 import re
 import urllib.error
 
-from . import addresses, clock, errors, formcheck, inbound, pages, records, replies, timings
+from . import addresses, clock, errors, formcheck, inbound, pages, records, replies, timings, tracker
 
 LOOKS = 10  # pages read in one go, at most, for each of the two checks
 
@@ -22,12 +22,12 @@ NOT_FOR_REQUESTS = re.compile(r'^(?:no-?reply|do-?not-?reply|careers?|jobs|hr|re
 UNREADABLE = (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException)
 
 
-def addresses_on(page, broker, dead=''):
-    """The email addresses on one of their pages that are on their own domain, a privacy one first. Never the dead one."""
+def addresses_on(page, broker, dead=()):
+    """The email addresses on one of their pages that are on their own domain, a privacy one first. Never one in `dead`."""
     found = []
     for address in EMAIL.findall(re.sub(r'(?i)mailto:', ' ', page)):
         address = address.lower().rstrip('.')
-        if (address == dead.lower() or address in found or NOT_FOR_REQUESTS.match(address)
+        if (address in dead or address in found or NOT_FOR_REQUESTS.match(address)
                 or formcheck.registered_domain(addresses.email_domain(address)) not in formcheck.their_domains(broker)):
             continue
         found.append(address)
@@ -49,26 +49,29 @@ def find_better_addresses(state, read=None, most=LOOKS):
     read = read or formcheck.read_page
     # Only while the request is stuck (its form waits, or the address is dead) and the dead address is still the one on
     # record: a form that went in, or an address you already changed, needs nothing more.
-    stuck = lambda r: (records.form_waiting(r) or r['state'] == 'bounced') and records.dead_address(state, r)
-    for request in [r for r in state['requests'].values() if r.get('bounced_to') and not r.get('address_looked')
+    stuck = lambda r: r['state'] == 'unreachable' or r.get('bounced_to') and (records.form_waiting(r) or r['state'] == 'bounced') and records.dead_address(state, r)
+    for request in [r for r in state['requests'].values() if not r.get('address_looked')
                     and stuck(r) and r['broker'] not in state.get('skip', [])][:most]:
         broker = state['brokers'][request['broker']]
         request['address_looked'] = clock.day(clock.now())
-        better = ''
+        better, dead = '', {*records.dead_addresses(state, request), (broker.get('email') or '').lower()}
         for url in pages_to_read(state, request, broker):
             try:
                 page = str(watch.timed('page from their site', read, url, broker))
                 # The address is in their privacy policy, not on the home page, and a form page often gives none.
-                if formcheck.home_page(url, broker) or not formcheck.looks_like_policy(url) and not addresses_on(page, broker, request['bounced_to']):
+                if formcheck.home_page(url, broker) or not formcheck.looks_like_policy(url) and not addresses_on(page, broker, dead):
                     policy = formcheck.policy_on_page(page, url, broker)
                     page += str(watch.timed('page from their site', read, policy, broker)) if policy else ''
             except UNREADABLE:
                 continue
-            better = (addresses_on(page, broker, request['bounced_to']) or [''])[0]
+            better = (addresses_on(page, broker, dead) or [''])[0]
             if better:
                 break
         if better and better != (broker.get('email') or '').lower():
             request['better_address'] = better
+            if request['state'] == 'unreachable':
+                request.pop('unreachable', None)
+                request['state'] = 'bounced'
             records.log(request, 'Their website gives ' + better + ' for privacy matters. "Write again" can send your letter there.')
             found.append({'ref': request['ref'], 'broker': broker['name'], 'address': better})
     if watch.steps and read is formcheck.read_page:
@@ -127,11 +130,49 @@ def warn_forms(state, read=None, most=LOOKS):
     return found
 
 
+LOOK_AGAIN = 30 * clock.DAY
+
+
+def look_again(state):
+    """Brokers that cannot be reached: once a month their website may be read again, for an address or a form it did not
+    have. One the broker list has a new address for is offered it at once. Returns those, as {broker, address}."""
+    found = []
+    for request in state['requests'].values():
+        if request['state'] != 'unreachable' or request['broker'] in state.get('skip', []):
+            continue
+        broker, kept = state['brokers'][request['broker']], request.setdefault('unreachable', {})
+        now = (broker.get('email') or '').lower()
+        if now and now != str(kept.get('address', '')).lower() and now not in records.dead_addresses(state, request):
+            request.pop('unreachable')
+            request.update(state='bounced', better_address=now)
+            records.log(request, 'The broker list now gives ' + now + '. "Write again" can send your letter there.')
+            found.append({'broker': broker['name'], 'address': now})
+        elif clock.now() - kept.get('looked', 0) >= LOOK_AGAIN:
+            kept['looked'] = clock.now()
+            for old in ('address_looked', 'policy_read'):
+                request.pop(old, None)
+    return found
+
+
+def out_of_reach(state):
+    """Dead addresses with nothing left to try: their website was read for another address, and no form of theirs is known
+    or you said it cannot be used. They are marked as can't be reached. Returns the brokers."""
+    found = []
+    for request in state['requests'].values():
+        if (request['state'] == 'bounced' and request.get('address_looked') and records.dead_address(state, request) and not records.better_address(state, request)
+                and (not formcheck.known_form(state, request) or formcheck.unusable_form(request)) and request['broker'] not in state.get('skip', [])):
+            tracker.unreachable(state, request['ref'], by_you=False)
+            found.append(state['brokers'][request['broker']]['name'])
+    return found
+
+
 def look_ahead(state):
     """Both checks, as an inbox check runs them: what to tell you."""
-    lines = []
+    lines = [item['broker'] + ': the broker list has a new address for them, ' + item['address'] + '. Press "Write again" to send it there.' for item in look_again(state)]
     for item in find_better_addresses(state):
         lines.append(item['broker'] + ': your letter bounced, and their website gives ' + item['address'] + ' for privacy matters. Press "Write again" to send it there.')
+    for name in out_of_reach(state):
+        lines.append(name + ': no known address or form of theirs works, so it is marked as can\'t be reached. Its website is looked at again each month.')
     for name in inbound.read_confirms_again(state):
         lines.append(name + ': their mail sends you to their form, not to a link to confirm. It is ' + pages.forms_place() + '.')
     for name in inbound.read_opt_outs_again(state):

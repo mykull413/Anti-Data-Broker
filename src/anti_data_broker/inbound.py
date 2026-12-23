@@ -57,7 +57,7 @@ def imap_day(stamp):
 
 # Mail domains anyone can sign up at: a reply from one says nothing about which broker sent it.
 SHARED_MAIL = {'gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'gmx.com', 'gmx.net', 'mail.com', 'zoho.com', 'yandex.com'}
-CLOSED = ('done', 'no_record', 'refused', 'wont_delete', 'bounced')
+CLOSED = ('done', 'no_record', 'refused', 'wont_delete', 'bounced', 'unreachable')
 # Providers whose bounces come from a sister domain: Gmail's come from googlemail.com.
 SISTER_DOMAINS = ({'gmail.com', 'googlemail.com'}, {'icloud.com', 'me.com', 'mac.com'})
 DAEMONS = ('mailer-daemon', 'postmaster')
@@ -560,7 +560,7 @@ def words_of(message, part, body):
     return str(message['Subject'] or '') + '\n' + (html_text(body) if part and part.get_content_subtype() == 'html' or MARKUP.search(body) else body)[:replies.READ_LIMIT]
 
 
-FORM_RULES = 1  # raise it when the rules for finding a form in a reply change, and waiting forms are looked at again
+FORM_RULES = 2  # raise it when the rules for finding a form in a reply change, and waiting forms are looked at again
 
 
 def read_confirms_again(state):
@@ -610,15 +610,15 @@ def read_opt_outs_again(state):
 
 
 def read_forms_again(state):
-    """Forms waiting for you whose link is not one their reply named: read that saved reply once more, as the rules for
-    finding the form in it get better. Returns what was found, as {ref, broker, form, named}."""
+    """Forms waiting for you: read the saved reply that sent you there once more, as the rules for finding the form in it
+    get better. A form that came from somewhere else than that reply stays. Returns what was found, as {ref, broker, form, named}."""
     found = []
     for request in state['requests'].values():
-        if (not records.form_waiting(request) or request['broker'] in state.get('skip', []) or request.get('form_read_again') == FORM_RULES
-                or request.get('form_url') and formcheck.known_form(state, request)):
+        if (not records.form_waiting(request) or request['broker'] in state.get('skip', []) or request.get('form_read_again') == FORM_RULES):
             continue
         request['form_read_again'] = FORM_RULES
         broker, before = state['brokers'][request['broker']], request.get('named_form')
+        had = request.get('form_url') and formcheck.known_form(state, request)
         for saved in reversed([r for r in request.get('replies') or [] if r.get('kind') == 'use_form']):
             try:
                 message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
@@ -626,7 +626,12 @@ def read_forms_again(state):
                 text, links = words_of(message, part, part.get_content() if part else ''), links_in(message)
             except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
                 continue
-            link = formcheck.keep_form(state, request, text, links, person.for_broker(person.need_profile(state), broker))
+            profile = person.for_broker(person.need_profile(state), broker)
+            if had:  # changed only when that very reply gave it, and is now read as giving a better one
+                better = formcheck.form_link(formcheck.with_links(text, links), broker, profile, request['ref'])
+                if not better or better == had or had not in [url for url, words in links] and had not in text:
+                    break
+            link = formcheck.keep_form(state, request, text, links, profile)
             named = request.get('named_form', '')
             if link:
                 records.log(request, 'Their reply, read again, names their form: ' + link + '.')
