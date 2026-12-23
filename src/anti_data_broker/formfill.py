@@ -70,8 +70,16 @@ COLLECT = r'''(() => {
                  ['hCaptcha', 'iframe[src*="hcaptcha"], .h-captcha'], ['reCAPTCHA', 'iframe[src*="recaptcha"], .g-recaptcha'], ['CAPTCHA', '[data-sitekey]']];
   const hit = kinds.find(k => document.querySelector(k[1]));
   const captcha = hit ? hit[0] : '';
-  const frames = [...document.querySelectorAll('iframe')].filter(f => shown(f) && !/recaptcha|hcaptcha|turnstile|cloudflare/.test(f.src || '')).length;
-  return JSON.stringify({url: location.href, fields: fields, captcha: captcha, frames: frames, text: txt(document.body ? document.body.innerText : '').slice(0, 3000)});
+  // Boxes from another site big enough to hold a form. What is in them cannot be seen from here. Robot checks, ads, videos and maps are left out.
+  const other = /captcha|turnstile|cloudflare|doubleclick|googlesyndication|googletagmanager|adservice|amazon-adsystem|criteo|taboola|outbrain|youtube|vimeo|facebook\.com|twitter\.com|\/maps/i;
+  const boxes = [];
+  for (const f of document.querySelectorAll('iframe')) {
+    let u; try { u = new URL(f.src); } catch (e) { continue; }
+    const r = f.getBoundingClientRect();
+    if (!/^https?:$/.test(u.protocol) || u.origin === location.origin || other.test(u.href) || !shown(f) || r.width < 200 || r.height < 100) continue;
+    if (!boxes.some(b => b.url === u.href)) boxes.push({url: u.href, origin: u.origin, host: u.hostname});
+  }
+  return JSON.stringify({url: location.href, fields: fields, captcha: captcha, boxes: boxes, text: txt(document.body ? document.body.innerText : '').slice(0, 3000)});
 })()'''
 
 # Put the chosen values in, the way typing would (so pages built with React and the like notice), and outline each
@@ -509,6 +517,14 @@ const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {};
 # The bookmark's own part: work out which broker this page belongs to, fill it in, and show a small box saying what
 # is left for you. Everything it shows is set as text, never as HTML, and it sends nothing anywhere.
 PANEL_JS = r'''
+const fill = async entry => { // read this page or box, put the details in, and say what is left
+  let page; try { page = JSON.parse(collect()); } catch (e) { page = {}; }
+  const fields = page.fields || [], r = plan(fields, Object.assign({}, D.values, {body: entry ? entry.body : ''}), D.middle);
+  const n = fields.length ? await apply(r[0]) : 0;
+  (window.__fdbMissed || []).forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
+  return {fields: fields.length, n: n, left: r[1], captcha: page.captcha || '', boxes: page.boxes || [], origin: self.origin}; };
+// Inside a box on the page (the browser button only): no panel here, the page itself asks for this. A hidden box is left alone.
+if (D.part) { self.__fdbPart = ref => innerWidth < 150 || innerHeight < 50 ? null : fill(D.forms.filter(e => e.ref === ref)[0] || null); return; }
 const regDom = h => { const p = String(h).toLowerCase().replace(/^\.+|\.+$/g, '').split('.');
   return (p.length > 2 && p[p.length - 1].length === 2 && ['co', 'com', 'org', 'net', 'gov', 'ac'].indexOf(p[p.length - 2]) >= 0 ? p.slice(-3) : p.slice(-2)).join('.'); };
 const bare = u => String(u || '').split(/[?#]/)[0].toLowerCase().replace(/\/+$/, '');
@@ -522,16 +538,20 @@ const host = document.createElement('div'); host.id = 'fdb-helper';
 host.style.cssText = 'all:initial;position:fixed;top:12px;right:12px;z-index:2147483647';
 const root = host.attachShadow({mode: 'open'}); document.documentElement.appendChild(host);
 const el = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text) e.textContent = text; return e; };
-const run = entry => {
-  let page; try { page = JSON.parse(collect()); } catch (e) { page = {fields: []}; }
-  const V = Object.assign({}, D.values, {body: entry ? entry.body : ''});
-  const r = plan(page.fields || [], V, D.middle);
+// Ask the button's own background to fill the boxes on this page it may enter, or first to ask you about one site.
+const background = message => !D.button ? Promise.resolve({}) : Promise.race([
+  chrome.runtime.sendMessage(message).catch(() => ({})), new Promise(r => setTimeout(() => r({}), message.allow ? 120000 : 20000))]).then(a => a || {});
+const run = async entry => {
   root.innerHTML = '';
   root.append(el('div', 'font:14px system-ui,Segoe UI,sans-serif;background:#fff;border:2px solid #1f5fd6;border-radius:10px;padding:10px 14px', 'Filling in...'));
-  Promise.resolve((page.fields || []).length ? apply(r[0]) : 0).then(n => show(entry, page, r, n));
+  const page = await fill(entry), parts = ((await background({boxes: entry ? entry.ref : ''})).parts || []).filter(Boolean);
+  const all = [page].concat(parts), reached = parts.map(p => p.origin), waiting = [];
+  all.forEach(p => p.boxes.forEach(b => { if (reached.indexOf(b.origin) < 0 && !waiting.some(w => w.origin === b.origin)) waiting.push(b); }));
+  show(entry, {fields: all.reduce((s, p) => s + p.fields, 0), n: all.reduce((s, p) => s + p.n, 0), captcha: (all.filter(p => p.captcha)[0] || {}).captcha,
+    left: all.reduce((l, p) => l.concat(p.left.filter(note => l.indexOf(note) < 0)), []), waiting: waiting});
 };
-const show = (entry, page, r, n) => {
-  (window.__fdbMissed || []).forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
+const show = (entry, page) => {
+  const n = page.n;
   root.innerHTML = '';
   const box = el('div', 'font:14px/1.4 system-ui,Segoe UI,sans-serif;color:#16181d;background:#fff;border:2px solid #1f5fd6;border-radius:10px;padding:12px 14px;width:330px;max-height:80vh;overflow:auto;box-shadow:0 6px 24px rgba(0,0,0,.25)');
   const top = el('div', 'display:flex;align-items:center;gap:8px;margin-bottom:6px');
@@ -544,15 +564,31 @@ const show = (entry, page, r, n) => {
   which.onchange = () => { if (which.value !== '') run(D.forms[Number(which.value)]); };
   box.append(which);
   const say = (text, css) => box.append(el('div', 'margin:4px 0;' + (css || ''), text));
-  if (!(page.fields || []).length) say('No form fields here yet. Click through to their request form, then click the bookmark again.' + (page.frames ? ' The form may be in a box from another site: fill that part in by hand.' : ''));
+  const again = D.button ? 'browser button' : 'bookmark';
+  if (!page.fields) say(page.waiting.length ? 'No form fields on the page itself. The form may be in the box below.' : 'No form fields here yet. Click through to their request form, then click the ' + again + ' again.');
   else {
     say('Filled in ' + n + ' field' + (n === 1 ? '' : 's') + ' (outlined green).', 'color:#147a3d;font-weight:600');
     if (!entry) say('Pick the broker above to fill in the request text.', 'color:#a15c00');
-    r[1].forEach(note => say('• ' + note, 'color:#a15c00'));
+    page.left.forEach(note => say('• ' + note, 'color:#a15c00'));
     if (page.captcha) say('• ' + page.captcha + ' check (outlined orange): that one is yours.', 'color:#a15c00');
-    if (page.frames) say('• Part of this page is a box from another site: fill that in by hand.', 'color:#a15c00');
     say('Check it, press their submit button, then press "Submitted" in the dashboard.', 'color:#5d6472;margin-top:8px');
   }
+  page.waiting.forEach(b => { // a box from another site: enter it only if you say so, or open it as a page of its own
+    const part = el('div', 'margin:8px 0;padding:8px;border:1px solid #e0b060;border-radius:8px');
+    part.append(el('div', 'color:#a15c00', 'Part of this page is a box from another site: ' + b.host));
+    if (D.button && b.url.indexOf('https:') === 0) {
+      const go = el('button', 'margin:6px 0;padding:6px 10px;border:0;border-radius:6px;background:#1f5fd6;color:#fff;font:inherit;cursor:pointer', 'Fill in the box from ' + b.host);
+      go.onclick = async e => { if (!e.isTrusted) return;
+        go.disabled = true; go.textContent = 'Your browser asks if you allow it...';
+        const answer = await background({allow: b.origin});
+        if (answer.allowed) return run(entry);
+        go.disabled = false; go.textContent = 'Fill in the box from ' + b.host;
+        said.textContent = 'Not allowed, so it was left alone. You can still open it on its own, or fill it in by hand.'; };
+      part.append(go);
+    }
+    const own = el('a', 'display:block;color:#1f5fd6', 'Open that box in a tab of its own'); own.href = b.url; own.target = '_blank'; own.rel = 'noopener';
+    const said = el('div', 'color:#5d6472;font-size:12px', 'If it opens in its own tab, click the ' + again + ' again there.');
+    part.append(own, said); box.append(part); });
   if (D.note) say(D.note, 'color:#5d6472;font-size:12px;margin-top:8px');
   root.append(box);
 };

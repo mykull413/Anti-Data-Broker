@@ -3,7 +3,8 @@
 You open a broker's form in your own browser, which gets through robot checks such as Cloudflare, and click the
 button: your details go in the way the form helper would put them, and what is left for you is outlined. It touches a
 page only when you click it (the browser's "active tab" permission), except the dashboard on this computer, where it
-only marks that it is loaded. It sends nothing anywhere, and reads its details from
+only marks that it is loaded. A form in a box from another site is out of reach until you press the
+helper's button for that box and your browser asks you to allow that one site. It sends nothing anywhere, and reads its details from
 a file the tool keeps up to date in its own folder, so it never needs reinstalling when your forms change.
 
 It lives in your data folder, not in the project, because that file holds your name, emails and request texts."""
@@ -17,9 +18,11 @@ from . import formfill, storage
 
 NAME = 'Anti Data Broker form filler'
 MANIFEST = {
-    'manifest_version': 3, 'name': NAME, 'version': '1.2',
+    'manifest_version': 3, 'name': NAME, 'version': '1.3',
     'description': 'Fills in the data broker opt-out form you have open, from your Anti Data Broker details. Acts only when you click it.',
     'permissions': ['activeTab', 'scripting'],
+    # Nothing is granted by this. It only lets the button ask you, one site at a time, to enter a form box from another site.
+    'optional_host_permissions': ['https://*/*'],
     'action': {'default_title': 'Fill in this data broker form'},
     'background': {'service_worker': 'background.js'},
     # The one page it looks at without a click: the dashboard, on this computer, so it can show the button is loaded.
@@ -49,9 +52,46 @@ chrome.runtime.onMessage.addListener((message) => {
     .then((there) => { if (newer(there.version, chrome.runtime.getManifest().version)) chrome.runtime.reload(); }).catch(() => {});
 });
 
+const details = async () => (await fetch(chrome.runtime.getURL('data.json') + '?' + Date.now(), {cache: 'no-store'})).json();
+
+// The helper on the page (never a box in it) asks for one of two things:
+//   {allow: site}  you pressed its button for a box from that site: have the browser ask you. It must come first, before
+//                  anything that waits, or the browser no longer counts it as your click.
+//   {boxes: ref}   fill in the boxes on this page. The browser only lets the button into boxes from the page's own site
+//                  and from sites you allowed.
+const fillBoxes = async (tabId, ref) => {
+  const seen = await chrome.scripting.executeScript({target: {tabId, allFrames: true}, func: () => self !== top, injectImmediately: true});
+  const frameIds = seen.filter((f) => f.result).map((f) => f.frameId);
+  if (!frameIds.length) return [];
+  const data = {...await details(), part: true}, parts = [];
+  await Promise.all(frameIds.map(async (id) => { // each box on its own: one that went away does not stop the others
+    try {
+      const target = {tabId, frameIds: [id]};
+      await chrome.scripting.executeScript({target, func: (d) => { self.__fdbFill = d; }, args: [data]});
+      await chrome.scripting.executeScript({target, files: ['fill.js']});
+      const [done] = await chrome.scripting.executeScript({target, func: (r) => self.__fdbPart(r), args: [ref]});
+      if (done && done.result) parts.push(done.result);
+    } catch (problem) { console.warn('Could not fill a box on this page:', problem); }
+  }));
+  return parts;
+};
+chrome.runtime.onMessage.addListener((message, sender, answer) => {
+  if (!message || typeof message !== 'object' || !sender.tab || sender.frameId !== 0) return;
+  if (typeof message.allow === 'string') {
+    if (!/^https:\/\/[^/*]+$/.test(message.allow)) return;
+    const host = new URL(message.allow).hostname;
+    chrome.permissions.request({origins: ['https://' + host + '/*']}).then((allowed) => answer({allowed}), () => answer({allowed: false}));
+    return true;
+  }
+  if (typeof message.boxes === 'string') {
+    fillBoxes(sender.tab.id, message.boxes).then((parts) => answer({parts}), () => answer({parts: []}));
+    return true;
+  }
+});
+
 chrome.action.onClicked.addListener(async (tab) => {
   try {
-    const data = await (await fetch(chrome.runtime.getURL('data.json') + '?' + Date.now(), {cache: 'no-store'})).json();
+    const data = {...await details(), button: true};
     await chrome.scripting.executeScript({target: {tabId: tab.id}, func: (d) => { self.__fdbFill = d; }, args: [data]});
     await chrome.scripting.executeScript({target: {tabId: tab.id}, files: ['fill.js']});
   } catch (problem) {
@@ -154,4 +194,5 @@ def install(state):
             '  3. Click "Load unpacked" and choose the folder above.\n'
             '  4. Pin it: the puzzle-piece button on the toolbar, then the pin beside "' + NAME + '".\n\n'
             'How To Use: Open a broker form and click the extension button for "' + NAME + '".\n'
-            "If filling in a field reveals new fields, you may need to press the button a couple times to get everything filled in. It can't do CAPTCHAs.")
+            "If filling in a field reveals new fields, you may need to press the button a couple times to get everything filled in. It can't do CAPTCHAs.\n"
+            'If the form is in a box from another site, press "Fill in the box from ..." in the helper. Your browser asks once if you allow that site.')

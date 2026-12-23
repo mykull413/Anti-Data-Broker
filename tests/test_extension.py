@@ -30,6 +30,7 @@ class ExtensionTest(FdbCase):
         self.assertEqual(manifest['manifest_version'], 3)
         self.assertEqual(sorted(manifest['permissions']), ['activeTab', 'scripting'])  # no access to any site until you click
         self.assertNotIn('host_permissions', manifest)
+        self.assertEqual(manifest['optional_host_permissions'], ['https://*/*'])  # grants nothing: it may ask you, one site at a time
         # Without a click it sees one thing: the dashboard on this computer, to say it is loaded.
         self.assertEqual([c['matches'] for c in manifest['content_scripts']], [['http://127.0.0.1/*']])
         hello = (extension.folder() / 'hello.js').read_text(encoding='utf-8')
@@ -66,6 +67,33 @@ class ExtensionTest(FdbCase):
         self.assertFalse(extension.folder().exists())
         self.assertTrue(extension.ready(self.state))
         self.assertTrue((extension.folder() / 'manifest.json').is_file())
+
+    def test_only_the_page_itself_can_ask_to_enter_a_box_from_another_site(self):
+        if not shutil.which('node'):
+            self.skipTest('Node.js is not installed')
+        script = '''const asked = [], listeners = [], on = {addListener: f => listeners.push(f)};
+globalThis.chrome = {runtime: {onMessage: on, getURL: x => x, getManifest: () => ({version: '1'})}, action: {onClicked: {addListener() {}}},
+  permissions: {request: async what => { asked.push(what.origins); return true; }}, scripting: {executeScript: async () => []}};
+''' + extension.BACKGROUND + '''
+const send = (message, sender) => { for (const f of listeners) f(message, sender, () => {}); };
+const page = {tab: {id: 1}, frameId: 0};
+send({allow: 'https://forms.example.com'}, page);
+send({allow: 'https://forms.example.com'}, {tab: {id: 1}, frameId: 7});  // a box on the page
+send({allow: 'https://forms.example.com'}, {});                          // no page at all
+for (const bad of ['https://*', 'http://forms.example.com', 'https://a.example.com/*', '*://*/*', '']) send({allow: bad}, page);
+console.log(JSON.stringify(asked));'''
+        done = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), [['https://forms.example.com/*']])
+
+    def test_a_box_from_another_site_is_offered_and_never_entered_unasked(self):
+        extension.install(self.state)
+        fill, background = ((extension.folder() / name).read_text(encoding='utf-8') for name in ('fill.js', 'background.js'))
+        self.assertIn('Fill in the box from ', fill)
+        self.assertIn('if (!e.isTrusted) return;', fill, 'the page cannot press it for you')
+        self.assertIn('Open that box in a tab of its own', fill)
+        self.assertEqual(background.count('chrome.permissions.request'), 1)
+        self.assertLess(background.index('chrome.permissions.request'), background.index('chrome.action.onClicked'))
 
     def test_its_scripts_parse(self):
         if not shutil.which('node'):
