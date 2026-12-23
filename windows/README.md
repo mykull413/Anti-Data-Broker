@@ -114,12 +114,14 @@ Some brokers email you a link to **confirm your email** before they act. The **E
   - **The form doesn't work** or **Their site blocks me**: your request goes by email instead and says so.
   - **It wants my ID** or **It's not for my state**: the same, saying why.
   - If your letter to them bounced, each of these asks for another address first, and fills in the one found on their website, if any. The dead address is not written to again.
+  - **They refuse to delete me**: for a site that turns you away, such as one that serves only states with a privacy law. The broker is marked **Refused to Delete**: it gets no more letters or reminders, its deadline is gone and it leaves Forms to Fill. If it ever does say your data is deleted, that is still recorded.
   - **I'm not listed on their site**: closes the request. Undo it from User log if your listing turns up.
   - **Send it by email instead**: type their privacy address.
 
 ### Fixing a mistake
 
 - **Manage**, on every row of the table, opens what you can do with that broker. It shows only what fits where things stand: mark a letter or form as sent, say what is wrong with their form, write again, save their case number, or **Ignore** (and **Unignore**) the broker.
+- **Refused to Delete** has its own box at the top, listing every broker you marked so (also under **Manage**, for any request). To try one again, press **Manage**, then **Try them again**, or **Write again** to send a new letter.
 - **User log** holds your last 5 actions on requests (Submitted, Form demands ID, Form not for my state, I confirmed it, Ignore, Write again), newest first. Click **Your actions** to open it. Click a name to find that request in the table.
 - **Add new broker** adds a data broker that isn't on the lists: its name and, if you know them, its privacy email and website. With an email, the daily run writes to it; with only a website, it goes to your Forms to Fill. List updates never change or remove the ones you add, and it won't add one that is already on your list.
 - **Ignored** is where you stop the program writing to a broker: pick its name and press **Ignore**. It gets no letters, its form stays out of the Form Submission Tool, and its replies are left alone: no status change, no answer, nothing logged or kept. If you unignore it, the next inbox check reads the replies that came meanwhile. Click **Brokers you ignore** to see them, with a button to **Unignore** each.

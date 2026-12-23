@@ -6,7 +6,7 @@ import copy
 import io
 import urllib.error
 
-from anti_data_broker import cli, dashboard, errors, formcheck, formwatch, history, inbound, keep, records, replies, storage, templates, tracker
+from anti_data_broker import cli, clock, dashboard, errors, formcheck, formwatch, history, inbound, keep, records, replies, report, storage, templates, tracker
 
 from .support import FdbCase
 
@@ -204,6 +204,57 @@ class ProblemsTest(FdbCase):
         self.assertEqual(result['answer']['kind'], 'site_blocked')
         self.assertEqual(result['answer']['body'].count('blocks me'), 1)
         self.assertEqual([m['label'] for m in self.state['mail']], ['answer-site_blocked'])
+
+    def test_a_broker_that_refuses_to_delete_is_left_alone(self):
+        request = self.sent_request('us_other')
+        ref = request['ref']
+        replies.read_reply(self.state, ref, 'Your form requires a government-issued photo ID.')
+        self.assertTrue(self.state['mail'], 'an answer waits to go')
+        due = request['due_at']
+        storage.save(self.state)
+        code, said = self.cli('refuses', ref)
+        self.assertEqual(code, 0, said)
+        state = storage.load()
+        request = state['requests'][ref]
+        self.assertEqual((request['state'], request['due_at'], state['mail'], records.unsent(state)), ('wont_delete', 0, [], []))
+        row = next(r for r in dashboard.snapshot()['requests'] if r['ref'] == ref)
+        self.assertEqual((row['status'], row['due'], row['overdue'], row['form_waiting']), ('Refused to Delete', '', False, False))
+        self.assertEqual(row['can'], ['notlisted', 'retry', 'again', 'theirs'])
+        self.assertEqual(history.recent(state)[0]['what'], 'marked it as refusing to delete you')
+        # Long after, nothing is written: no reminder, no new letter, no complaint, no form.
+        request['sent_at'] -= 400 * clock.DAY
+        self.assertEqual(tracker.chase(state), {'reminders': [], 'complaints': []})
+        self.assertNotIn(request['broker'], [r['broker'] for forms in (False, True) for r in tracker.prepare(state, 500, forms=forms)])
+        # Their automatic replies change nothing; word that it is deleted does, and no letter asks about the rest.
+        for text in ('Please submit your request through our web form at https://www.broker1.example.com/privacy-request',
+                     'We are unable to process your request.', 'Please confirm your email address: https://www.broker1.example.com/c', 'We received your request.'):
+            self.assertIsNone(replies.read_reply(state, ref, text)['answer'])
+            self.assertEqual((request['state'], request['due_at'], [m for m in state['mail'] if m['ref'] == ref]), ('wont_delete', 0, []), text)
+        with self.assertRaises(errors.Oops):
+            tracker.refuses(state, ref)
+        put_back = copy.deepcopy(state)
+        tracker.refuses(put_back, ref, undo=True)
+        self.assertEqual((put_back['requests'][ref]['state'], put_back['requests'][ref]['due_at']), ('answered', due))
+        with self.assertRaises(errors.Oops):
+            tracker.refuses(put_back, ref, undo=True)
+        again = copy.deepcopy(state)
+        tracker.write_again(again, ref)
+        self.assertEqual((again['requests'][ref]['state'], 'before_refusal' in again['requests'][ref]), ('draft', False))
+        replies.read_reply(state, ref, 'We have deleted your personal information.')
+        self.assertEqual((request['state'], [m for m in state['mail'] if m['ref'] == ref]), ('done', []))
+        with self.assertRaises(errors.Oops):
+            tracker.refuses(state, ref)
+
+    def test_a_form_that_turns_you_away_leaves_the_queue_and_can_come_back(self):
+        request = self.bounced()
+        ref = request['ref']
+        self.assertIn('refuses', dashboard.can_do(self.state, request, []))
+        tracker.refuses(self.state, ref)
+        self.assertFalse(records.form_waiting(request))
+        self.assertEqual(report.counted(self.state).get('wont_delete'), 1)
+        tracker.refuses(self.state, ref, undo=True)
+        self.assertTrue(records.form_waiting(request))
+        self.assertEqual(dashboard.arguments('refuses', {'ref': ref, 'undo': True}), ['refuses', ref, '--undo'])
 
     def test_not_listed_closes_the_request_and_can_be_undone(self):
         request = self.bounced()

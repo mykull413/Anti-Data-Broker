@@ -302,6 +302,30 @@ def not_listed(state, ref):
     return broker['name'] + ': closed as not holding you. Nothing more goes to them for it. If your listing turns up later, undo this from User log on the dashboard.'
 
 
+def refuses(state, ref, undo=False):
+    """They will not delete you, such as a site that serves only states with a privacy law: the request is set aside for good.
+    Nothing more is written to them, nothing waits for them and they are not asked again later. With `undo`, the request
+    goes back to where it was."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    name = state['brokers'][request['broker']]['name']
+    if undo:
+        if request['state'] != 'wont_delete':
+            raise errors.Oops(name + ' is not marked as refusing to delete you.')
+        before = request.pop('before_refusal', None) or {}
+        request.update(state=before.get('state', 'sent'), due_at=before.get('due_at', 0))
+        records.log(request, 'You put this request back: ' + STATE_WORDS[request['state']] + '.')
+        return name + ': back to where it was (' + STATE_WORDS[request['state']] + ').'
+    if request['state'] in ('done', 'no_record', 'wont_delete'):
+        raise errors.Oops(name + ': this request is already closed (' + STATE_WORDS[request['state']] + ').')
+    records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+    request['before_refusal'] = {'state': request['state'], 'due_at': request['due_at']}
+    request.update(state='wont_delete', due_at=0)
+    records.log(request, 'They refuse to delete you: nothing more is sent to them.')
+    return name + ': marked as refusing to delete you. Nothing more goes to them, and nothing waits for them. To try them again later, press Manage.'
+
+
 SILENCE_DAYS, AGAIN_DAYS = 14, 180
 
 
@@ -309,7 +333,7 @@ def chase(state):
     """Reminders for brokers that went quiet, and where to complain about the ones that refused twice or never answered."""
     profile, out, skipped = person.need_profile(state), {'reminders': [], 'complaints': []}, set(state.get('skip', []))
     queued = {item['ref'] for item in state.get('mail', [])}
-    for request in [r for r in state['requests'].values() if r['broker'] not in skipped]:  # a broker you skip is never written to
+    for request in [r for r in state['requests'].values() if r['broker'] not in skipped and r['state'] != 'wont_delete']:  # a broker you skip is never written to
         broker, waiting = state['brokers'][request['broker']], request['state'] in ('sent', 'acknowledged', 'answered')
         if waiting and request['due_at'] and request['due_at'] < clock.now() and not request.get('reminded'):
             subject, body = templates.reminder_letter(profile, broker, request['law'], request)
@@ -439,15 +463,15 @@ def write_again(state, ref, address=''):
     for kind, why in (('wants_id', templates.ID_WALL), ('not_resident', templates.NOT_RESIDENT), ('form_broken', templates.FORM_BROKEN), ('site_blocked', templates.SITE_BLOCKED)):
         if kind in request['answers'] or why in request['body']:
             body = templates.with_id_wall(body, request['ref'], why)
-    request.pop('via', None)
-    request.pop('better_address', None)
+    for old in ('via', 'better_address', 'before_refusal'):
+        request.pop(old, None)
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
     records.log(request, 'Letter written again, to ' + broker['email'] + '. It goes with the next send; their time to answer starts then.')
     return broker['name'] + ': the letter is ' + pages.say('on your send page', 'written') + ' again, to ' + broker['email'] + '. ' + pages.say('It goes when you press Send.', 'It goes out with the next send.')
 
 
 STATE_WORDS = {'verify_email': 'they want you to confirm your email', 'id_wall': 'their only form demands ID', 'form': 'they want their form filled in', 'draft': 'letter written, not sent', 'sent': 'sent, waiting', 'acknowledged': 'they said "received"', 'answered': 'you answered their excuse',
-               'answer_waiting': 'answer written, not sent', 'refused': 'refused twice', 'bounced': 'their address is dead', 'done': 'they say deleted', 'no_record': 'they hold nothing'}
+               'answer_waiting': 'answer written, not sent', 'refused': 'refused twice', 'wont_delete': 'they refuse to delete you', 'bounced': 'their address is dead', 'done': 'they say deleted', 'no_record': 'they hold nothing'}
 
 
 def status(state):

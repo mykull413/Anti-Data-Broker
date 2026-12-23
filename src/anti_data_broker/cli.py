@@ -32,6 +32,7 @@ COMMANDS = [
     ('saved', 'read broker emails you saved as files (from a mailbox the tool cannot read) in the Saved emails folder', []),
     ('again', "write a request's letter again, to a new address if you give one; it goes when you send", [('ref', {}), ('address', dict(nargs='?', default=''))]),
     ('broken', "their form does not work (or, with --blocked, their site blocks you): carry the request on by email", [('ref', {}), ('address', dict(nargs='?', default='', help='their address to write to, if the one on record is dead or wrong')), ('--blocked', dict(action='store_true'))]),
+    ('refuses', 'a broker will not delete you, such as one that serves only some states: stop writing to it and waiting for it', [('ref', {}), ('--undo', dict(action='store_true', help='put the request back where it was'))]),
     ('notlisted', 'you searched their site and found nothing about you: close the request', [('ref', {})]),
     ('use', 'choose where one of your details goes: into letters, or into the forms the browser button fills in',
      [('detail', dict(choices=[key for key, _ in person.DETAILS])), ('where', dict(choices=list(person.PLACES_USED))), ('on', dict(choices=['on', 'off']))]),
@@ -140,7 +141,7 @@ def run_cli(argv=None):
 
 
 # Your own clicks on one request: a copy of that broker's records is kept first, so "undo" can put it back.
-UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'expired', 'ignore', 'again', 'list', 'broken', 'notlisted'}
+UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'expired', 'ignore', 'again', 'list', 'broken', 'notlisted', 'refuses'}
 
 
 def clicked_on(args):
@@ -170,6 +171,7 @@ def run_command(args):
         'again': lambda: commands.do_again(state, args.ref, args.address),
         'use': lambda: commands.do_use(state, args.detail, args.where, args.on == 'on'),
         'broken': lambda: commands.do_wall(state, args.ref, 'site_blocked' if args.blocked else 'form_broken', args.address),
+        'refuses': lambda: print(tracker.refuses(state, args.ref, args.undo)),
         'notlisted': lambda: print(tracker.not_listed(state, args.ref)),
         'changes': lambda: commands.do_changes(state), 'undo': lambda: print(history.undo(state, args.which)),
         'ignore': lambda: print(roster.ignore_broker(state, args.which, args.undo)),
@@ -185,5 +187,5 @@ def run_command(args):
     }
     code = commands.attempt(run[args.command])
     if kept:
-        history.record(state, ('unignore' if args.undo else 'ignore') if args.command == 'ignore' else 'theirs' if args.command == 'list' else args.command, kept)
+        history.record(state, ('unignore' if args.undo else 'ignore') if args.command == 'ignore' else 'theirs' if args.command == 'list' else 'retry' if args.command == 'refuses' and args.undo else args.command, kept)
     return (code, storage.save(state))[0]

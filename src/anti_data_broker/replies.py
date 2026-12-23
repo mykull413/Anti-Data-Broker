@@ -919,6 +919,12 @@ def read_reply(state, ref, text, links=None):
         result['their_ref'] = request['their_ref']
     if kind == 'unclear':
         result['meaning'] += ' Then teach me, so I read the next one myself: teach KIND "a few words from it". KIND is one of: ' + ', '.join(k for k in MEANING if k != 'unclear') + '.'
+    if request['state'] == 'wont_delete' and kind not in SETTLED:
+        # You marked them as refusing to delete you: nothing is written to them, and only word that it is deleted, or that
+        # they hold nothing, changes that. Most often this is their automatic reply again.
+        result['meaning'] = 'You marked them as refusing to delete you, so this changes nothing and nothing is sent. If they changed their mind, press Manage, then "Try them again".'
+        records.log(request, 'Kept as refusing to delete: a later reply read as ' + kind + ' changes nothing.')
+        return result
     # A mail domain anyone can sign up at says nothing about who holds an address there: for a broker at gmail.com, any
     # gmail.com address in a reply would pass for theirs, and the letter would go to a stranger. Such a new address is
     # left for the person to check.
@@ -990,14 +996,14 @@ def read_reply(state, ref, text, links=None):
     elif kind == 'bounced':
         formcheck.after_bounce(state, request)
     elif kind in ('done', 'no_record'):
-        first = request['state'] not in SETTLED or queued_partial  # a later one, or the answer to the extra letter, is never asked about
+        first = request['state'] not in (*SETTLED, 'wont_delete') or queued_partial  # a later one, or the answer to the extra letter, is never asked about
         request['state'] = request['state'] if extra and request['state'] == 'done' else kind  # deleted, then "nothing more held": still deleted
         result['answer'] = ask_about_the_rest(state, request, broker, kind, theirs) if first else None
         if result['answer']:
             result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
                                   ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
-        request.pop('verify_link', None)
-        request.pop('before_verify', None)
+        for old in ('verify_link', 'before_verify', 'before_refusal'):
+            request.pop(old, None)
     elif kind == 'received':
         if request['state'] in ('sent', 'verify_email'):  # after "confirm your email", "received" says it went through
             request['state'] = 'acknowledged'

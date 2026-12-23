@@ -57,7 +57,7 @@ def imap_day(stamp):
 
 # Mail domains anyone can sign up at: a reply from one says nothing about which broker sent it.
 SHARED_MAIL = {'gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'gmx.com', 'gmx.net', 'mail.com', 'zoho.com', 'yandex.com'}
-CLOSED = ('done', 'no_record', 'refused', 'bounced')
+CLOSED = ('done', 'no_record', 'refused', 'wont_delete', 'bounced')
 # Providers whose bounces come from a sister domain: Gmail's come from googlemail.com.
 SISTER_DOMAINS = ({'gmail.com', 'googlemail.com'}, {'icloud.com', 'me.com', 'mac.com'})
 DAEMONS = ('mailer-daemon', 'postmaster')
