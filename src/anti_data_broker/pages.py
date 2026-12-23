@@ -5,7 +5,7 @@ import os
 import time
 import urllib.parse
 
-from . import formcheck, person, records, storage
+from . import formcheck, person, records, storage, templates
 
 
 # The switch for both pages. Off: neither page is built, the copies built before are deleted, and the messages speak of the
@@ -159,8 +159,8 @@ def write_forms_page(state):
                      + ('<p><b>What it asks:</b> ' + e(request['form_check']['meaning']) + '</p>' if request.get('form_check') else '') +
                      '<p>Paste as needed: <button data-copy="' + e(profile['name']) + '">Copy name</button> '
                      + ''.join('<button data-copy="' + e(address) + '">Copy ' + 'other ' * bool(n) + 'email</button> ' for n, address in enumerate(person.lookup_emails(profile)))
-                     + location_buttons + '<button data-copy="' + e(request['body']) + '">Copy request text</button></p>'
-                     '<pre>' + e(request['body']) + '</pre></section>')
+                     + location_buttons + '<button data-copy="' + e(templates.form_message(profile, request, False)) + '">Copy request text</button></p>'
+                     '<pre>' + e(templates.form_message(profile, request, False)) + '</pre></section>')
     return write_page('forms.html', 'Forms to fill in', 'brokers that hide behind a form', 'These ones will not act on an email, so you fill in their form. Open it, pick "delete" and "do not sell or share", '
                       'paste your details, do their CAPTCHA, submit. Give them only what is on this page. If a form demands a photo of your ID, close the tab '
                       'and run <code>noid</code> with that reference: the request carries on without the form. If it is only for residents of a state you do not live in, '

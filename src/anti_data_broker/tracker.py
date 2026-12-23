@@ -94,6 +94,8 @@ def mark_sent(state, refs):
         if not pick and request and request['state'] in ('draft', 'form'):
             reminder = bool(request.get('reminded'))
             words = ('Reminder form' if reminder else 'Form') + ' submitted' if records.form_waiting(request) else 'Sent'
+            if records.form_waiting(request) and not templates.a_letter(request) and state.get('profile'):
+                request['body'] = templates.form_message(state['profile'], request)  # what their form was given
             days = SILENCE_DAYS if reminder else laws.DEADLINE_DAYS[request['law']]
             request.update(state='sent', sent_at=request['sent_at'] or clock.now(), due_at=clock.now() + days * clock.DAY, **({'reminded': clock.now()} if reminder else {}))
             records.log(request, words + '. They have until ' + clock.day(request['due_at']) + '.')

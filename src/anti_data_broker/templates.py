@@ -100,8 +100,49 @@ def final_notice(profile, broker, law, request):
     ])
 
 
-def form_text(profile, law, ref):
-    return laws.LAW_TEXT[law] + ' Please locate only records matching me; do not affect people who share my name. Reference ' + ref + '. ' + profile['name']
+FORM_ASK = 'Please delete all personal information you hold about me, and opt me out of its sale, sharing and use for targeted ads.'
+US_REQUEST = ' deletion and opt-out request'  # how the name of every US state's law goes on, in laws.LAW_NAME
+
+
+def who_i_am(profile, reply_to=True):
+    """Your name, the addresses brokers know you by and where to reply: only what you chose to use in forms."""
+    mine = person.used_in(profile, 'forms')
+    contact = mine['email']
+    known = [address for address in person.lookup_emails(mine) if not (mine.get('reply_only') and address.lower() == contact.lower())]
+    lines = ['Name: ' + mine['name']]
+    if known:
+        lines.append(('My email addresses, please search for each one: ' if len(known) > 1 else 'My email address: ') + ', '.join(known))
+    if not reply_to:
+        pass
+    elif mine.get('reply_only'):
+        lines.append('Reply to: ' + contact + " (only for privacy requests, please don't add it to my records)")
+    elif len(known) > 1:
+        lines.append('Reply to: ' + contact)
+    return '\n'.join(lines)
+
+
+def form_text(profile, law, ref, reply_to=True):
+    """What goes in a form's message box: short and plain, with your name and every address together, so they see one
+    person. A US state's law is named, not quoted; elsewhere the request keeps that law's own words."""
+    name = laws.LAW_NAME[law]
+    if law in ('us_other', 'policy'):
+        ask, rule = FORM_ASK, 'any privacy law that applies'
+    elif US_REQUEST in name:
+        ask, rule = FORM_ASK, 'the ' * ('Act' in name) + name.replace(US_REQUEST, '')
+    else:
+        ask, rule = laws.LAW_TEXT[law], ''
+    end = 'Please ' + ('follow your own privacy policy and ' + rule + ', and ') * bool(rule) + 'tell me when this is done or if you hold nothing about me.'
+    return ask + '\n\n' + who_i_am(profile, reply_to) + '\n\n' + end + ' Reference ' + ref + '.'
+
+
+def a_letter(request):
+    return request['body'].startswith('To the privacy contact at ')
+
+
+def form_message(profile, request, reply_to=True):
+    """The message for a form still waiting, written from your details as they are now. A reminder that goes by form keeps its own words.
+    reply_to is off where the form gets the address brokers know: a mailbox made for these requests is not named there."""
+    return request['body'] + '\n\n' + who_i_am(profile, reply_to) if a_letter(request) else form_text(profile, request['law'], request['ref'], reply_to)
 
 
 ID_WALL = 'Your web form will not accept this request without a government identity document, which I do not agree to provide. This letter is my request, made in writing to the address you publish for privacy matters.'

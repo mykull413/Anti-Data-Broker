@@ -4,7 +4,7 @@ import json
 import shutil
 import subprocess
 
-from anti_data_broker import formfill, tracker
+from anti_data_broker import formfill, laws, records, replies, templates, tracker
 
 from .support import FdbCase
 
@@ -191,14 +191,15 @@ class AddressTest(FdbCase):
     """Replies to a form go to the mailbox the tool reads; the addresses brokers know you by go in the request text."""
 
     def plan(self, fields, profile=REPLY_ONLY):
-        steps, left = formfill.plan(fields, profile, formfill.form_body(profile, 'the letter'))
+        steps, left = formfill.plan(fields, profile, templates.form_text(profile, 'us_other', 'req-00000000'))
         return {s['i']: s.get('value') for s in steps}
 
     def test_a_form_with_a_text_box_gets_the_mailbox_the_tool_reads_and_names_the_others(self):
         got = self.plan([field(0, 'Email', type='email'), field(1, 'Notes', tag='textarea'), field(2, 'Anything else?', tag='textarea')])
         self.assertEqual(got[0], 'requests@example.net')
         self.assertIn('aq@example.org, avery@example.com', got[1])
-        self.assertIn('the letter', got[1])
+        self.assertIn('Please delete all personal information', got[1])
+        self.assertIn('Reply to: requests@example.net (only for privacy requests', got[1])
         self.assertNotIn(2, got, 'the request goes in one box only')
 
     def test_a_form_with_nowhere_to_name_them_gets_the_address_they_know(self):
@@ -210,8 +211,46 @@ class AddressTest(FdbCase):
 
     def test_with_your_own_address_as_sender_nothing_changes_but_the_text(self):
         self.assertEqual(self.plan([field(0, 'Email', type='email'), field(1, 'Name')], PROFILE)[0], 'avery@example.com')
-        self.assertIn('aq@example.org', formfill.form_body(PROFILE, 'the letter'))
-        self.assertEqual(formfill.form_body(dict(PROFILE, email2=''), 'the letter'), 'the letter')
+        text = templates.form_text(PROFILE, 'us_other', 'req-00000000')
+        self.assertIn('My email addresses, please search for each one: avery@example.com, aq@example.org\nReply to: avery@example.com\n', text)
+        alone = templates.form_text(dict(PROFILE, email2=''), 'us_other', 'req-00000000')
+        self.assertIn('My email address: avery@example.com\n', alone)
+        self.assertNotIn('Reply to', alone)
+
+    def test_the_message_is_short_names_your_law_and_leaves_out_what_you_keep_out_of_forms(self):
+        for law, name in laws.LAW_NAME.items():
+            text = templates.form_text(REPLY_ONLY, law, 'req-00000000')
+            self.assertTrue(text.endswith('Reference req-00000000.'), law)
+            if templates.US_REQUEST in name:
+                self.assertLess(len(text), 600, law)
+                self.assertIn('follow your own privacy policy', text, law)
+            elif law != 'policy':
+                self.assertIn(laws.LAW_TEXT[law], text, 'outside the US the law keeps its own words')
+        self.assertIn('policy and the California Consumer Privacy Act, and tell me', templates.form_text(PROFILE, 'ccpa', 'x'))
+        self.assertIn('policy and any privacy law that applies, and tell me', templates.form_text(PROFILE, 'us_other', 'x'))
+        kept_out = templates.form_text(dict(REPLY_ONLY, uses={'email2': {'forms': False}}), 'us_other', 'x')
+        self.assertNotIn('aq@example.org', kept_out)
+        self.assertNotIn('My email', kept_out)
+
+    def test_a_form_already_waiting_gets_the_new_message_and_the_record_keeps_what_they_were_given(self):
+        self.person()
+        request = tracker.prepare(self.state, 1)[0]
+        request.update(state='form', via='form', body='An older message. Reference ' + request['ref'] + '.')
+        shown = formfill.own_browser_queue(self.state)[0]['body']
+        self.assertEqual(shown, templates.form_text(self.state['profile'], request['law'], request['ref']))
+        tracker.mark_sent(self.state, [request['ref']])
+        self.assertEqual(request['body'], shown)
+        self.assertFalse(records.form_waiting(request))
+        quoted = replies.without_our_words('We got this:\n> ' + shown.replace('\n', '\n> '), replies.our_letters(self.state, request))
+        self.assertNotIn('hold nothing about me', quoted, 'our own words are never read as their answer')
+
+    def test_a_reminder_by_form_keeps_its_words_and_says_who_you_are_once(self):
+        self.person()
+        request = tracker.prepare(self.state, 1)[0]
+        request.update(state='form', via='form', sent_at=1, reminded=1, body='To the privacy contact at X,\n\nPlease act on it now.')
+        self.assertIn('Please act on it now.\n\nName: ', formfill.own_browser_queue(self.state)[0]['body'])
+        tracker.mark_sent(self.state, [request['ref']])
+        self.assertNotIn('Name: ', request['body'])
 
     def test_a_big_box_with_an_unusual_label_takes_the_request(self):
         for label in ('How can we help?', 'Reason for request', 'Your question', 'Please provide any information', ''):

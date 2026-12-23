@@ -11,7 +11,7 @@ import json
 import re
 import urllib.parse
 
-from . import clock, errors, formcheck, person, records
+from . import clock, errors, formcheck, person, records, templates
 
 
 # Read every visible field on the page, number it, and say what it seems to ask. Runs inside the page.
@@ -385,16 +385,6 @@ def known_email(profile):
     return (lookup[0] if lookup else str(profile.get('email') or '')).strip().lower()
 
 
-def form_body(profile, body):
-    """The request text for a form: the letter, with the addresses they know you by, and where to answer."""
-    contact, others = form_emails(profile)
-    if not others:
-        return body
-    words = ('Please search for and delete any records under these email addresses of mine as well: ' + ', '.join(others) + '. '
-             + ('Please send your reply and any confirmation to ' + contact + '. ' if contact else '') + person.reply_only_note(profile))
-    return body.rstrip() + chr(10) + chr(10) + words.strip()
-
-
 def text_boxes(fields):
     """What each typed box wants, by its index."""
     return {f['i']: what_text_field(f) for f in fields if f['type'] not in ('checkbox', 'radio', 'file') and f['tag'] in ('input', 'textarea')}
@@ -743,7 +733,7 @@ def own_browser_queue(state):
     waiting = [r for r in state['requests'].values() if records.form_waiting(r) and r['broker'] not in set(state.get('skip', []))]
     waiting.sort(key=lambda r: (not r.get('own_browser'), state['brokers'][r['broker']]['name'].lower()))
     return [{'ref': r['ref'], 'company': state['brokers'][r['broker']]['name'], 'url': formcheck.request_form(state, r),
-             'domains': sorted(formcheck.their_domains(state['brokers'][r['broker']])), 'body': form_body(state['profile'], r['body']), 'own_browser': r.get('own_browser', '')}
+             'domains': sorted(formcheck.their_domains(state['brokers'][r['broker']])), 'body': templates.form_message(state['profile'], r), 'own_browser': r.get('own_browser', '')}
             for r in waiting]
 
 

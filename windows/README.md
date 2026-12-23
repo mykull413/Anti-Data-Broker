@@ -85,7 +85,7 @@ Some brokers only take requests through a form on their website. The **Form Subm
    - If their reply names a form on a site the program does not know, it is shown next to their own link, with a warning. **Open Form** goes straight to it when all the program has of their own is a home page or privacy policy. Check that the page names the broker before you fill it in. If the only link found is their privacy policy or home page, the program says so.
    - If the form sits in a box from another site, the small box offers **Fill in the box from** that site. Your browser asks once if you allow it; after that, boxes from that site fill in like any other form. Allow it only for a form you want filled in. You can take it back on your browser's extensions page. Some boxes, such as Zapier's, can only be opened in a tab of their own: press **Open that box in a tab of its own**, then click the browser button there.
    - The email box gets the sending address, so their reply and any "confirm your email" land in the mailbox the tool reads.
-   - The request text, in the form's message box, names your other addresses and asks them to search for and delete records under those too.
+   - The message, in the form's message box, is short: what you ask, your name, all your email addresses to search for, and where to reply. An address you keep out of forms is left out.
    - A form with no message box gets the address they know you by instead, so they can still find you. Its reply goes to that address.
 3. Do the check, press their submit button, then press **Form Submitted**. The next form comes up. **Previous** and **Next** move through the list.
 

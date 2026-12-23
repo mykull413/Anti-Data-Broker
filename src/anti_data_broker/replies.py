@@ -751,7 +751,7 @@ def about(state, ref):
 def our_letters(state, request):
     """Everything this tool writes on a request, in its current words, the way a broker would quote it back."""
     profile, broker, law, ref = person.for_broker(state['profile'], state['brokers'][request['broker']]), state['brokers'][request['broker']], request['law'], request['ref']
-    letters = [request['subject'], request['body'], templates.form_text(profile, law, ref), templates.ID_WALL]
+    letters = [request['subject'], request['body'], templates.form_text(state['profile'], law, ref), templates.ID_WALL]
     letters += [templates.first_letter(profile, broker, law, ref)[1]]
     if request.get('sent_at'):
         letters += [templates.reminder_letter(profile, broker, law, request)[1]] + [templates.answer_letter(profile, broker, law, request, kind)[1] for kind in templates.ANSWERS]

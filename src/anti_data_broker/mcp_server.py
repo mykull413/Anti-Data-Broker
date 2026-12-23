@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from . import VERSION, errors, formcheck, inbound, keep, laws, mailboxes, pages, person, records, registry, replies, roster, storage, tracker
+from . import VERSION, errors, formcheck, inbound, keep, laws, mailboxes, pages, person, records, registry, replies, roster, storage, templates, tracker
 
 
 TOOLS = [
@@ -122,7 +122,7 @@ def run_tool(name, args):
         profile = person.need_profile(state)
         out = {'forms': [{'ref': r['ref'], 'broker': state['brokers'][r['broker']]['name'], 'form_page': formcheck.request_form(state, r), **({'what_it_asks': r['form_check']['meaning']} if r.get('form_check') else {}),
                           'enter': {'name': profile['name'], **{'email' + str(n + 1) * bool(n): address for n, address in enumerate(person.lookup_emails(profile))},
-                                    **{key: profile[key] for key in ('city', 'region', 'country') if key in profile}, 'request_text': r['body']}}
+                                    **{key: profile[key] for key in ('city', 'region', 'country') if key in profile}, 'request_text': templates.form_message(profile, r, False)}}
                          for r in state['requests'].values() if records.form_waiting(r)],
                **({'page_for_the_person': pages.forms_page(state)} if pages.HAND_PAGES else {'for_the_person': 'The same forms are in the Form Submission Tool on their dashboard, under Forms to Fill.'})}
     elif name == 'fdb_check_inbox':
