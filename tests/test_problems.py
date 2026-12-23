@@ -142,6 +142,52 @@ class ProblemsTest(FdbCase):
         request.pop('form_url')
         self.assertEqual(inbound.read_forms_again(self.state), [])
 
+    OPT_OUT = ('To stop seeing ads based on this data, please click the button below.\n\nYou get this mail because we received your address in an opt-out request made on '
+               'https://www.broker1.example.com/opt-out. If you did not make this request, ignore this mail. If you did, please click the button below to complete the process.')
+    OPT_OUT_LINK = 'https://api.broker1.example.com/run?at=7&id=abc'
+
+    def test_a_mail_that_finishes_an_opt_out_waits_for_your_click(self):
+        for before in ('form', 'sent'):
+            request = self.sent_request()
+            request.update(state=before, via='form')
+            links = [('https://www.broker1.example.com/opt-out', 'https://www.broker1.example.com/opt-out'), (self.OPT_OUT_LINK, 'Click to opt out')]
+            found = replies.read_reply(self.state, request['ref'], self.OPT_OUT, links=links)
+            self.assertEqual((found['kind'], request['state'], request['verify_link']), ('click_link', 'verify_email', self.OPT_OUT_LINK))
+            self.assertIn('not a deletion', found['meaning'])
+            storage.save(self.state)
+            self.assertEqual([c['opt_out'] for c in dashboard.snapshot()['confirms'] if c['ref'] == request['ref']], [True])
+            tracker.email_confirmed(self.state, request['ref'])
+            self.assertEqual((request['state'], 'verify_opt_out' in request), ('sent', False), 'an opt-out never closes the request')
+            self.state['requests'].clear()
+
+    def test_the_opt_out_link_is_not_shown_when_it_goes_elsewhere(self):
+        request = self.sent_request()
+        replies.read_reply(self.state, request['ref'], self.OPT_OUT, links=[('https://track.elsewhere.example.net/x', 'Click to opt out')])
+        self.assertEqual((request['state'], request['verify_link']), ('verify_email', ''))
+
+    def test_adverts_and_other_answers_are_not_an_opt_out_to_finish(self):
+        for text in ('Big sale! Click the button below to complete your purchase. To opt out of these emails, use the link below.',
+                     'We received your request. You can opt out of ads in your browser settings.',
+                     'To opt out of our marketing emails, click the link below.',
+                     'Click the link below to complete the process of joining. You can opt out at any time.'):
+            self.assertNotEqual(replies.classify(text), 'click_link', text)
+        self.assertEqual(replies.classify('We have deleted your personal information. ' + self.OPT_OUT), 'done')
+        self.assertEqual(replies.classify('Please send a copy of your passport. ' + self.OPT_OUT), 'wants_id')
+
+    def test_an_opt_out_mail_filed_as_received_is_read_again_once(self):
+        request = self.sent_request()
+        raw = ('From: privacy@broker1.example.com\nSubject: Opt out\nMessage-ID: <m3@broker1.example.com>\nContent-Type: text/html\n\n<p>'
+               + self.OPT_OUT + '</p><a href="' + self.OPT_OUT_LINK + '">Click to opt out</a>').encode()
+        keep.keep(self.state, request['ref'], raw, ident='<m3@broker1.example.com>', kind='received', how='domain')
+        request.update(state='form', via='form')
+        old = copy.deepcopy(self.state)
+        self.assertEqual(inbound.read_opt_outs_again(self.state), ['Example Broker 1'])
+        self.assertEqual((request['state'], request['verify_link'], request['before_verify'], request['replies'][-1]['kind']),
+                         ('verify_email', self.OPT_OUT_LINK, 'form', 'click_link'))
+        self.assertEqual(inbound.read_opt_outs_again(self.state), [])
+        old['requests'][request['ref']]['log'].append('2026-01-01  You confirmed your email with them.')
+        self.assertEqual(inbound.read_opt_outs_again(old), [], 'one you already finished stays finished')
+
     def test_one_misread_before_moves_to_the_forms_at_the_next_check(self):
         request = self.sent_request()
         raw = ('From: privacy@broker1.example.com\nSubject: Re: ' + request['ref'] + '\nMessage-ID: <m1@broker1.example.com>\n\n' + self.ASKS_FOR_FORM).encode()

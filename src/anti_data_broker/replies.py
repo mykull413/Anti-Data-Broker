@@ -617,6 +617,22 @@ def short_answer(text, letter, company):
                 return 'no_record'
 
 
+# "Click the button below to complete the process" finishes an opt-out you asked for, and never says "confirm". It counts
+# only with words that you made the request, so an advert or an unsubscribe link does not.
+YOU_ASKED = (r'\b(?:opt[- ]?out|do not sell) request (?:(?:that )?(?:you|was) )?(?:just |recently )?(?:made|submitted|sent|received)\b'
+             r'|\b(?:your|you (?:made|submitted|sent) (?:a|an|this)) (?:opt[- ]?out|do not sell) request\b'
+             r'|\bif you did(?: not|n[\'’]?t) (?:make|submit|send|request) (?:this|the)\b')
+FINISH_IT = r'(?:complete|finish|finali[sz]e) (?:the|this|your) (?:opt[- ]?out|request|process)\b'
+PRESS_IT = r'\b(?:click|press|tap|follow|use) (?:on )?(?:the|this) (?:\w+ ){0,2}?(?:link|button)\b'
+OPT_OUT_CLICK = PRESS_IT + r'[^.!?]{0,60}\b' + FINISH_IT + r'|\b' + FINISH_IT + r'[^.!?]{0,60}?' + PRESS_IT
+
+
+def finishes_opt_out(text):
+    """Whether this mail asks you to click a link to finish an opt-out you requested."""
+    flat = ' '.join(str(text).lower().split())
+    return bool(re.search(r'\bopt(?:ing|ed)?[- ]?out\b', flat) and re.search(YOU_ASKED, flat) and re.search(OPT_OUT_CLICK, flat))
+
+
 def classify(text, learned=(), *, letter='', company=''):
     flat = re.sub(NOT_ASKED, ' ', re.sub(NOT_NEEDED, ' ', ' '.join(str(text).lower().split())))
     said = {}
@@ -637,7 +653,9 @@ def classify(text, learned=(), *, letter='', company=''):
                     return 'received'
                 return 'done' if kind == 'suppressed' else kind
         outcome = short_answer(flat, letter, company)
-        return outcome if outcome and words_for(outcome) == flat else fallback
+        if outcome and words_for(outcome) == flat:
+            return outcome
+        return 'click_link' if finishes_opt_out(text) else fallback  # last: it never hides a demand, a refusal or a deletion
     # A rule someone taught is checked first, against the same words as the built-in rule for its meaning: a taught
     # "has been deleted" must not bring back what the safeguards above took out (issue 111). A taught rule that closes
     # the request gives way when the built-in rules find a demand, a refusal or a bounce in the same reply: one taught
@@ -868,16 +886,19 @@ def verify_code(text):
     return '', ''
 
 
-def verify_link(broker, links):
+def verify_link(broker, links, opt_out=False):
     """The link to confirm your email, if it is on the broker's own website or a privacy-form service it uses: (link,
-    host of a confirm link that goes anywhere else). The tool never opens it; you do, after a look at where it goes."""
+    host of a confirm link that goes anywhere else). The tool never opens it; you do, after a look at where it goes.
+    `opt_out`: the mail finishes an opt-out, so a link worded that way counts too, by its words only: their opt-out page is
+    often linked in the same mail."""
     import urllib.parse
     theirs = {d for d in formcheck.their_domains(broker) if d not in inbound.SHARED_MAIL} | set(formcheck.FORM_HOSTS)
     elsewhere = ''
     for url, words in links:
         host = (urllib.parse.urlsplit(url).hostname or '').lower()
         said = (url + ' ' + words).lower()
-        if not host or not re.search(VERIFY_WORDS, said) or re.search(NOT_VERIFY, said):
+        finishes = opt_out and re.search(r'\bopt[- ]?out\b|\b(?:complete|finish|finali[sz]e)\b', words.lower()) and not re.search(r'https?://|\bwww\.', words.lower())
+        if not host or not (finishes or re.search(VERIFY_WORDS, said)) or re.search(NOT_VERIFY, said):
             continue
         if any(inbound.under(host, d) for d in theirs):
             return url, ''
@@ -999,19 +1020,22 @@ def read_reply(state, ref, text, links=None):
     elif kind == 'click_link' and request['state'] not in SETTLED:
         # They want you to confirm your email first: the request waits on you. The link is kept only when it goes to
         # their own website (or the form service they use); you open it yourself from the dashboard.
-        link, elsewhere = verify_link(broker, links_of(text, links))
+        opt_out = finishes_opt_out(theirs)
+        link, elsewhere = verify_link(broker, links_of(text, links), opt_out)
         if not link and request['state'] == 'verify_email' and request.get('verify_link'):  # a later mail with no usable link keeps the one you have
             link, elsewhere = request['verify_link'], ''
         if request['state'] != 'verify_email':  # what it goes back to once you confirm
             request['before_verify'] = request['state']
         code, lasts = verify_code(theirs)
-        request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [])
-        records.log(request, 'They want you to confirm your email' + (' (with a code to type into their page)' if code else ' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
+        request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [], verify_opt_out=opt_out)
+        records.log(request, 'They want you to ' + ('finish your opt-out' if opt_out else 'confirm your email') + (' (with a code to type into their page)' if code else ' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
         result['meaning'] = ('They want you to confirm your email before they act. ' + ('They sent a code, not a link: ' + code + (', good for ' + lasts if lasts else '') +
             '. Type it into the page where you filled in their form, then press "I confirmed it".' if code and not link else 'This tool never clicks links for you. ' + (
             'The link goes to their own website: open it from the dashboard ("Confirm Your Email"), then press "I confirmed it".' if link else
             'Its link goes to ' + elsewhere + ', which is not their website, so it was not kept. Open the email yourself and check where it really goes before you click.' if elsewhere else
             'No link to their website was found in it. Open the email yourself, and click only a link that goes to their website.')))
+        if opt_out:
+            result['meaning'] += ' It finishes an opt-out, not a deletion.'
         result['verify_link'] = link
     elif kind == 'bounced':
         formcheck.after_bounce(state, request)
@@ -1022,7 +1046,7 @@ def read_reply(state, ref, text, links=None):
         if result['answer']:
             result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
                                   ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
-        for old in ('verify_link', 'verify_code', 'before_verify', 'before_refusal'):
+        for old in ('verify_link', 'verify_code', 'verify_opt_out', 'before_verify', 'before_refusal'):
             request.pop(old, None)
     elif kind == 'received':
         if request['state'] in ('sent', 'verify_email'):  # after "confirm your email", "received" says it went through

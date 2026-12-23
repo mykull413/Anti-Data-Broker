@@ -462,7 +462,7 @@ def confirm_queue(state, rows):
         out.append({'ref': row['ref'], 'company': row['company'], 'link': row['verify_link'], 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', ''),
                     'code': (request.get('verify_code') or ['', ''])[0], 'lasts': (request.get('verify_code') or ['', ''])[1], 'form': formcheck.request_form(state, request) or '',
-                    'better': row['better'], 'dead': row['dead'], 'by_form': bool(request.get('via') == 'form' or request.get('before_verify') == 'form')})
+                    'opt_out': bool(request.get('verify_opt_out')), 'better': row['better'], 'dead': row['dead'], 'by_form': bool(request.get('via') == 'form' or request.get('before_verify') == 'form')})
     out.sort(key=lambda e: (-e['at'], e['company'].lower()))
     return out
 
@@ -1138,6 +1138,7 @@ function confirms(){
   box.append(el('div',{className:'fhead'},el('span',{className:'fname',textContent:e.company}),el('span',{className:'muted small',textContent:e.ref}),prev,next,el('span',{className:'muted small',textContent:(at+1)+' of '+todo.length})));
   const about=(label,text)=>{if(text)box.append(el('div',{className:'small',style:'overflow-wrap:anywhere'},el('span',{className:'muted',textContent:label+': '}),text))};
   about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
+  if(e.opt_out)box.append(el('div',{className:'small',style:'margin:2px 0',textContent:'This finishes an opt-out, not a deletion. The request stays open after you confirm.'}));
   if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
   else if(!e.code)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
   if(e.code)box.append(el('div',{style:'margin:4px 0'},el('span',{className:'muted',textContent:'Their code: '}),el('b',{style:'font-size:1.25em;letter-spacing:.06em',textContent:e.code})),

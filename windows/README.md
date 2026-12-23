@@ -99,6 +99,8 @@ Some brokers email you a link, or a code to type in, to **confirm your email** b
 2. Finish on their page. Some have one more button to press.
 3. Come back and press **I Confirmed It**. The next one comes up.
 
+Some brokers send a link to **finish an opt-out** instead. It shows here too, marked "This finishes an opt-out, not a deletion", and your request stays open after you confirm.
+
 If they sent a code, the tool shows the code instead. Type it into the page where you filled in their form, so keep that page open: codes often work for only 30 minutes. If it is too late, fill in their form again.
 
 **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, the tool shows no link: open the email and check it yourself.

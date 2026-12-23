@@ -584,6 +584,31 @@ def read_confirms_again(state):
     return moved
 
 
+def read_opt_outs_again(state):
+    """A mail to finish an opt-out, once filed as "received" or "unclear": the last reply of each open request, from the
+    past two weeks, is read once more. Returns the brokers now waiting for you to click."""
+    moved = []
+    for request in list(state['requests'].values()):
+        if request['state'] in (*CLOSED, 'verify_email', 'ignored') or request.get('opt_out_read_again') or request['broker'] in state.get('skip', []):
+            continue
+        request['opt_out_read_again'] = True
+        saved = (request.get('replies') or [{}])[-1]
+        if saved.get('kind') not in ('received', 'unclear') or saved.get('at', 0) < clock.now() - 14 * clock.DAY or any('You confirmed your email' in line for line in request['log']):
+            continue
+        try:
+            message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+            part = message.get_body(('plain', 'html'))
+            text, links = words_of(message, part, part.get_content() if part else ''), links_in(message)
+        except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
+            continue
+        if replies.finishes_opt_out(replies.without_our_words(text, replies.our_letters(state, request))):
+            records.log(request, 'Their last mail, read again, asks you to click a link to finish your opt-out.')
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links)['kind']
+            if saved['kind'] == 'click_link':
+                moved.append(state['brokers'][request['broker']]['name'])
+    return moved
+
+
 def read_forms_again(state):
     """Forms waiting for you whose link is not one their reply named: read that saved reply once more, as the rules for
     finding the form in it get better. Returns what was found, as {ref, broker, form, named}."""
