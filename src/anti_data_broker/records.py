@@ -26,6 +26,12 @@ def log(request, text):
     request.setdefault('log', []).append(clock.day(clock.now()) + '  ' + text)
 
 
+def drop_confirm(request):
+    """Their link or code to confirm your email with is no use any more."""
+    for old in ('verify_link', 'verify_code'):
+        request.pop(old, None)
+
+
 def form_waiting(request):
     return request['state'] == 'form' or request['state'] == 'draft' and request.get('via') == 'form'
 

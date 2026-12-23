@@ -92,11 +92,13 @@ The bookmark holds your name, emails, place and the request texts, and sends the
 
 ### Email Confirmation Tool
 
-Some brokers email you a link to **confirm your email** before they act. The **Email Confirmation Tool** (press the Confirm Your Email tile) takes you through them one at a time, newest first, as these links can expire:
+Some brokers email you a link, or a code to type in, to **confirm your email** before they act. The **Email Confirmation Tool** (press the Confirm Your Email tile) takes you through them one at a time, newest first, as these links can expire:
 
 1. It shows who the email came from, its subject and which website its link goes to. Press **Open Confirmation Link**; it opens in your own browser. The program never clicks these links itself.
 2. Finish on their page. Some have one more button to press.
 3. Come back and press **I Confirmed It**. The next one comes up.
+
+If they sent a code, the tool shows the code instead. Type it into the page where you filled in their form, so keep that page open: codes often work for only 30 minutes. If it is too late, fill in their form again.
 
 **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, the tool shows no link: open the email and check it yourself.
 

@@ -520,7 +520,7 @@ def after_bounce(state, request):
         request.update(state='form', via='form', body=templates.form_text(person.need_profile(state), request['law'], request['ref']))
     else:
         request['state'] = 'bounced'
-        for old in ('via', 'verify_link', 'before_verify'):
+        for old in ('via', 'verify_link', 'verify_code', 'before_verify'):
             request.pop(old, None)
 
 

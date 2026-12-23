@@ -194,6 +194,16 @@ class LookupMailboxTests(FdbCase):
         storage.save(self.state)
         self.assertEqual(dashboard.snapshot()['confirms'], [])
 
+    def test_a_code_instead_of_a_link_is_shown_to_type_in(self):
+        body = '<p>To go on with your removal request, type in this one-time code.</p><p>It works for 30 minutes.</p><h1>0412345</h1>'
+        self.read({'INBOX': {b'1': mail('support@formonly-broker.example', 'Your removal request', body, '<c1@x>', html=True)}})
+        self.assertEqual((self.request['state'], self.request['verify_code']), ('verify_email', ['0412345', '30 minutes']))
+        self.assertNotIn('0412345', ' '.join(self.request['log']))
+        storage.save(self.state)
+        self.assertEqual([(e['code'], e['lasts'], e['link']) for e in dashboard.snapshot()['confirms']], [('0412345', '30 minutes', '')])
+        tracker.email_confirmed(self.state, self.request['ref'])
+        self.assertEqual((self.request['state'], self.request.get('verify_code')), ('sent', None))
+
     def test_an_expired_link_after_a_letter_writes_the_letter_again_and_the_dead_link_does_not_come_back(self):
         self.state['brokers']['by-mail'] = {'name': 'Bymail Broker Inc', 'email': 'privacy@' + 'bymail-broker.example', 'website': 'https://bymail-broker.example'}
         request = next(r for r in tracker.prepare(self.state, 50) if r['broker'] == 'by-mail')

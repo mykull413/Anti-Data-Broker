@@ -363,7 +363,7 @@ STATE_NOTES = {
     'draft': 'The letter is written and goes out with the next send (the daily run, or Send waiting letters).',
     'form': 'They take requests only through their own form. It is waiting in the Form Submission Tool.',
     'form_waiting': 'They take requests only through their own form. It is waiting in the Form Submission Tool.',
-    'verify_email': 'They sent a "confirm your email" link to one of your addresses. It is waiting in the Email Confirmation Tool. The program never clicks links for you.',
+    'verify_email': 'They sent a "confirm your email" link or code to one of your addresses. It is waiting in the Email Confirmation Tool. The program never clicks links for you.',
     'sent': 'Your request went out. They have until the due date to answer; the tool chases them if they go quiet.',
     'acknowledged': 'They confirmed they got it, but have not said it is done. The deadline still runs.',
     'answered': 'They made an excuse, such as asking for ID, and the tool answered it. Waiting for them again.',
@@ -461,6 +461,7 @@ def confirm_queue(state, rows):
         mail = next((r for r in reversed(request.get('replies') or []) if r.get('kind') == 'click_link'), {})
         out.append({'ref': row['ref'], 'company': row['company'], 'link': row['verify_link'], 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', ''),
+                    'code': (request.get('verify_code') or ['', ''])[0], 'lasts': (request.get('verify_code') or ['', ''])[1], 'form': formcheck.request_form(state, request) or '',
                     'better': row['better'], 'dead': row['dead'], 'by_form': bool(request.get('via') == 'form' or request.get('before_verify') == 'form')})
     out.sort(key=lambda e: (-e['at'], e['company'].lower()))
     return out
@@ -511,6 +512,7 @@ def snapshot():
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
                      'verify_link': request.get('verify_link', '') if str(request.get('verify_link', '')).lower().startswith('https://') else '',
+                     'verify_code': (request.get('verify_code') or [''])[0],
                      'better': request.get('better_address', ''), 'dead': records.dead_address(state, request) if broker else '',
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', []), 'views': [], 'extra': []})
         rows[-1]['views'], rows[-1]['extra'] = keep.views(request)
@@ -997,8 +999,8 @@ function drawRows(){
       if(r.note)td.append(el('div',{className:'small',textContent:r.note}));
       td.append(el('div',{className:'small',textContent:(r.to?'Email: '+r.to:'No email on record')+(r.queued.length?' · waiting to go: '+r.queued.join(', '):'')}));
       if(r.form){td.append(el('div',{className:'small'},'Form: ',el('a',{href:r.form,target:'_blank',rel:'noopener noreferrer',textContent:r.form})))}
-      if(r.state==='verify_email'&&filter!=='verify_email'){const ok=el('button',{textContent:'I confirmed it'});ok.onclick=e=>{e.stopPropagation();go('confirmed',{ref:r.ref},r.company+': you opened their link and confirmed your email?')};
-        td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:'No safe link on record: open their email yourself.'}),ok));
+      if(r.state==='verify_email'&&filter!=='verify_email'){const ok=el('button',{textContent:'I confirmed it'});ok.onclick=e=>{e.stopPropagation();go('confirmed',{ref:r.ref},r.company+': you confirmed your email with their link or code?')};
+        td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:r.verify_code?'Their code: '+r.verify_code+'. Type it into the page where you filled in their form.':'No safe link on record: open their email yourself.'}),ok));
         if(r.verify_link)td.append(el('div',{className:'small muted',textContent:'Goes to: '+r.verify_link}))}
       td.append(el('div',{className:'loghead',textContent:'Log'}),logLines(r));body.append(el('tr',{className:'detail'},td))}
   }
@@ -1132,19 +1134,22 @@ function confirms(){
   const about=(label,text)=>{if(text)box.append(el('div',{className:'small',style:'overflow-wrap:anywhere'},el('span',{className:'muted',textContent:label+': '}),text))};
   about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
   if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
-  else box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
+  else if(!e.code)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
+  if(e.code)box.append(el('div',{style:'margin:4px 0'},el('span',{className:'muted',textContent:'Their code: '}),el('b',{style:'font-size:1.25em;letter-spacing:.06em',textContent:e.code})),
+    el('div',{className:'small muted',textContent:'Type it into the page where you filled in their form'+(e.lasts?', within '+e.lasts+' of the email':'')+'. Too late, or that page is closed? Fill in the form again, and they send a new code.'}));
   const row=el('div',{className:'row'});
+  if(e.code&&!safe&&/^https?:\/\//i.test(e.form))row.append(el('a',{className:'btn',href:e.form,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Form'}));
   if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:'Open Confirmation Link'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
   if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
   const move=()=>{confirmRef=(todo[at+1]||todo[0]).ref};  // the next one comes up
   const ok=el('button',{textContent:'I Confirmed It'});ok.onclick=()=>{move();go('confirmed',{ref:e.ref})};
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);confirms()};
   const wrong=el('select',{title:"Something's wrong with this link"});wrong.setAttribute('aria-label',wrong.title);
-  for(const [k,label] of [['',"Something's wrong..."],['expired',"The link expired or doesn't work"],...(e.by_form?[['noid','It wants my ID']]:[]),['again','Send it by email instead']])wrong.append(el('option',{value:k,textContent:label}));
+  for(const [k,label] of [['',"Something's wrong..."],['expired',e.code&&!safe?"The code expired or doesn't work":"The link expired or doesn't work"],...(e.by_form?[['noid','It wants my ID']]:[]),['again','Send it by email instead']])wrong.append(el('option',{value:k,textContent:label}));
   wrong.onchange=()=>{const k=wrong.value;wrong.value='';if(!k)return;
     if(k==='again'){const to=askAddress(e);if(to===null)return;return go('again',{ref:e.ref,address:to.trim()},e.company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes with the next send.')}
     if(k==='noid')return byMail(k,e,'they demand ID. Carry on in writing instead?',(command,args,ask)=>go(command,args,e.company+': '+ask));
-    go(k,{ref:e.ref},e.company+(e.by_form?': put its form back in Forms to Fill, so they send a new link?':': send your letter again, so they send a new link? It goes with the next send.'))};
+    go(k,{ref:e.ref},e.company+(e.by_form?': put its form back in Forms to Fill, so they send a new one?':': send your letter again, so they send a new one? It goes with the next send.'))};
   row.append(ok,skip,wrong);box.append(row);
 }
 const DOING={inbox:'Checking your mailbox for replies',send:'Sending your letters',auto:'Running the daily routine',forms:'Getting your forms ready',letters:'Writing your letters',saved:'Reading the emails you saved',brokers:'Updating the broker list'};

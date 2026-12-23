@@ -110,7 +110,7 @@ REPLY_RULES = [
     ('use_form', r'\bto submit (?:a |your )?(?:data )?(?:deletion|privacy|removal) request,? (?:please )?click (?:on )?the following link\b'),
     # Clicking a link counts only when it is to verify or confirm something: "click the link on an ad to opt out" or
     # "use the link below to tell us more" is not a confirmation.
-    ('click_link', r'\b(?:click|follow|open|use) (?:on )?(?:the|this|our) (?:following )?(?:link|button)\b[^.!?]{0,80}\b(?:verif|confirm|validat|activat|continue|proceed)|\b(?:verif|confirm|validat|activat)[a-z]*\b[^.!?]{0,80}\b(?:click|follow|open|use) (?:on )?(?:the|this|our) (?:following )?(?:link|button)\b|\bverification (?:link|code)\b|\b(?:verify|confirm) your e-?mail\b|\b(?:verify|confirm)\b[^.!?]{0,60}\b(?:link|button)\b'),
+    ('click_link', r'\b(?:click|follow|open|use) (?:on )?(?:the|this|our) (?:following )?(?:link|button)\b[^.!?]{0,80}\b(?:verif|confirm|validat|activat|continue|proceed)|\b(?:verif|confirm|validat|activat)[a-z]*\b[^.!?]{0,80}\b(?:click|follow|open|use) (?:on )?(?:the|this|our) (?:following )?(?:link|button)\b|\bverification (?:link|code)\b|\b(?:one[- ]time|validation) (?:pass)?(?:code|pin|password)\b|\b(?:verify|confirm) your e-?mail\b|\b(?:verify|confirm)\b[^.!?]{0,60}\b(?:link|button)\b'),
     ('wants_id', r'\b(?:government[- ]issued|photo id|driver\'?s licen[cs]e|passport|identity document|proof of identity|copy of (?:your )?id|notari[sz]ed)\b'),
     ('wants_details', r'\b(?:(?:would you mind|could you|please|kindly)(?: please)? (?:provid(?:e|ing)(?: us with)?|send(?:ing)?(?: us)?|confirm(?:ing)?) (?:the |your )?|we (?:will )?(?:need|require) your )[^.!?;]{0,70}\b(?:post ?code|postal address)\b'),
     # The direction matters: "we need" and "you provide" ask for details. "You need" and "we provide" offer them.
@@ -489,8 +489,11 @@ NO_RECORD_OF_US += r'|(?:^|(?<=[.!?;:] ))without (?:any |the |this |that |such |
 # Where someone else's agent sends a request is no new address for yours.
 AGENTS_SEND_TO = r'\b(?:authori[sz]ed agent (?:requests?|submissions?)|(?:if you are|as) an authori[sz]ed agent)\b(?:[^.!?;]|\.(?=\w)){0,500}'
 CODE_GIVEN = r'\bverification code\W{1,4}\d{4,10} verified\b'
+# "Use this one-time code to sign in" is about an account, not your request.
+SIGN_IN_CODE = (r'\b(?:sign|log)(?:ging|ing)?[- ]?in\b[^.!?]{0,60}\bone[- ]time (?:pass)?(?:code|pin|password)\b'
+                r'|\bone[- ]time (?:pass)?(?:code|pin|password)\b[^.!?]{0,60}\b(?:sign|log)(?:ging|ing)?[- ]?in\b')
 SET_ASIDE = {'moved': AGENTS_SEND_TO, 'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + ONLY_IF_HELD + '|' + WILL_TELL, 'wants_id': FOR_AGENTS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS, 'refused': NOT_YET + '|' + STILL_OPEN,
-             'no_record': NO_RECORD_OF_US, 'use_form': NEXT_TIME + '|' + POLICY_POINTER + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
+             'no_record': NO_RECORD_OF_US, 'use_form': NEXT_TIME + '|' + POLICY_POINTER + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + SIGN_IN_CODE + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
 SET_ASIDE['suppressed'] = SET_ASIDE['done'] + r'|\bwhether\b[^.!?;]*'
 # "No records match. To complete your request, click the link below": something is left for you to do, so it closes nothing.
 CLICK_TO_FINISH = (r'\bto (?:complete|finish|continue|process) your request\b[^.!?;]{0,80}?\b(?:click|follow|open|use) (?:on )?(?:the|this) (?:following )?(?:link|button)\b'
@@ -852,6 +855,19 @@ def links_of(text, links):
     return links if links is not None else [(url.rstrip('.,;:)]>\''), '') for url in re.findall(r'https://[^\s<>"]+', str(text))]
 
 
+def verify_code(text):
+    """The code a broker sent to type into its page instead of a link to click, and how long they say it works: ('0412345',
+    '30 minutes'), or ('', '')."""
+    flat = ' '.join(str(text).split())
+    for said in re.finditer(r'\b(?:one[- ]time|verification|validation) (?:pass)?(?:code|pin|password)\b', flat, re.I):
+        number = r'(?<![\w#/-])(\d{4,10}|\d{3}[ -]\d{3})(?![\w/-])'
+        found = re.search(number, flat[said.end():said.end() + 160]) or re.search(number + r' is (?:your|the) (?:\w+ ){0,3}$', flat[max(said.start() - 60, 0):said.start()])
+        if found:
+            lasts = re.search(r'\b(?:valid|works?|good|expires?)\b[^.!?]{0,20}\b(\d{1,3} (?:minute|hour|day)s?)\b', flat, re.I)
+            return re.sub(r'\D', '', found.group(1)), lasts.group(1).lower() if lasts else ''
+    return '', ''
+
+
 def verify_link(broker, links):
     """The link to confirm your email, if it is on the broker's own website or a privacy-form service it uses: (link,
     host of a confirm link that goes anywhere else). The tool never opens it; you do, after a look at where it goes."""
@@ -966,7 +982,7 @@ def read_reply(state, ref, text, links=None):
     elif kind == 'use_form' and addresses.form_url(broker) or kind == 'bounced' and formcheck.known_form(state, request):
         # You are right here, so filling their form beats arguing about it by email: the form they named, not just their home page.
         request.update(state='form', via='form', body=templates.form_text(profile, request['law'], ref))
-        request.pop('verify_link', None)
+        records.drop_confirm(request)
         request.pop('before_verify', None)
         # The email's HTML links too: the text they show may be shortened (".../webform/ab12-..."), the link under it is whole.
         link = formcheck.form_link(str(text) + ''.join('\n' + url for url, _ in links or []), broker, person.for_broker(profile, broker), ref) if kind == 'use_form' else ''  # a link carrying your per-broker address is yours alone too
@@ -986,12 +1002,14 @@ def read_reply(state, ref, text, links=None):
             link, elsewhere = request['verify_link'], ''
         if request['state'] != 'verify_email':  # what it goes back to once you confirm
             request['before_verify'] = request['state']
-        request.update(state='verify_email', verify_link=link)
-        records.log(request, 'They want you to confirm your email' + (' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
-        result['meaning'] = ('They want you to confirm your email before they act. This tool never clicks links for you. ' + (
+        code, lasts = verify_code(theirs)
+        request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [])
+        records.log(request, 'They want you to confirm your email' + (' (with a code to type into their page)' if code else ' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
+        result['meaning'] = ('They want you to confirm your email before they act. ' + ('They sent a code, not a link: ' + code + (', good for ' + lasts if lasts else '') +
+            '. Type it into the page where you filled in their form, then press "I confirmed it".' if code and not link else 'This tool never clicks links for you. ' + (
             'The link goes to their own website: open it from the dashboard ("Confirm Your Email"), then press "I confirmed it".' if link else
             'Its link goes to ' + elsewhere + ', which is not their website, so it was not kept. Open the email yourself and check where it really goes before you click.' if elsewhere else
-            'No link to their website was found in it. Open the email yourself, and click only a link that goes to their website.'))
+            'No link to their website was found in it. Open the email yourself, and click only a link that goes to their website.')))
         result['verify_link'] = link
     elif kind == 'bounced':
         formcheck.after_bounce(state, request)
@@ -1002,12 +1020,12 @@ def read_reply(state, ref, text, links=None):
         if result['answer']:
             result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
                                   ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
-        for old in ('verify_link', 'before_verify', 'before_refusal'):
+        for old in ('verify_link', 'verify_code', 'before_verify', 'before_refusal'):
             request.pop(old, None)
     elif kind == 'received':
         if request['state'] in ('sent', 'verify_email'):  # after "confirm your email", "received" says it went through
             request['state'] = 'acknowledged'
-            request.pop('verify_link', None)
+            records.drop_confirm(request)
             request.pop('before_verify', None)
     elif kind in templates.ANSWERS:
         if kind in request['answers'] or 'final_notice' in request['answers']:

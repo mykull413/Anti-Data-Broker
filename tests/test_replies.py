@@ -805,6 +805,16 @@ class ReplyTests(FdbCase):
         self.assertEqual(replies.classify('Your request has been completed.'), 'done')
         self.assertEqual(replies.classify('Your record has been added to our suppression list.'), 'done')
 
+    def test_a_code_to_type_in_is_found(self):
+        for text, code in {
+            'Here is your one-time code, valid for 30 minutes .\n\n0412345\n\nNot you? Ignore this mail.': ('0412345', '30 minutes'),
+            'Your verification code is 123 456. It expires in 1 hour.': ('123456', '1 hour'),
+            '98765432 is your one-time passcode.': ('98765432', ''),
+            'We sent a verification code. See case #20261234 or form 12-34567.': ('', ''),
+            'Please click the link below to verify your email. 12345 Main Street': ('', ''),
+        }.items():
+            self.assertEqual(replies.verify_code(text), code, text)
+
     def test_wordings_both_projects_misread(self):
         for text, kind in {
             'We can confirm that we do not have any personal data in our systems which matches the personal data provided. Please visit our privacy policy for more information about our practices.': 'no_record',
@@ -812,6 +822,8 @@ class ReplyTests(FdbCase):
             'Email is not one of our designated methods for submitting privacy requests, and we are unable to process requests received this way. Please resubmit your request.': 'use_form',
             'Your request is confirmed as completed and your information has been added to our suppression list. Your answers: Email you@example.com Verification code 12345678 verified on: 2026/12/01': 'done',
             'Below is a verification code that you will need to submit your request: 12345678': 'click_link',
+            'To go on with your removal request, type in this one-time code. It works for 30 minutes. 0412345': 'click_link',
+            'Use this one-time code to sign in to your account: 412345': 'unclear',
             'Thank you for your request. Our team is reviewing it. Failure to provide a state of residence will result in our denying the request because we are unable to verify your eligibility.': 'received',
             'Thank you for your request. If you have not provided us with your state of residence, we will be unable to process your request.': 'received',
             'We are unable to process your request.': 'refused',

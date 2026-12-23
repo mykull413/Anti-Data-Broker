@@ -296,7 +296,7 @@ def not_listed(state, ref):
         raise errors.Oops(broker['name'] + ': this request is already closed (' + STATE_WORDS[request['state']] + ').')
     records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
     request.pop('via', None)
-    request.pop('verify_link', None)
+    records.drop_confirm(request)
     request['state'] = 'no_record'
     records.log(request, 'You searched their site and found no listing of yours: closed.')
     return broker['name'] + ': closed as not holding you. Nothing more goes to them for it. If your listing turns up later, undo this from User log on the dashboard.'
@@ -413,7 +413,7 @@ def email_confirmed(state, ref):
     # its form has had the form sent in (their confirmation mail says so), so it now waits on them.
     before = request.pop('before_verify', 'sent')
     request['state'] = before if before in ('acknowledged', 'answered') else 'sent'
-    request.pop('verify_link', None)
+    records.drop_confirm(request)
     if before == 'form':
         request['via'] = 'form'
         records.log(request, 'Form submitted (they asked you to confirm your email).')
@@ -435,7 +435,7 @@ def link_expired(state, ref):
         said = name + ': its form is ' + pages.forms_place() + ' again. Submit it once more, and they send a new link.'
     else:
         said = write_again(state, ref) + ' They should then send a new link.'
-    request.pop('verify_link', None)
+    records.drop_confirm(request)
     request.pop('before_verify', None)
     records.log(request, 'Their confirm link expired or did not work: asking again.')
     return said
