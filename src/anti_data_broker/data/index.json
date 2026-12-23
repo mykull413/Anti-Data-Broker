@@ -6,7 +6,7 @@
   },
   "more_brokers.json": {
    "kind": "reported",
-   "sha256": "4d79e94c96cc54e1c3742801ed677dc4b13d816f13a462a29da37c993ba4e833"
+   "sha256": "2264e7579f6271a612526b512ffdaf95fe365e24987592f904c19d1f378f8bf8"
   },
   "our_brokers.json": {
    "kind": "reported",
@@ -17,5 +17,5 @@
    "sha256": "4cc6784425e1ae6efe6780f6819cac2dd03a27337e5af484f46cbee24781939b"
   }
  },
- "version": "2026-12-23T01:43:37Z"
+ "version": "2026-12-23T02:49:22Z"
 }

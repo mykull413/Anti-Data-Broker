@@ -383,8 +383,8 @@
    "name": "eGENTIC GmbH",
    "email": "info@egentic.com",
    "website": "https://www.egentic.com",
-   "evidence": "https://www.egentic.com/",
-   "checked": "2026-12-02"
+   "evidence": "https://www.egentic.com/privacy-policy/",
+   "checked": "2026-12-21"
   },
   {
    "name": "Elenchi Telefonici S.r.l.",
@@ -1030,7 +1030,7 @@
    "website": "https://www.thetradedesk.com",
    "rights_url": "https://submit-irm.trustarc.com/services/validation/short/d9f1fb99/?brandId=9cbf55ca-6676-48dc-8e9f-ff1f056f80a5",
    "evidence": "https://www.thetradedesk.com/legal/privacy",
-   "checked": "2026-12-02"
+   "checked": "2026-12-21"
   },
   {
    "name": "Adress.se",
@@ -1146,7 +1146,7 @@
    "only": [
     "eu"
    ],
-   "checked": "2026-12-02"
+   "checked": "2026-12-21"
   },
   {
    "name": "Justdial",
@@ -1204,7 +1204,7 @@
    "name": "Alumni US",
    "website": "https://alumnius.net",
    "rights_url": "https://alumnius.net/opt-out",
-   "evidence": "https://alumnius.net/",
+   "evidence": "https://alumnius.net/opt-out",
    "only": [
     "california",
     "new_jersey",
@@ -1227,7 +1227,7 @@
     "tennessee",
     "us_other"
    ],
-   "checked": "2026-12-04"
+   "checked": "2026-12-21"
   },
   {
    "name": "CourtRec.com",
@@ -1657,7 +1657,7 @@
     "tennessee",
     "us_other"
    ],
-   "checked": "2026-12-04"
+   "checked": "2026-12-21"
   },
   {
    "name": "NKReeGer.com",
@@ -1715,7 +1715,7 @@
     "tennessee",
     "us_other"
    ],
-   "checked": "2026-12-05"
+   "checked": "2026-12-21"
   },
   {
    "name": "BayParcels.com",
@@ -1826,7 +1826,7 @@
     "tennessee",
     "us_other"
    ],
-   "checked": "2026-12-05"
+   "checked": "2026-12-21"
   },
   {
    "name": "Fastbase",
@@ -1995,8 +1995,8 @@
    "email": "privacy@sprouts.ai",
    "website": "https://sprouts.ai",
    "evidence": "https://sprouts.ai/privacy-policy",
-   "checked": "2026-12-05",
-   "business": true
+   "business": true,
+   "checked": "2026-12-21"
   },
   {
    "name": "Classmates.com",
@@ -2430,7 +2430,7 @@
     "tennessee",
     "us_other"
    ],
-   "checked": "2026-12-14"
+   "checked": "2026-12-21"
   },
   {
    "name": "Wyty",
@@ -2466,7 +2466,7 @@
    "website": "https://www.zlookup.com",
    "rights_url": "https://www.zlookup.com/opt_out",
    "evidence": "https://www.zlookup.com/opt_out",
-   "checked": "2026-12-14"
+   "checked": "2026-12-21"
   },
   {
    "name": "Leadit Online Nordic AB",
@@ -3722,7 +3722,15 @@
   "Todotest (Autoinet Interactivo, S.L.)",
   "LeadGo (Vidika Martech Agency, S.L.U.)",
   "TapTap Digital, S.L.",
-  "inAtlas (Intelligent Atlas, S.L.)"
+  "inAtlas (Intelligent Atlas, S.L.)",
+  "Sulekha",
+  "IndiaMART",
+  "CIB Nepal",
+  "Nepal Yellow Pages",
+  "NepalYP (Nepal Business Directory)",
+  "BizDire Nepal",
+  "NepaIndex",
+  "Birauta.com"
  ],
  "dead": {
   "americantresurytaxsolutions@gmail.com": "Checked 2026-11-29. Gmail answers 550 5.1.1: the account does not exist. Texas lists it for American Treasury Tax Solutions; see \"found\".",
