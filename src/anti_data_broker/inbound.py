@@ -105,14 +105,46 @@ def names_it(name, full, writer):
     return says(name.replace(' ', '.')) or (says(short) if ' ' in short else [w for w in core_name(writer).split() if w not in DESK_WORDS] == [short])
 
 
-def named_request(state, sent, full, writer=''):
+def names_their_site(broker, written):
+    """Whether what a mail says or links to carries the broker's own domain ("questions? see acme.example")."""
+    theirs = {d for d in formcheck.their_domains(broker) if d not in SHARED_MAIL and not under_any(d, formcheck.FORM_HOSTS)}
+    return any(re.search(r'(?<![a-z0-9-])' + re.escape(d) + r'(?![a-z0-9-]|\.[a-z0-9])', written) for d in theirs)
+
+
+def signed_short(name, writer):
+    """Whether mail is signed with the first words of this broker's name alone: "Acme-Privacy" for "Acme Brand Solutions"."""
+    words = [w for w in core_name(writer).split() if w not in DESK_WORDS]
+    return len(' '.join(words)) >= 4 and name.split()[:len(words)] == words
+
+
+def fresh_forms(state, sent):
+    """The open requests whose form you sent, or opened from the dashboard, in the last three days: a mail asking you to
+    confirm it may come from any company that runs the form for them."""
+    opened, oldest, out = state.get('form_opened') or {}, clock.now() - FORM_FRESH, {}
+    for ref, request in sent.items():
+        went = [keep.day_seconds(line[:10]) for line in request.get('log', []) if re.search(r'\bform submitted\b', line, re.I)]
+        if request['state'] not in CLOSED and (went and (went[-1] or 0) >= oldest - clock.DAY or opened.get('ref') == ref and opened.get('at', 0) >= oldest):
+            out[ref] = request
+    return out
+
+
+# The subject of a mail that asks about a request you just made, whoever sent it.
+FORM_SUBJECT = re.compile(r'verif|confirm|validat|passcode|\bcode\b|\b(?:privacy|data|dsar|dsr|consumer|deletion|delete|removal|opt[- ]?out|your|rights) (?:\w+ )?request|\brequest (?:id|received|submitted)', re.IGNORECASE)
+
+
+def named_request(state, sent, full, writer='', written=''):
     """The one open request whose broker this mail names, or ''. Mail from a shared form service names its client.
-    `writer` is the name it is signed with ("The El Toro Privacy Team")."""
+    `writer` is the name it is signed with ("The El Toro Privacy Team"), `written` what it says, without its headers: when
+    no broker is named in full, their own web address there counts, or a form just sent and the first words of the name."""
     found, open_refs = set(), [ref for ref, request in sent.items() if request['state'] not in CLOSED]
     for ref in open_refs:
         name = core_name((state['brokers'].get(sent[ref]['broker']) or {}).get('name', ''))
         if names_it(name, full, writer):
             found.add(ref)
+    if not found:
+        found = {ref for ref in open_refs if names_their_site(state['brokers'][sent[ref]['broker']], written)}
+    if not found:
+        found = {ref for ref in fresh_forms(state, sent) if signed_short(core_name(state['brokers'][sent[ref]['broker']]['name']), writer)}
     # One company listed twice under two names (two state registries), both sent to one form: the mail names
     # only one of them, yet may be about either.
     named = set(found)
@@ -506,7 +538,9 @@ def identify(state, sent, ref, how, raw, fallback):
         if not ref and fallback:
             ref, how = fallback, 'domain'
         if not ref and how == 'service':
-            ref = named_request(state, sent, full, email.utils.parseaddr(str(message['From'] or ''))[0])
+            ref = named_request(state, sent, full, email.utils.parseaddr(str(message['From'] or ''))[0], body.lower())
+        if not ref and how == 'form':
+            ref = named_request(state, fresh_forms(state, sent), full, email.utils.parseaddr(str(message['From'] or ''))[0], body.lower())
     if how == 'linked':  # it may quote another of your requests: that one, then
         quoted = [r for r in re.findall(r'req-[0-9a-f]{8}', full) if r in sent]
         if quoted and ref not in quoted:
@@ -603,7 +637,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
         return None
     note['ident'] = ident
     seen.add(ident)  # downloaded once, read once: a bounce of other mail, or of an old address, is not fetched again
-    if not ref and how == 'service' and not bounce and recent(message):
+    if not ref and how in ('service', 'form') and not bounce and recent(message):
         seen.discard(ident)  # looked at again: the form it answers may not be marked submitted yet, so nothing matched
     if not ref or left_alone(state, sent[ref]['broker'], ident):
         return None
@@ -669,6 +703,15 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
                            for said in (state.get('also_from') or {}).get(sent[ref]['broker'], ()))
     if bounce or addresses.plain_domain(sender) and theirs:
         return replies.read_reply(state, ref, text, links=links_in(message))
+    if how == 'form':
+        if plainly == 'click_link' and addresses.plain_domain(sender):
+            # You just sent this broker's form, and the mail names them and asks you to confirm: shown to you as that. It
+            # settles nothing, and its link is offered only when it goes to their site or a privacy-form service.
+            result = replies.read_reply(state, ref, text, links=links_in(message))
+            result['meaning'] += ' It came from ' + sender + ', which I do not know, but it names them and came just after you filled in their form.'
+            return result
+        if not re.search(ABOUT_PRIVACY, text, re.I):
+            return None
     return {'ref': ref, 'broker': broker['name'], 'kind': 'stranger', 'answer': None, 'sender': sender, 'subject': addresses.printable(message['Subject'])[:200],
             'meaning': 'A reply came from ' + (sender or 'an unknown address') + ', which is not the broker\'s own address, so I changed nothing. Read it yourself; if it is theirs, '
                        'press "It\'s theirs" in the dashboard box "Link Unknown Sender", and the tool reads it and counts that sender as theirs from then on.'}
@@ -773,9 +816,9 @@ def reading_context(state):
     mine = {address.lower() for address in person.own_emails(profile)}
     sent = {ref: r for ref, r in state['requests'].items() if r['sent_at'] and r['state'] != 'draft'}
     domains = {}
-    # A form you have not marked submitted counts only once you linked an address to its broker.
+    # A form you have not marked submitted counts only once you linked an address to its broker, or just after you opened it.
     unmarked = {ref: r for ref, r in state['requests'].items() if ref not in sent and records.form_waiting(r)
-                and any('@' in said for said in (state.get('also_from') or {}).get(r['broker'], ()))}
+                and (any('@' in said for said in (state.get('also_from') or {}).get(r['broker'], ())) or ref in fresh_forms(state, {ref: r}))}
     for ref, request in sent.items():
         broker = state['brokers'][request['broker']]
         found = {addresses.email_domain(broker.get('email'))}
@@ -788,14 +831,14 @@ def reading_context(state):
                 domains.setdefault(domain, []).append(ref)
     sent.update(unmarked)
     by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
-    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked_senders(state, sent), 'by_id': by_id, 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
+    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
 
 
 def choose(ctx, head, arrived, quotes_ref, lookup):
     """Whether a message is about your requests, from its headers: (ref, how, fallback), or None. `arrived` is when it
     came, in seconds, or None. Most precise first: a reference in the subject, a reply to one of your letters, a bounce,
     an address you linked to a broker, the domain of a broker with an open request that no other open request shares (from the day before its letter went
-    out), a privacy-form service, and last a reference quoted in the text."""
+    out), a privacy-form service, mail that sounds like an answer to a form you just sent, and last a reference quoted in the text."""
     sent, sender = ctx['sent'], addresses.sender(head['From'])
     ident = (head['Message-ID'] or '').strip()
     if ident in ctx['seen'] and (ctx.get('earlier') is None or keep.key(ident) in ctx['earlier']) or yours(ctx['profile'], ctx['mine'], sender):
@@ -816,6 +859,8 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
         return refs[0], 'domain', None
     if form_service(sender):  # OneTrust and the like write for many brokers: the mail names which
         return None, 'service', None
+    if ctx.get('fresh') and FORM_SUBJECT.search(str(head['Subject'] or '')) and (not arrived or arrived >= clock.now() - FORM_FRESH - clock.DAY):
+        return None, 'text' if quotes_ref else 'form', None  # read for the broker it names
     if quotes_ref:
         return None, 'text', None
     return None
@@ -856,7 +901,7 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     status, found_ids = box.search(None, 'SINCE', imap_day(first)) if sent else ('OK', [b''])
     numbers = (found_ids[0] or b'').split() if status == 'OK' and found_ids else []
     wanted = []
-    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'seen': seen, 'earlier': keep.earlier(state),
+    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'fresh': fresh_forms(state, sent), 'seen': seen, 'earlier': keep.earlier(state),
            'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}
     # Mail that carries a reference only in its text: a privacy service's "your request is complete" quotes it there.
     try:

@@ -189,7 +189,7 @@ Forms give brokers the address they already know you by, so their replies often 
 
 Setup can read those addresses too, each with its own app password or through Thunderbird. It only looks: nothing is ever sent from those addresses, and nothing in them is moved, deleted or marked as read. It reads the inbox and the spam folder.
 
-- A **"confirm your email"** reply shows as **Confirm Your Email**. The [Email Confirmation Tool](#email-confirmation-tool) takes you through them. The program never clicks links itself. A link that goes somewhere other than the broker's own site, or the privacy-form service it uses, is not kept.
+- A **"confirm your email"** reply shows as **Confirm Your Email**. For three days after you open or submit a form, the program looks for this mail from any sender, as many brokers have another company run their form. It counts only when it names that broker. The [Email Confirmation Tool](#email-confirmation-tool) takes you through them. The program never clicks links itself. A link that goes somewhere other than the broker's own site, or the privacy-form service it uses, is not kept.
 - A **"your data is deleted"** or **"we have nothing on you"** reply updates the request, as with letters.
 - **Your email addresses**, in **Your info and data** on the dashboard, shows when each was last read, or what went wrong.
 

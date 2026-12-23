@@ -684,6 +684,64 @@ class InboxTests(FdbCase):
         found = inbound.place_message(self.state, self.raw_mail(sender, 'Verify your email', page, '<svc-6@x.example>', markup=True))
         self.assertEqual(found['ref'], two['ref'])
 
+    def form_mail(self, company='groupleads-site.example', signed='Group-Privacy', ident='<any-1@x.example>', link='https://groupleads-site.example/confirm?t=1',
+                  subject='Verify your email for a new privacy request', says='Before we proceed, please confirm that you submitted this request.'):
+        page = ('<p>Email Verification</p><p>We have received a privacy request. ' + says + ' <a href="' + link + '">Confirm</a></p>'
+                '<p>Questions? Write to privacy_office@' + company + '.</p>')
+        return self.raw_mail(signed + ' <no-reply@' + 'unknown-vendor.example.net>', subject, page, ident, markup=True)
+
+    def test_a_confirm_email_from_any_company_that_runs_their_form(self):
+        one, two = self.two_requests()
+        two['via'] = 'form'
+        site = self.state['brokers'][two['broker']]
+        site['website'] = 'groupleads-site.example'
+        self.assertIsNone(inbound.place_message(self.state, self.form_mail()), 'no form went in lately')
+        two['log'].append(clock.day(clock.now()) + '  Form submitted. They have until later.')
+        ctx = inbound.reading_context(self.state)
+        head = lambda subject: {'From': 'X <no-reply@' + 'unknown-vendor.example.net>', 'Subject': subject, 'Message-ID': '<n@x>', 'In-Reply-To': '', 'References': ''}
+        self.assertEqual(inbound.choose(ctx, head('Verify your email'), None, False, True), (None, 'form', None))
+        self.assertIsNone(inbound.choose(ctx, head('Our winter sale'), None, False, True))
+        # Someone else's: names no broker of yours. Nothing changes.
+        self.assertIsNone(inbound.place_message(self.state, self.form_mail('someone-else.example', 'Someone Else', '<any-2@x.example>', 'https://someone-else.example/confirm')))
+        # Not a request to confirm: shown to you, never acted on.
+        done = self.form_mail(ident='<any-3@x.example>', subject='Your privacy request', says='We have deleted your personal information.')
+        self.assertNotEqual((inbound.place_message(self.state, done) or {}).get('kind'), 'done')
+        self.assertEqual(two['state'], 'sent')
+        # Its link to an unknown site is not offered; one to theirs is.
+        found = inbound.place_message(self.state, self.form_mail(ident='<any-4@x.example>', link='https://track.unknown-vendor.example.net/confirm'))
+        self.assertEqual((found['ref'], two['state'], two['verify_link'], one['state']), (two['ref'], 'verify_email', '', 'sent'))
+        self.assertIn('which I do not know', found['meaning'])
+        inbound.place_message(self.state, self.form_mail(ident='<any-5@x.example>'))
+        self.assertEqual(two['verify_link'], 'https://groupleads-site.example/confirm?t=1')
+
+    def test_a_forged_one_changes_nothing(self):
+        one, two = self.two_requests()
+        two['via'] = 'form'
+        self.state['brokers'][two['broker']]['website'] = 'groupleads-site.example'
+        two['log'].append(clock.day(clock.now()) + '  Form submitted.')
+        failed = b'Authentication-Results: mx.example.com; dkim=fail; spf=fail; dmarc=fail header.from=unknown-vendor.example.net\n' + self.form_mail()
+        self.assertEqual(inbound.place_message(self.state, failed)['kind'], 'unconfirmed')
+        self.assertEqual(two['state'], 'sent')
+
+    def test_a_form_opened_but_not_marked_submitted_counts_too(self):
+        one, two = self.two_requests()
+        two.update(state='form', via='form', sent_at=None)
+        self.state['brokers'][two['broker']]['website'] = 'groupleads-site.example'
+        formfill.form_opened(self.state, two['ref'])
+        self.assertEqual(inbound.place_message(self.state, self.form_mail())['kind'], 'click_link')
+        self.assertEqual(two['state'], 'verify_email')
+
+    def test_a_form_services_mail_that_gives_only_their_web_address_or_short_name(self):
+        one, two = self.two_requests()
+        two['via'] = 'form'
+        self.state['brokers'][two['broker']].update(name='Zephyrine Brand Solutions, Inc.', website='groupleads-site.example')
+        mail = lambda ident, **more: self.form_mail(ident=ident, **more).replace(b'unknown-vendor.example.net', b'bigid.cloud')
+        self.assertEqual(inbound.place_message(self.state, mail('<b-1@x>'))['ref'], two['ref'])
+        two['state'] = 'sent'
+        self.assertIsNone(inbound.place_message(self.state, mail('<b-2@x>', company='x.example', signed='Zephyrine-Privacy', link='https://a.bigidprivacy.cloud/confirm')))
+        two['log'].append(clock.day(clock.now()) + '  Form submitted.')
+        self.assertEqual(inbound.place_message(self.state, mail('<b-3@x>', company='x.example', signed='Zephyrine-Privacy', link='https://a.bigidprivacy.cloud/confirm'))['ref'], two['ref'])
+
     def test_a_broker_listed_under_its_web_address_is_known_by_its_name(self):
         named = lambda name, text, writer='': inbound.names_it(inbound.core_name(name), text.lower(), writer)
         self.assertTrue(named('Blue Barn.com, LLC', 'Dear Avery, the Blue Barn team'))
