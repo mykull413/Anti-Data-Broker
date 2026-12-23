@@ -88,12 +88,30 @@ def core_name(name):
     return ' '.join(words)
 
 
-def named_request(state, sent, full):
-    """The one open request whose broker this mail names, or ''. Mail from a shared form service names its client."""
+WEB_ENDING = re.compile(r' (?:com|net|org|io|ai|co)$')
+DESK_WORDS = {'the', 'team', 'privacy', 'data', 'protection', 'office', 'support', 'rights', 'requests', 'request', 'compliance', 'legal', 'from', 'at', 'noreply', 'reply', 'no'}
+
+
+def names_it(name, full, writer):
+    """Whether mail names this broker. One listed under its web address ("El Toro.com, LLC") signs as "El Toro": its name
+    without the ending counts too. When only one word is left ("Information.com"), which any mail may use, the mail must
+    be signed with just that ("Information Privacy Team") or carry the web address."""
+    says = lambda words: bool(re.search(r'(?<![a-z0-9])' + re.escape(words) + r'(?![a-z0-9])', full))
+    if len(name) >= 4 and says(name):
+        return True
+    short = WEB_ENDING.sub('', name)
+    if short == name:
+        return False
+    return says(name.replace(' ', '.')) or (says(short) if ' ' in short else [w for w in core_name(writer).split() if w not in DESK_WORDS] == [short])
+
+
+def named_request(state, sent, full, writer=''):
+    """The one open request whose broker this mail names, or ''. Mail from a shared form service names its client.
+    `writer` is the name it is signed with ("The El Toro Privacy Team")."""
     found, open_refs = set(), [ref for ref, request in sent.items() if request['state'] not in CLOSED]
     for ref in open_refs:
         name = core_name((state['brokers'].get(sent[ref]['broker']) or {}).get('name', ''))
-        if len(name) >= 4 and re.search(r'(?<![a-z0-9])' + re.escape(name) + r'(?![a-z0-9])', full):
+        if names_it(name, full, writer):
             found.add(ref)
     # One company listed twice under two names (two state registries), both sent to one form: the mail names
     # only one of them, yet may be about either.
@@ -488,7 +506,7 @@ def identify(state, sent, ref, how, raw, fallback):
         if not ref and fallback:
             ref, how = fallback, 'domain'
         if not ref and how == 'service':
-            ref = named_request(state, sent, full)
+            ref = named_request(state, sent, full, email.utils.parseaddr(str(message['From'] or ''))[0])
     if how == 'linked':  # it may quote another of your requests: that one, then
         quoted = [r for r in re.findall(r'req-[0-9a-f]{8}', full) if r in sent]
         if quoted and ref not in quoted:
@@ -538,6 +556,13 @@ def left_alone(state, key, ident):
     return True
 
 
+def recent(message, days=30):
+    try:
+        return email.utils.parsedate_to_datetime(str(message['Date'])).timestamp() > clock.now() - days * clock.DAY
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return False
+
+
 def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, lookup, note):
     found = identify(state, sent, ref, how, raw, fallback)
     message, sender, part, body, ident, full, bounce, ref, how = (found[k] for k in ('message', 'sender', 'part', 'body', 'ident', 'full', 'bounce', 'ref', 'how'))
@@ -545,6 +570,8 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
         return None
     note['ident'] = ident
     seen.add(ident)  # downloaded once, read once: a bounce of other mail, or of an old address, is not fetched again
+    if not ref and how == 'service' and not bounce and recent(message):
+        seen.discard(ident)  # looked at again: the form it answers may not be marked submitted yet, so nothing matched
     if not ref or left_alone(state, sent[ref]['broker'], ident):
         return None
     broker = state['brokers'][sent[ref]['broker']]

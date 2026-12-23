@@ -1,6 +1,7 @@
 """Reading replies from the person's own mailbox, through a stand-in IMAP server."""
 
 import contextlib
+import email.utils
 import imaplib
 import io
 import json
@@ -682,6 +683,34 @@ class InboxTests(FdbCase):
         self.state['form_opened']['at'] -= 10 * clock.DAY
         found = inbound.place_message(self.state, self.raw_mail(sender, 'Verify your email', page, '<svc-6@x.example>', markup=True))
         self.assertEqual(found['ref'], two['ref'])
+
+    def test_a_broker_listed_under_its_web_address_is_known_by_its_name(self):
+        named = lambda name, text, writer='': inbound.names_it(inbound.core_name(name), text.lower(), writer)
+        self.assertTrue(named('Blue Barn.com, LLC', 'Dear Avery, the Blue Barn team'))
+        self.assertFalse(named('Blue Barn.com, LLC', 'Dear Avery, the Blue Barrel team'))
+        self.assertTrue(named('Barnlist.com, Inc.', 'Dear Avery', 'The Barnlist Privacy Team'))
+        self.assertTrue(named('Barnlist.com, Inc.', 'write to help@' + 'barnlist.com'))
+        # One ordinary word is in any such mail: it counts only as the whole name it is signed with.
+        self.assertFalse(named('INFORMATION.COM, LLC', 'your personal information', 'Acme Information Team'))
+        self.assertFalse(named('Lob.com, Inc.', 'a lob of data', 'Acme'))
+        self.assertFalse(named('Acme Data, Inc.', 'acme'))
+
+    def test_a_privacy_service_mail_that_matches_nothing_yet_is_read_again(self):
+        # The form went in, but its request is not marked submitted and never had a letter: the mail must not be lost.
+        one, two = self.two_requests()
+        two.update(state='draft', via='form', sent_at=0)
+        page = '<p>Group Leads</p><p>Please confirm your email address to submit your privacy request: <a href="https://privacyportal.' + 'onetrust.com/confirm?t=1">Confirm</a></p>'
+        now = email.utils.formatdate(clock.now())
+        dated = lambda when, ident: b'Date: ' + when.encode() + b'\n' + self.raw_mail('Group Leads Privacy <no-reply@m.' + 'onetrust.com>', 'Verify your email', page, ident, markup=True)
+        self.assertIsNone(inbound.place_message(self.state, dated(now, '<svc-7@x.example>')))
+        self.assertNotIn('<svc-7@x.example>', self.state['read'])
+        tracker.mark_sent(self.state, [two['ref']])
+        self.assertEqual(inbound.place_message(self.state, dated(now, '<svc-7@x.example>'))['ref'], two['ref'])
+        self.assertEqual(two['state'], 'verify_email')
+        # One from long ago is let go.
+        self.state['requests'].pop(two['ref'])
+        self.assertIsNone(inbound.place_message(self.state, dated(email.utils.formatdate(clock.now() - 60 * clock.DAY), '<svc-8@x.example>')))
+        self.assertIn('<svc-8@x.example>', self.state['read'])
 
     def test_mail_from_a_domain_you_said_is_theirs_goes_to_their_request(self):
         request = self.sent_request('california')
