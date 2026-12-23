@@ -690,19 +690,19 @@ def do_changes(state):
               + ('  (undone)' if item['undone'] else '  undo ' + item['id'] if item['can_undo'] else '  (changed since: cannot be undone)'))
 
 
-def do_noid(state, ref):
-    result = tracker.form_demands_id(state, ref)
+def do_noid(state, ref, address=''):
+    result = tracker.form_demands_id(state, ref, address)
     print('\n' + result['broker'] + ': ' + result['meaning'])
     if result.get('answer'):
         print('\nYour answer is written and ' + pages.say('on your send page:\n  ', 'goes out with the next send:') + pages.send_page(state) + '\n\n' + result['answer']['body'])
 
 
-def do_notmine(state, ref):
-    do_wall(state, ref, 'not_resident')
+def do_notmine(state, ref, address=''):
+    do_wall(state, ref, 'not_resident', address)
 
 
-def do_wall(state, ref, kind):
-    result = tracker.form_wall(state, ref, kind)
+def do_wall(state, ref, kind, address=''):
+    result = tracker.form_wall(state, ref, kind, address)
     print('\n' + result['broker'] + ': ' + result['meaning'])
     if result.get('answer'):
         print('\nYour answer is written and ' + pages.say('on your send page:\n  ', 'goes out with the next send:') + pages.send_page(state) + '\n\n' + result['answer']['body'])

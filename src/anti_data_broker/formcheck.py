@@ -219,15 +219,19 @@ POLICY_LOOKS = 10  # policy pages read in one go, at most: each is one page fetc
 
 
 def policy_on_page(page, url, broker):
-    """The link to their privacy policy on one of their pages (their home page), on their own site, or ''."""
+    """The link to their privacy policy on one of their pages (their home page), on their own site, or ''. A page of its
+    own for it comes before one it shares, such as terms-privacy-disclaimer."""
+    first = ''
     for found in re.finditer(r'<a\b[^>]*?\bhref\s*=\s*["\']([^"\']+)["\'][^>]*>(.*?)</a\s*>', page, re.IGNORECASE | re.DOTALL):
         link = urllib.parse.urldefrag(urllib.parse.urljoin(url, html.unescape(found.group(1).strip())))[0]
         words = ' '.join(html.unescape(re.sub(r'<[^<>]+>', ' ', found.group(2))).split()).lower()
         host = (urllib.parse.urlsplit(link).hostname or '').lower()
         if link.lower().startswith('https://') and registered_domain(host) in their_domains(broker) and (
                 looks_like_policy(link) or re.search(r'\bprivacy (?:policy|notice)\b', words)):
-            return link
-    return ''
+            if re.search(r'/privacy(?:[-_]?(?:policy|notice|statement))?(?:\.\w+)?/?$', urllib.parse.urlsplit(link).path, re.IGNORECASE):
+                return link
+            first = first or link
+    return first
 
 
 def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):

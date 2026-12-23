@@ -30,6 +30,12 @@ def form_waiting(request):
     return request['state'] == 'form' or request['state'] == 'draft' and request.get('via') == 'form'
 
 
+def dead_address(state, request):
+    """The address on record for this request's broker, if a letter to it bounced and nobody has given another since; else ''."""
+    email = state['brokers'][request['broker']].get('email') or ''
+    return email if email and email.lower() == str(request.get('bounced_to') or '').lower() else ''
+
+
 def queue(state, profile, broker, ref, label, subject, body):
     """Put a follow-up email in the queue and write it as a draft file too."""
     state.setdefault('mail', []).append({'ref': ref, 'label': label, 'subject': subject, 'body': body})

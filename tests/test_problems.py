@@ -2,6 +2,7 @@
 from a form's page, a form that does not work, a site that blocks you, and a broker that has nothing on you."""
 
 import contextlib
+import copy
 import io
 import urllib.error
 
@@ -143,11 +144,50 @@ class ProblemsTest(FdbCase):
         request['form_url'] = 'https://www.broker1.example.com/privacy-policy/'
         self.assertEqual(formwatch.warn_forms(self.state, read=lambda url, whose: page), [])
 
+    def test_a_form_page_without_an_address_leads_to_their_privacy_policy(self):
+        request = self.bounced()
+        dead, read = request['bounced_to'], []
+        pages = {'https://www.broker1.example.com/privacy-request': '<p>Or write to ' + dead + '</p><a href="/terms-privacy-disclaimer/">Privacy Policy</a><a href="/privacy-policy/">Privacy Policy</a>',
+                 'https://www.broker1.example.com/privacy-policy/': '<p>' + dead + ', dmca@broker1.example.com or Dsr@broker1.example.com</p>'}
+        formwatch.find_better_addresses(self.state, read=lambda url, whose: read.append(url) or pages[url])
+        self.assertEqual((read, request['better_address']), (list(pages), 'dsr@broker1.example.com'))
+
+    def test_a_dead_address_is_never_written_to_again(self):
+        request = self.bounced()
+        ref, broker = request['ref'], self.state['brokers'][request['broker']]
+        dead, better = request['bounced_to'], 'dsr@broker1.example.com'
+        self.assertEqual(dashboard.warned(self.state, ref)['dead'], dead)
+        storage.save(self.state)
+        before = storage.load()
+        choices = (('noid',), ('notmine',), ('broken',), ('broken', '--blocked'), ('again',))
+        for words in choices:
+            code, said = self.cli(words[0], ref, *words[1:])
+            self.assertNotEqual(code, 0, words)
+            self.assertEqual(storage.load()['requests'], before['requests'], words)
+        for words in choices:
+            storage.save(copy.deepcopy(before))
+            code, said = self.cli(words[0], ref, better, *words[1:])
+            state = storage.load()
+            self.assertEqual((code, state['requests'][ref]['state'], [i['to'] for i in records.unsent(state)], state['mail']), (0, 'draft', [better], []), (words, said))
+            self.assertEqual(records.dead_address(state, state['requests'][ref]), '')
+            history.undo(state, history.recent(state)[0]['id'])
+            self.assertEqual((state['requests'][ref]['state'], state['brokers'][request['broker']]['email']), ('form', dead), words)
+        with self.assertRaises(errors.Oops) as said:
+            tracker.form_not_for_me(self.state, ref, 'not an address')
+        self.assertIn('not an email address', str(said.exception))
+        request['better_address'] = better
+        with self.assertRaises(errors.Oops) as said:
+            tracker.form_not_for_me(self.state, ref)
+        self.assertIn(better, str(said.exception))
+        self.assertEqual(broker['email'], dead)
+        self.assertEqual(dashboard.arguments('notmine', {'ref': ref, 'address': better}), ['notmine', ref, better])
+        self.assertEqual(dashboard.arguments('broken', {'ref': ref, 'address': better, 'blocked': True}), ['broken', ref, better, '--blocked'])
+
     def test_a_form_that_does_not_work_goes_on_by_email_and_says_so(self):
         request = self.bounced()
         ref = request['ref']
         storage.save(self.state)
-        code, said = self.cli('broken', ref)
+        code, said = self.cli('broken', ref, 'dsr@broker1.example.com')
         self.assertEqual(code, 0, said)
         state = storage.load()
         request = state['requests'][ref]

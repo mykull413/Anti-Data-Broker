@@ -177,10 +177,32 @@ def send_all(state, limit=20, password=None):
     return done
 
 
+def new_address(state, request, address):
+    """Before a request goes on by email: the address the person typed becomes the broker's, and with none typed, one that
+    already bounced is never written to again. Raises before anything is changed."""
+    broker, typed = state['brokers'][request['broker']], str(address or '').strip()
+    if not typed:
+        dead = records.dead_address(state, request)
+        if dead:
+            better = request.get('better_address')
+            raise errors.Oops(broker['name'] + ': ' + dead + ' is dead, as your letter to it bounced. ' + ('Their website gives ' + better + ': use that one' if better else 'Look in their privacy policy for another address')
+                              + ', or press "Ignore" if there is no other way to ask them. Nothing changed.')
+        return
+    found = addresses.clean_email(typed)
+    if not found or found != typed.lower():
+        raise errors.Oops('That is not an email address: ' + typed[:60])
+    if found == person.need_profile(state)['email'].lower():
+        raise errors.Oops('That is your own address. Type the broker\'s.')
+    if found != broker.get('email', '').lower():
+        records.log(request, 'Their address changed from ' + (broker.get('email') or 'none') + ' to ' + found + '.')
+        roster.move(broker, found)
+    request.pop('better_address', None)
+
+
 WALL_WHY = 'takes requests only through a form that demands an identity document'
 
 
-def form_demands_id(state, ref):
+def form_demands_id(state, ref, address=''):
     """Their form wants a photo of your ID. Closing the tab is right, and it is not the end: the request goes on
     in writing, and if they still refuse it goes to the regulator. Refusing to hand over ID is not giving up."""
     profile = person.need_profile(state)
@@ -190,9 +212,10 @@ def form_demands_id(state, ref):
     if not (records.form_waiting(request) or request.get('via') == 'form'):
         raise errors.Oops('That request is not waiting on a form.')
     broker = state['brokers'][request['broker']]
+    new_address(state, request, address)
     profile = person.for_broker(profile, broker)
     records.log(request, 'Their form demands an identity document.')
-    if request['sent_at'] and broker.get('email'):
+    if request['sent_at'] and broker.get('email') and not request.get('bounced_to'):
         # They already have the request by email and sent you to the form: answer the demand as any ID demand.
         return replies.read_reply(state, request['ref'], 'Your form requires a government-issued photo ID.')
     result = {'ref': request['ref'], 'broker': broker['name'], 'kind': 'wants_id', 'answer': None}
@@ -217,13 +240,13 @@ WALLS = {  # why their form cannot be used: what the log says, and the sentence 
 }
 
 
-def form_not_for_me(state, ref):
+def form_not_for_me(state, ref, address=''):
     """Their form is only for residents of somewhere you do not live: it is not yours to fill in, and ticking "I am a
     California resident" would be untrue. The request goes on in writing instead, as one whose form demanded ID."""
-    return form_wall(state, ref, 'not_resident')
+    return form_wall(state, ref, 'not_resident', address)
 
 
-def form_wall(state, ref, kind):
+def form_wall(state, ref, kind, address=''):
     """Their form cannot be used: it is for residents of somewhere else, it does not work, or their site blocks you.
     The request goes on in writing to their privacy address instead, and says why."""
     profile = person.need_profile(state)
@@ -234,11 +257,12 @@ def form_wall(state, ref, kind):
         raise errors.Oops('That request is not waiting on a form.')
     broker = state['brokers'][request['broker']]
     line, why, said = WALLS[kind]
-    if not broker.get('email'):
+    if not broker.get('email') and not str(address or '').strip():
         raise errors.Oops(broker['name'] + ' has no email address on record, and ' + said + '. Find a privacy address on their website and '
                           'use "Write again" with it, or press "Ignore" if there is no other way to ask them. Nothing changed.')
     if kind in request['answers']:
         raise errors.Oops('You already told ' + broker['name'] + ' ' + said + '. Their reply to that is read as usual.')
+    new_address(state, request, address)
     profile = person.for_broker(profile, broker)
     result = {'ref': request['ref'], 'broker': broker['name'], 'kind': kind, 'answer': None}
     records.log(request, line)
@@ -407,15 +431,7 @@ def write_again(state, ref, address=''):
         raise errors.Oops(broker['name'] + ' already answered this request (' + STATE_WORDS[request['state']] + '). Nothing was changed.')
     if request['state'] == 'draft' and request.get('via') != 'form':
         raise errors.Oops(broker['name'] + ': its letter has not gone yet. ' + pages.letter_waits())
-    if str(address or '').strip():
-        found = addresses.clean_email(address)
-        if not found or found != str(address).strip().lower():
-            raise errors.Oops('That is not an email address: ' + str(address)[:60])
-        if found == person.need_profile(state)['email'].lower():
-            raise errors.Oops('That is your own address. Type the broker\'s.')
-        if found != broker.get('email', '').lower():
-            records.log(request, 'Their address changed from ' + (broker.get('email') or 'none') + ' to ' + found + '.')
-            roster.move(broker, found)
+    new_address(state, request, address)
     if not broker.get('email'):
         raise errors.Oops(broker['name'] + ' has no email address on record. Type the address to write to.')
     profile = person.for_broker(person.need_profile(state), broker)

@@ -113,6 +113,7 @@ Some brokers email you a link to **confirm your email** before they act. The **E
 - **Something's wrong...** on each form, pick what happened:
   - **The form doesn't work** or **Their site blocks me**: your request goes by email instead and says so.
   - **It wants my ID** or **It's not for my state**: the same, saying why.
+  - If your letter to them bounced, each of these asks for another address first, and fills in the one found on their website, if any. The dead address is not written to again.
   - **I'm not listed on their site**: closes the request. Undo it from User log if your listing turns up.
   - **Send it by email instead**: type their privacy address.
 

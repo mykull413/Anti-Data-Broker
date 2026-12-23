@@ -37,7 +37,7 @@ COMMANDS = {
     'send': {'limit': INT},
     'auto': {'limit': INT, 'send': FLAG, 'inbox': FLAG},
     'forms': {'limit': INT},
-    'sent': {'ref': REF}, 'noid': {'ref': REF}, 'notmine': {'ref': REF}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'expired': {'ref': REF}, 'opened': {'ref': REF},
+    'sent': {'ref': REF}, 'noid': {'ref': REF, 'address': TEXT}, 'notmine': {'ref': REF, 'address': TEXT}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'expired': {'ref': REF}, 'opened': {'ref': REF},
     'ignore': {'ref': REF, 'text': TEXT}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT}, 'link': {'ref': REF, 'address': TEXT, 'undo': FLAG},
     'skip': {'text': TEXT, 'undo': FLAG},
     'business': {'switch': TEXT}, 'registered': {'switch': TEXT}, 'update': {'switch': TEXT},
@@ -45,7 +45,7 @@ COMMANDS = {
     'theirs': {'ref': REF, 'number': TEXT},
     'reply': {'ref': REF, 'text': TEXT},  # this and 'saved' have no button for now: replies are read from the mailbox
     'again': {'ref': REF, 'address': TEXT}, 'undo': {'text': TEXT},
-    'broken': {'ref': REF, 'blocked': FLAG}, 'notlisted': {'ref': REF},
+    'broken': {'ref': REF, 'address': TEXT, 'blocked': FLAG}, 'notlisted': {'ref': REF},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
     'mailbox': {'address': TEXT, 'how': TEXT},
     'details': {}, 'schedule': {'at': TEXT, 'limit': INT},
@@ -459,7 +459,7 @@ def confirm_queue(state, rows):
         mail = next((r for r in reversed(request.get('replies') or []) if r.get('kind') == 'click_link'), {})
         out.append({'ref': row['ref'], 'company': row['company'], 'link': row['verify_link'], 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', ''),
-                    'by_form': bool(request.get('via') == 'form' or request.get('before_verify') == 'form')})
+                    'better': row['better'], 'dead': row['dead'], 'by_form': bool(request.get('via') == 'form' or request.get('before_verify') == 'form')})
     out.sort(key=lambda e: (-e['at'], e['company'].lower()))
     return out
 
@@ -468,7 +468,7 @@ def warned(state, ref):
     """What was found ahead of you for one form: warnings from its page, and a better address after a bounce."""
     request = state['requests'].get(ref) or {}
     return {'warnings': [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS],
-            'better': request.get('better_address', '')}
+            'better': request.get('better_address', ''), 'dead': records.dead_address(state, request) if request else ''}
 
 
 def stamp():
@@ -509,7 +509,7 @@ def snapshot():
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
                      'verify_link': request.get('verify_link', '') if str(request.get('verify_link', '')).lower().startswith('https://') else '',
-                     'better': request.get('better_address', ''),
+                     'better': request.get('better_address', ''), 'dead': records.dead_address(state, request) if broker else '',
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', []), 'views': [], 'extra': []})
         rows[-1]['views'], rows[-1]['extra'] = keep.views(request)
         if request['state'] in ('answered', 'done', 'no_record') and any(label.startswith('answer-') for label in rows[-1]['queued']):
@@ -940,7 +940,7 @@ function manageBox(company,key,r,ignored){
     ['confirmed','I confirmed my email','you opened their link and confirmed your email?'],['expired',"Their link expired or doesn't work",'ask them again, so they send a new link?']]),
     ...WRONG.filter(([k])=>k==='notlisted'&&can.includes(k)).map(([k,text,ask])=>button(text,()=>run(k,{ref},ask))));
   line('Their form',...some([['checkform','Check what it asks for']]),
-    ...WRONG.filter(([k])=>k!=='notlisted'&&k!=='again'&&can.includes(k)).map(([k,text,ask])=>button(text,()=>run(k==='blocked'?'broken':k,k==='blocked'?{ref,blocked:true}:{ref},ask))));
+    ...WRONG.filter(([k])=>k!=='notlisted'&&k!=='again'&&can.includes(k)).map(([k,text,ask])=>button(text,()=>byMail(k,r,ask,run))));
   if(can.includes('again')){const to=field('address','New privacy email (optional)',r.better);
     line('Letter',to,button('Write again',()=>{const a=to.value.trim();run('again',{ref,address:a},'write the deletion letter again'+(a?', to '+a:'')+'? It goes out with the next send, and their time to answer starts again then.')}))}
   if(can.includes('theirs')){const no=field('number','Their own case number',r.theirs);line('Case number',no,button('Save',()=>run('theirs',{ref,number:no.value.trim()})))}
@@ -1104,7 +1104,7 @@ function queue(){
   opener.onclick=()=>{api('/api/run',{do:'opened',args:{ref:e.ref}}).catch(()=>{})};
   opener.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';
   const done=el('button',{textContent:'Form Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
-  const wrong=wrongMenu(e.ref,e.company,e.better);
+  const wrong=wrongMenu(e);
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{skipped.add(e.ref);queue()};
   row.append(opener,done,skip,wrong);box.append(row);
   if(e.better){const b=el('button',{textContent:'Write again to '+e.better});b.onclick=()=>go('again',{ref:e.ref,address:e.better},e.company+': send your letter by email to '+e.better+' instead? It goes when you press Send.');
@@ -1139,8 +1139,9 @@ function confirms(){
   const wrong=el('select',{title:"Something's wrong with this link"});wrong.setAttribute('aria-label',wrong.title);
   for(const [k,label] of [['',"Something's wrong..."],['expired',"The link expired or doesn't work"],...(e.by_form?[['noid','It wants my ID']]:[]),['again','Send it by email instead']])wrong.append(el('option',{value:k,textContent:label}));
   wrong.onchange=()=>{const k=wrong.value;wrong.value='';if(!k)return;
-    if(k==='again'){const to=prompt('Their privacy email address (leave empty to use the one on record):','');if(to===null)return;return go('again',{ref:e.ref,address:to.trim()},e.company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes with the next send.')}
-    go(k,{ref:e.ref},e.company+(k==='noid'?': they demand ID. Carry on in writing instead?':e.by_form?': put its form back in Forms to Fill, so they send a new link?':': send your letter again, so they send a new link? It goes with the next send.'))};
+    if(k==='again'){const to=askAddress(e);if(to===null)return;return go('again',{ref:e.ref,address:to.trim()},e.company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes with the next send.')}
+    if(k==='noid')return byMail(k,e,'they demand ID. Carry on in writing instead?',(command,args,ask)=>go(command,args,e.company+': '+ask));
+    go(k,{ref:e.ref},e.company+(e.by_form?': put its form back in Forms to Fill, so they send a new link?':': send your letter again, so they send a new link? It goes with the next send.'))};
   row.append(ok,skip,wrong);box.append(row);
 }
 const DOING={inbox:'Checking your mailbox for replies',send:'Sending your letters',auto:'Running the daily routine',forms:'Getting your forms ready',letters:'Writing your letters',saved:'Reading the emails you saved',brokers:'Updating the broker list'};
@@ -1174,13 +1175,20 @@ const WRONG=[['broken',"The form doesn't work",'their form would not submit. Sen
   ['notmine',"It's not for my state",'their form is only for residents of somewhere you do not live. Carry on in writing instead?'],
   ['notlisted',"I'm not listed on their site",'you searched their site and found nothing about you. Close this request? Undo puts it back.'],
   ['again','Send it by email instead','send your letter by email instead?']];
-function wrongMenu(ref,company,better){
+// The request goes on by email. When the address on record is dead, another one is asked for first.
+function askAddress(e){return prompt(e.dead?e.company+': '+e.dead+' is dead, as your letter to it bounced. Type another privacy address of theirs:':'Their privacy email address (leave empty to use the one on record):',e.better||'')}
+function byMail(k,e,ask,run){
+  const command=k==='blocked'?'broken':k,args=k==='blocked'?{ref:e.ref,blocked:true}:{ref:e.ref};
+  if(e.dead){const to=(askAddress(e)||'').trim();if(!to)return;args.address=to;ask+=' It goes to '+to+'.'}
+  return run(command,args,ask)}
+function wrongMenu(e){
+  const {ref,company}=e;
   const s=el('select',{title:"Something's wrong with this form"});s.append(el('option',{value:'',textContent:"Something's wrong..."}));
   for(const [k,label] of WRONG)s.append(el('option',{value:k,textContent:label}));
-  s.onchange=()=>{const k=s.value;s.value='';if(!k)return;const ask=company+': '+WRONG.find(w=>w[0]===k)[2];
-    if(k==='blocked')return go('broken',{ref,blocked:true},ask);
-    if(k==='again'){const to=prompt('Their privacy email address (leave empty to use the one on record):',better||'');if(to===null)return;return go('again',{ref,address:to.trim()},company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes when you press Send.')}
-    go(k,{ref},ask)};
+  s.onchange=()=>{const k=s.value;s.value='';if(!k)return;const ask=WRONG.find(w=>w[0]===k)[2];
+    if(k==='again'){const to=askAddress(e);if(to===null)return;return go('again',{ref,address:to.trim()},company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes when you press Send.')}
+    if(k==='notlisted')return go(k,{ref},company+': '+ask);
+    byMail(k,e,ask,(command,args,text)=>go(command,args,company+': '+text))};
   return s}
 // Your details are typed on the page itself. Its rows are made once and only refilled, and never a box you changed: the
 // page draws itself again whenever a reply comes in, which must not wipe what you are typing.

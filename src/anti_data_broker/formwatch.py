@@ -18,7 +18,7 @@ from . import addresses, clock, errors, formcheck, inbound, pages, records, repl
 LOOKS = 10  # pages read in one go, at most, for each of the two checks
 
 EMAIL = re.compile(r'(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+')
-NOT_FOR_REQUESTS = re.compile(r'^(?:no-?reply|do-?not-?reply|careers?|jobs|hr|recruit\w*|sales|press|media|marketing|abuse|webmaster|postmaster|billing|invoices?)[\w.+-]*@', re.IGNORECASE)
+NOT_FOR_REQUESTS = re.compile(r'^(?:no-?reply|do-?not-?reply|careers?|jobs|hr|recruit\w*|sales|press|media|marketing|abuse|dmca|copyright|webmaster|postmaster|billing|invoices?)[\w.+-]*@', re.IGNORECASE)
 UNREADABLE = (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException)
 
 
@@ -49,8 +49,7 @@ def find_better_addresses(state, read=None, most=LOOKS):
     read = read or formcheck.read_page
     # Only while the request is stuck (its form waits, or the address is dead) and the dead address is still the one on
     # record: a form that went in, or an address you already changed, needs nothing more.
-    stuck = lambda r: (records.form_waiting(r) or r['state'] == 'bounced') and (
-        state['brokers'][r['broker']].get('email') or '').lower() == str(r.get('bounced_to') or '').lower()
+    stuck = lambda r: (records.form_waiting(r) or r['state'] == 'bounced') and records.dead_address(state, r)
     for request in [r for r in state['requests'].values() if r.get('bounced_to') and not r.get('address_looked')
                     and stuck(r) and r['broker'] not in state.get('skip', [])][:most]:
         broker = state['brokers'][request['broker']]
@@ -59,7 +58,8 @@ def find_better_addresses(state, read=None, most=LOOKS):
         for url in pages_to_read(state, request, broker):
             try:
                 page = str(watch.timed('page from their site', read, url, broker))
-                if formcheck.home_page(url, broker):  # the address is in their privacy policy, not on the home page
+                # The address is in their privacy policy, not on the home page, and a form page often gives none.
+                if formcheck.home_page(url, broker) or not formcheck.looks_like_policy(url) and not addresses_on(page, broker, request['bounced_to']):
                     policy = formcheck.policy_on_page(page, url, broker)
                     page += str(watch.timed('page from their site', read, policy, broker)) if policy else ''
             except UNREADABLE:
