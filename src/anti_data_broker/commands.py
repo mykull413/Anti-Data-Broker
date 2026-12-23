@@ -562,6 +562,15 @@ def do_business(state, switch=None):
           + ('' if switch else ' Run "business on" or "business off" to change it.'))
 
 
+def do_registered(state, switch=None):
+    """Write to every broker, or only to the ones on a government registry. No switch given: say where it stands."""
+    done = roster.registered(state, {'on': True, 'off': False}.get(switch))
+    print(done['what'] + ('\n\n' + done['warning'] if done.get('warning') and switch != 'off' else '') + '\n\n' + str(done['not_registered']) + ' of the ' + str(done['companies']) + ' companies on your list are on no registry. They are '
+          + ('not written to.' if done['registered_only'] else 'written to: the next "letters" or "auto" includes them.')
+          + (' Letters to them that had not gone out were thrown away: ' + str(done['letters_thrown_away']) + '. Requests already sent carry on.' if done['letters_thrown_away'] else '')
+          + ('' if switch else ' Run "registered on" or "registered off" to change it.'))
+
+
 SAVED_EMAILS = 'Saved emails'
 
 

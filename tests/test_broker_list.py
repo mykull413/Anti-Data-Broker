@@ -187,6 +187,60 @@ class BrokerListTests(FdbCase):
         self.assertIn('1 companies on your list sell work contacts. They are not written to.', out.getvalue())
         self.assertFalse(storage.load()['business'])
 
+    def test_registered_only_leaves_out_reported_brokers_but_never_one_you_added(self):
+        registry.MORE_LIST = Path(self.folder.name, 'more.json')
+        page = 'https://finder.example.com'
+        registry.MORE_LIST.write_text(json.dumps({'brokers': [
+            {'name': 'People Finder Example', 'email': 'privacy@finder.example.com', 'website': page, 'evidence': page, 'checked': '2026-12-06'},
+            {'name': 'Second Finder Example', 'email': 'privacy@second.example.com', 'website': page, 'evidence': page, 'checked': '2026-12-06'}]}), encoding='utf-8')
+        self.person('california')
+        self.state['brokers'].clear()
+        roster.take(self.state, registry.read_more())
+        self.state['brokers']['ca-1'] = {'name': 'Registered Example', 'email': 'privacy@registered.example.com', 'website': '', 'rights_url': '', 'source': 'california registry'}
+        roster.add_broker(self.state, 'Mine Example', 'privacy@mine.example.com')
+        names = lambda made: sorted(self.state['brokers'][r['broker']]['name'] for r in made)
+        self.assertFalse(roster.registered(self.state)['registered_only'], 'off by default')
+        first = tracker.prepare(self.state, 9999)
+        self.assertEqual(len(first), 4)
+        sent = next(r for r in first if names([r]) == ['Second Finder Example'])
+        tracker.mark_sent(self.state, [sent['ref']])
+        # Turned on: the reported broker's unsent letter goes, the one already sent carries on, and the others stay.
+        done = roster.registered(self.state, True)
+        self.assertEqual((done['not_registered'], done['companies'], done['letters_thrown_away']), (2, 4, 1))
+        self.assertEqual(names(self.state['requests'].values()), ['Mine Example', 'Registered Example', 'Second Finder Example'])
+        self.assertEqual(tracker.prepare(self.state, 9999) + tracker.prepare_forms(self.state, 9999), [])
+        self.assertIn('not on a government registry', roster.find_brokers(self.state, 'People Finder')['brokers'][0]['status'])
+        storage.save(self.state)
+        status = {b['company']: b['status'] for b in dashboard.snapshot()['all_brokers']}
+        self.assertEqual(status['People Finder Example'], 'Not Registered: Off')
+        self.assertNotEqual(status['Second Finder Example'], 'Not Registered: Off')
+        # Its whole name still writes to that one, and turned off again everyone is written to.
+        named = tracker.prepare(self.state, 9999, 'people finder example')
+        self.assertEqual(names(named), ['People Finder Example'])
+        roster.registered(self.state, True)
+        self.assertEqual(roster.registered(self.state, False)['letters_thrown_away'], 0)
+        self.assertEqual(names(tracker.prepare(self.state, 9999)), ['People Finder Example'])
+        # The dashboard, the command line and MCP use the same switch.
+        self.assertEqual(dashboard.arguments('registered', {'switch': 'on'}), ['registered', 'on'])
+        storage.save(self.state)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cli.main(['registered', 'on'])
+        self.assertIn('2 of the 4 companies on your list are on no registry. They are not written to.', out.getvalue())
+        self.assertTrue(mcp_server.call_tool('fdb_registered', {})['registered_only'])
+        self.assertFalse(mcp_server.call_tool('fdb_registered', {'on': 'no'})['registered_only'])
+
+    def test_registered_only_warns_people_outside_the_us(self):
+        for place, warns in (('california', False), ('us_other', False), ('eu', True), ('uk', True), ('australia', True)):
+            self.person(place)
+            storage.save(self.state)
+            self.assertEqual('warning' in roster.registered(self.state), warns, place)
+            self.assertEqual(bool(dashboard.snapshot()['brokers']['registered_warning']), warns, place)
+            for switch in ('on', 'off'):
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    cli.main(['registered', switch])
+                self.assertEqual('You live outside the US' in out.getvalue(), warns and switch == 'on', place)
+            self.state = storage.load()
+
     def test_a_list_update_that_marks_a_company_as_a_work_contact_seller_takes_back_its_unsent_letter(self):  # issue 94
         registry.MORE_LIST = Path(self.folder.name, 'more.json')
         entry = {'name': 'Prospect Lists Example', 'email': 'privacy@prospects.example.com', 'website': 'https://prospects.example.com', 'evidence': 'https://prospects.example.com/lists', 'checked': '2026-12-06'}

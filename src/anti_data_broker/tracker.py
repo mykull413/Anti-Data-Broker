@@ -17,7 +17,7 @@ def prepare(state, limit=20, match='', forms=False):
     for key, broker in sorted(state['brokers'].items(), key=lambda item: item[1]['name'].lower()):
         if len(made) >= limit:
             break
-        if key in asked or key in skipped or broker.get('same_as') or want not in broker['name'].lower() or key.startswith('app-') or not laws.covers(broker.get('only'), profile['place']) or not business_ok(state, broker, want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):
+        if key in asked or key in skipped or broker.get('same_as') or want not in broker['name'].lower() or key.startswith('app-') or not laws.covers(broker.get('only'), profile['place']) or not wanted(state, broker, want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):
             continue
         ref = records.new_ref()
         mine = person.for_broker(profile, broker)
@@ -30,12 +30,11 @@ def prepare(state, limit=20, match='', forms=False):
     return made
 
 
-def business_ok(state, broker, want):
-    """Issue #94: a company that sells the contact details of people at work (B2B lists for sales teams) is a class of
-    its own. It gets a letter only when the person asked for that class. Any other broker is always fine here.
-    Work-contact sellers are on unless they ran "business off" (roster.work_contacts_on); `want` is the text given to letters --match, lower case, '' if none.
+def wanted(state, broker, want):
+    """Whether the person writes to this class of brokers (roster.turned_off): sellers of work contacts (issue #94) are on
+    unless they ran "business off", and brokers on no government registry unless they ran "registered on". `want` is the text given to letters --match, lower case, '' if none.
     Naming one in full writes to that one only: a word that merely appears in its name ("data") never opens the class."""
-    return not broker.get('business') or roster.work_contacts_on(state) or want == broker['name'].lower()
+    return not roster.turned_off(state, broker) or want == broker['name'].lower()
 
 
 def write_letter(profile, broker, law, ref, forms):
@@ -446,6 +445,7 @@ def status(state):
             'requests': len(state['requests']), 'by_state': {STATE_WORDS[k]: v for k, v in sorted(counts.items())},
             'overdue': sum(1 for r in state['requests'].values() if r['state'] in ('sent', 'acknowledged', 'answered') and r['due_at'] and r['due_at'] < clock.now()),
             'work_contact_sellers': 'written to' if roster.work_contacts_on(state) else 'not written to (run "business on" to change it)',
+            'brokers_on_no_registry': 'not written to (run "registered off" to change it)' if roster.registered_only(state) else 'written to',
             'note':'A sent letter is not a deletion. "Done" means the broker said so.'}
 
 

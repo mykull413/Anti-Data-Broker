@@ -40,7 +40,7 @@ COMMANDS = {
     'sent': {'ref': REF}, 'noid': {'ref': REF}, 'notmine': {'ref': REF}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'expired': {'ref': REF}, 'opened': {'ref': REF},
     'ignore': {'ref': REF, 'text': TEXT}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT}, 'link': {'ref': REF, 'address': TEXT, 'undo': FLAG},
     'skip': {'text': TEXT, 'undo': FLAG},
-    'business': {'switch': TEXT}, 'update': {'switch': TEXT},
+    'business': {'switch': TEXT}, 'registered': {'switch': TEXT}, 'update': {'switch': TEXT},
     'add': {'name': TEXT, 'email': TEXT, 'website': TEXT},
     'theirs': {'ref': REF, 'number': TEXT},
     'reply': {'ref': REF, 'text': TEXT},  # this and 'saved' have no button for now: replies are read from the mailbox
@@ -99,10 +99,10 @@ def arguments(command, given):
         if value.get('switch', '') not in ('', 'check', 'on', 'off', 'lists-on', 'lists-off'):
             raise errors.Oops('Update: check, on, off, lists-on or lists-off.')
         return ['update'] + ([value['switch']] if value.get('switch') else [])
-    if command == 'business':
+    if command in ('business', 'registered'):
         if value.get('switch') not in ('on', 'off'):
-            raise errors.Oops('Work-contact sellers: on or off.')
-        return ['business', value['switch']]
+            raise errors.Oops({'business': 'Work-contact sellers', 'registered': 'Registered brokers only'}[command] + ': on or off.')
+        return [command, value['switch']]
     if command == 'add':
         if not value.get('name'):
             raise errors.Oops('A broker needs a name.')
@@ -426,8 +426,10 @@ def broker_statuses(state, latest):
             status, kind = row['status'], 'late' if row['overdue'] else 'form' if row['form_waiting'] else row['state']
         elif broker.get('same_as'):
             status, kind, note = 'Covered by Another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
-        elif broker.get('business') and not roster.work_contacts_on(state):
+        elif roster.turned_off(state, broker) == 'business':
             status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; to turn them back on, open Your info and data and look under Program settings.'
+        elif roster.turned_off(state, broker) == 'registered' and (not profile.get('place') or laws.covers(broker.get('only'), profile['place'])):
+            status, kind, note = 'Not Registered: Off', 'skip', 'It is on no government registry of data brokers, and you chose to write only to those that are. To change that, open Your info and data and look under Program settings.'
         elif profile.get('place') and not laws.covers(broker.get('only'), profile['place']):
             status, kind, note = "Doesn't Collect Data on You", 'skip', 'It works only in places other than the one you chose in Your info and data.'
         elif broker.get('email'):
@@ -526,7 +528,7 @@ def snapshot():
         'profile': {'name': profile.get('name', ''), 'sender': profile.get('email', ''), 'lookup': person.lookup_emails(profile) if profile else [],
                     'location': ', '.join(profile[k] for k in ('city', 'region', 'country') if profile.get(k)),
                     'law': laws.LAW_NAME.get(profile.get('place'), '') if profile.get('place') else '', 'reply_only': bool(profile.get('reply_only'))},
-        'brokers': {'known': len(state['brokers']), 'with_email': sum(1 for b in state['brokers'].values() if b.get('email')), 'business': roster.work_contacts_on(state)},
+        'brokers': {'known': len(state['brokers']), 'with_email': sum(1 for b in state['brokers'].values() if b.get('email')), 'business': roster.work_contacts_on(state), 'registered': roster.registered_only(state), 'registered_warning': roster.registered_warning(state)},
         'counts': counts, 'overdue': sum(1 for r in rows if r['overdue']), 'to_send': len(records.unsent(state)), 'requests': rows, 'all_brokers': broker_statuses(state, latest),
         'queue': [dict({k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser')}, **warned(state, e['ref'])) for e in formfill.own_browser_queue(state)] if profile else [],
         'confirms': confirm_queue(state, rows),
@@ -810,6 +812,7 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
     <div class="row"><label title="On: the daily run installs a newer version of the program when there is one"><input type="checkbox" id="setauto" onchange="go('update',{switch:this.checked?'on':'off'})"> Auto update</label></div>
     <div class="row"><label title="Off: your broker lists stay as they are until you press Update broker lists or Check for updates"><input type="checkbox" id="setlists" onchange="go('update',{switch:this.checked?'lists-on':'lists-off'})"> Auto update - broker lists</label></div>
     <div class="row"><label title="On: companies that sell work contacts get your letters too"><input type="checkbox" id="setwork" onchange="go('business',{switch:this.checked?'on':'off'})"> Write to work-contact brokers</label></div>
+    <div class="row"><label title="On: only brokers on a government registry get new letters. Brokers people reported, such as many people-search sites, are left out. The ones you added yourself always get one"><input type="checkbox" id="setreg" onchange="regOnly(this)"> Write to registered brokers only</label></div>
     <div class="row" id="dailyrow" hidden><label for="dt">Daily run at</label><input type="time" id="dt" oninput="dailyEdited=true;dailySay()"><label for="dm">Most new letters a day</label><input class="num" id="dm" oninput="dailyEdited=true;dailySay()"><button id="dsave" onclick="saveDaily()" disabled>Save</button></div>
     <div class="muted small" id="dailynone" hidden>No daily run is set up. Run Setup.cmd to create one.</div></details>
   <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><pre class="out" id="log"></pre></div>
@@ -1154,6 +1157,9 @@ async function go(command,args,ask){
   catch(e){$('out').textContent='The dashboard did not answer. Is its window still open?'}
   finally{busy('');buttons.forEach(b=>b.disabled=false);if(data&&data.mail){readersPanel();editSay();dailySay()}}
 }
+async function regOnly(box){
+  if(box.checked&&!confirm('Write only to brokers on a government registry?\n\nReported brokers, such as many people-search sites, get no new letters, and letters to them that are still waiting are thrown away. Requests already sent carry on.'+(data.brokers.registered_warning?'\n\n'+data.brokers.registered_warning:''))){box.checked=false;return}
+  await go('registered',{switch:box.checked?'on':'off'})}
 async function win(name,address){const r=await api('/api/run',{do:'window',args:{name,address:address||''}});$('out').textContent=r.output}
 function logLines(r){const box=el('div',{className:'log'});
   const line=(text,name)=>{const row=el('div',{className:'logline'},el('span',{textContent:text}));
@@ -1237,7 +1243,7 @@ async function saveDetails(){
 }
 function settingsBox(){
   const help=data.update.help;$('gethelp').hidden=$('helpnote').hidden=!help;if(help)$('gethelp').href=help;
-  $('setauto').checked=data.update.auto;$('setlists').checked=data.update.lists;$('setwork').checked=data.brokers.business;
+  $('setauto').checked=data.update.auto;$('setlists').checked=data.update.lists;$('setwork').checked=data.brokers.business;$('setreg').checked=data.brokers.registered;
   $('dailyrow').hidden=!data.daily;$('dailynone').hidden=!!data.daily||!data.daily_looked;
   if(data.daily&&!dailyEdited){$('dt').value=data.daily.at;$('dm').value=data.daily.limit}
   dailySay();

@@ -39,6 +39,8 @@ TOOLS = [
     ('fdb_apps', 'Social media, shops and big tech, with each company\'s own privacy, data download and account deletion pages. They are not data brokers and nothing is written to them: the person opens the pages.', {'text': 'Part of a company name; leave out for all'}, []),
     ('fdb_business', 'Companies that sell the contact details of people at work (name, job, work email and phone) to sales teams. They are written to like any other broker unless the person turns them off. '
      'Leave out "on" to see where things stand. Ask the person before turning it on or off; never decide it for them. Turned off, unsent first letters to them are thrown away.', {'on': '"yes" to write to them too, "no" to stop'}, []),
+    ('fdb_registered', 'Write to every broker on the list, or only to the ones on a government registry of data brokers. All are written to unless the person chooses otherwise. '
+     'Leave out "on" to see where things stand. Ask the person before turning it on or off; never decide it for them. Turned on, unsent first letters to brokers on no registry are thrown away. If the answer has a "warning", tell the person before turning it on.', {'on': '"yes" for registered brokers only, "no" for all'}, []),
     ('fdb_chase','Write reminders for brokers past their deadline, and list where to complain about the ones that refused twice.', {}, []),
 ]
 
@@ -84,6 +86,7 @@ def run_tool(name, args):
                                    'tell_the_person': 'You can write a letter for this company, but fdb_send will not send it until the person has looked at the address' + pages.say(' on their send page and sends it themselves.', ' and adds the company themselves, with the same name and address (Add broker on the dashboard, or the add command).')},
         'fdb_find_brokers': lambda: roster.find_brokers(state, args.get('text', '')), 'fdb_form_demands_id': lambda: tracker.form_demands_id(state, args.get('ref', '')), 'fdb_form_not_for_me': lambda: tracker.form_not_for_me(state, args.get('ref', '')), 'fdb_check_form': lambda: formcheck.form_check(state, args.get('ref', ''), args.get('url', '')),
         'fdb_business': lambda: roster.business(state, {'yes': True, 'true': True, '1': True, 'no': False, 'false': False, '0': False}.get(str(args.get('on', '')).strip().lower())),
+        'fdb_registered': lambda: roster.registered(state, {'yes': True, 'true': True, '1': True, 'no': False, 'false': False, '0': False}.get(str(args.get('on', '')).strip().lower())),
         'fdb_skip_brokers': lambda: roster.skip_brokers(state, args.get('text', ''), str(args.get('undo', '')).strip().lower() in ('yes', 'true', '1')),
         'fdb_mark_sent': lambda: {'marked_sent': tracker.record_sent(state, [r.strip() for r in str(args.get('refs', '')).split(',') if r.strip()])},
         'fdb_read_reply': lambda: kept_reply(state, str(args.get('ref', '')).strip(), args.get('text', '')),

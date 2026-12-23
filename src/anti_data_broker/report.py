@@ -140,6 +140,7 @@ def text(state, next_run=''):
         line('Form only', len(brokers) - with_email),
         line('Ignored by you', len(state.get('skip', []))) if state.get('skip') else '',
         line('Work-contact sellers', 'On' if roster.work_contacts_on(state) else 'Off'),
+        line('Registered brokers only', 'On' if roster.registered_only(state) else 'Off'),
     ])
 
     out += section('Requests (' + str(total) + ')', [

@@ -29,7 +29,7 @@ class ArgumentsTest(FdbCase):
 
     def test_anything_else_is_refused(self):
         for command, given in [('update-list', {}), ('mcp', {}), ('sent', {}), ('sent', {'ref': 'req-1; del'}), ('sent', {'ref': 'all'}),
-                               ('letters', {'limit': 'lots'}), ('business', {'switch': 'maybe'}), ('skip', {}), ('add', {'email': 'x'})]:
+                               ('letters', {'limit': 'lots'}), ('business', {'switch': 'maybe'}), ('registered', {'switch': 'maybe'}), ('skip', {}), ('add', {'email': 'x'})]:
             with self.assertRaises(errors.Oops, msg=command):
                 dashboard.arguments(command, given)
 

@@ -86,7 +86,7 @@ def load_brokers(state):
     gone = {key: broker.get('same_as', '') for key, broker in data['brokers'].items() if broker.get('same_as')}
     gone.update({key: '' for key in registry.corrections().get('left_out', {}) if key not in gone})
     dropped = forget(state, gone) + leave_platforms(state)
-    unwanted_business(state)  # a company the list now marks as a seller of work contacts: its unsent first letter goes, unless turned on
+    unwanted(state)  # a company the list now marks as one the person turned off: its unsent first letter goes
     return {**taken, 'dropped': dropped, 'from': where, 'pulled': pulled}
 
 
@@ -199,12 +199,13 @@ def find_brokers(state, text='', limit=50):
     # went out has the last word for its broker.
     asked = {r['broker']: 'already asked' if went(r) else 'form sheet written, not submitted' if r.get('via') == 'form' else 'letter written, not sent'
              for r in sorted(state['requests'].values(), key=went)}
-    later = 'not asked yet' if work_contacts_on(state) else 'sells work contacts; turned off ("business on" writes to them)'
+    later = {'': 'not asked yet', 'business': 'sells work contacts; turned off ("business on" writes to them)',
+             'registered': 'not on a government registry; turned off ("registered off" writes to them)'}
     letters = {}  # issue 115: the reference a reply needs, when the broker rewrote the subject line
     for r in sorted(state['requests'].values(), key=lambda r: r.get('sent_at') or 0):
         letters.setdefault(r['broker'], []).append({'ref': r['ref'], 'state': r['state'], 'sent': clock.day(r['sent_at']) if r.get('sent_at') else '', 'theirs': r.get('their_ref', '')})
     found = [{'name': b['name'], 'email': b.get('email', ''), 'website': b.get('website', ''), 'from': b.get('source', ''),
-              'status': 'skipped by you' if key in skipped else asked.get(key, later if b.get('business') else 'not asked yet'), 'requests': letters.get(key, [])}
+              'status': 'skipped by you' if key in skipped else asked.get(key, later[turned_off(state, b)]), 'requests': letters.get(key, [])}
              for key, b in sorted(state['brokers'].items(), key=lambda item: item[1]['name'].lower()) if want in b['name'].lower()]
     return {'matching': len(found), 'brokers': found[:limit]}
 
@@ -224,16 +225,54 @@ def business(state, on=None):
     if on is not None:
         state['business'] = bool(on)
     if on is False:
-        unwanted_business(state)
+        unwanted(state)
     return {'written_to': work_contacts_on(state), 'companies': sum(1 for b in state['brokers'].values() if b.get('business') and not b.get('same_as')), 'what': WORK_CONTACTS}
 
 
-def unwanted_business(state):
-    """Once the person turned work-contact sellers off, a first letter to one that nobody has seen yet is thrown away:
-    after "business off", and after a list update marks a company already on their list as one. Returns how many."""
-    if work_contacts_on(state):
-        return 0
-    gone = [ref for ref, r in state['requests'].items() if state['brokers'].get(r['broker'], {}).get('business') and r['state'] == 'draft' and not r['sent_at']]
+REGISTERED = ('California, Oregon and Texas make data brokers sign a public registry. The rest of the list was reported by people, with evidence, and many of those '
+              'are people-search sites or work outside the US. All of them are written to, unless you choose only the ones on a registry. Brokers you added yourself are always written to.')
+
+
+REGISTERED_ABROAD = ('You live outside the US. The registries only list brokers that signed up with US states, so this leaves out the brokers reported for where you live. '
+                     'Most people outside the US should leave it off.')
+
+
+def registered_warning(state):
+    """What someone outside the US should know before they write only to registered brokers; '' for everyone else."""
+    place = (state.get('profile') or {}).get('place')
+    return REGISTERED_ABROAD if place and place not in laws.US_PLACES else ''
+
+
+def registered_only(state):
+    """Whether only brokers on a government registry are written to ("registered on"). Off by default."""
+    return state.get('registered') is True
+
+
+def off_registry(broker):
+    """On the list because somebody reported it, not because it signed a registry or you added it."""
+    return str(broker.get('source', '')).startswith('reported')
+
+
+def registered(state, on=None):
+    """Say whether only registered brokers are written to, or turn that on or off. Turned on, a first letter for any other
+    broker that has not gone out is thrown away, as business() does; one that went out carries on."""
+    if on is not None:
+        state['registered'] = bool(on)
+    gone = unwanted(state) if on else 0
+    theirs = [b for b in state['brokers'].values() if not b.get('same_as')]
+    return {'registered_only': registered_only(state), 'companies': len(theirs), 'not_registered': sum(1 for b in theirs if off_registry(b)), 'letters_thrown_away': gone, 'what': REGISTERED,
+            **({'warning': registered_warning(state)} if registered_warning(state) else {})}
+
+
+def turned_off(state, broker):
+    """The class of brokers the person turned off that this one is in: 'business', 'registered', or '' for none."""
+    return 'business' if broker.get('business') and not work_contacts_on(state) else 'registered' if registered_only(state) and off_registry(broker) else ''
+
+
+def unwanted(state):
+    """Once the person turned a class of brokers off, a first letter to one that nobody has seen yet is thrown away:
+    then, and after a list update puts a company already on their list in that class. Returns how many."""
+    gone = [ref for ref, r in state['requests'].items() if r['state'] == 'draft' and not r['sent_at'] and turned_off(state, state['brokers'].get(r['broker'], {}))]
     for ref in gone:
         del state['requests'][ref]
     return len(gone)
