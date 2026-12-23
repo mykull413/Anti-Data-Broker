@@ -1,5 +1,5 @@
 {
- "about": "Social media, shops and other companies that may hold your data. They are NOT data brokers: the program never writes to them. The dashboard shows their links under \"Other companies that may hold your data\", so people can use the pages themselves. To add or correct one, edit this list, then run the index-lists command and push this file together with index.json. Each entry needs a \"name\" and at least one link; every link starts with https://. The links: \"policy_url\" privacy policy, \"rights_url\" privacy requests, \"opt_out_url\" where ads, sale or sharing is turned off, \"export_url\" download your data, \"delete_url\" delete your account. \"evidence\" is the company's own page where this was read, on the date in \"checked\". Leave out what a company does not publish; never guess.",
+ "about": "Social media, shops, phone companies and other companies that may hold your data. They are NOT data brokers: the program never writes to them. The dashboard shows their links under \"Other companies that may hold your data\", so people can use the pages themselves. To add or correct one, edit this list, then run the index-lists command and push this file together with index.json. Each entry needs a \"name\" and at least one link; every link starts with https://. The links: \"policy_url\" privacy policy, \"rights_url\" privacy requests, \"opt_out_url\" where ads, sale or sharing is turned off, \"export_url\" download your data, \"delete_url\" delete your account. \"evidence\" is the company's own page where this was read, on the date in \"checked\". Leave out what a company does not publish; never guess.",
  "platforms": [
   {
    "name": "Adobe",
@@ -39,6 +39,25 @@
    "delete_url": "https://privacy.apple.com",
    "evidence": "https://www.apple.com/legal/privacy/en-ww/",
    "checked": "2026-12-18"
+  },
+  {
+   "name": "AT&T",
+   "website": "https://www.att.com",
+   "policy_url": "https://about.att.com/privacy/privacy-notice.html",
+   "rights_url": "https://about.att.com/privacy/choices-and-controls.html",
+   "opt_out_url": "https://www.att.com/consent/ccpa/dnsatt/",
+   "evidence": "https://about.att.com/privacy/privacy-notice.html",
+   "checked": "2026-12-22"
+  },
+  {
+   "name": "Bell",
+   "email": "privacy@bell.ca",
+   "website": "https://www.bell.ca",
+   "policy_url": "https://www.bell.ca/Security_and_privacy/How_we_collect_and_use_data",
+   "rights_url": "https://www.bell.ca/Security_and_privacy/Commitment_to_privacy",
+   "opt_out_url": "https://www.bell.ca/tailoredmarketing",
+   "evidence": "https://www.bell.ca/Security_and_privacy/How_we_collect_and_use_data",
+   "checked": "2026-12-22"
   },
   {
    "name": "Best Buy",
@@ -91,6 +110,16 @@
    "rights_url": "https://www.craigslist.org/about/ccpa",
    "evidence": "https://www.craigslist.org/about/privacy.policy",
    "checked": "2026-11-27"
+  },
+  {
+   "name": "Cricket Wireless",
+   "email": "privacypolicy@cricketwireless.com",
+   "website": "https://www.cricketwireless.com",
+   "policy_url": "https://www.cricketwireless.com/privacy",
+   "rights_url": "https://www.cricketwireless.com/legal-info/california-consumer-privacy-act.html",
+   "opt_out_url": "https://www.cricketwireless.com/cmp/ccpa/dnscricket",
+   "evidence": "https://www.cricketwireless.com/privacy",
+   "checked": "2026-12-22"
   },
   {
    "name": "CVS",
@@ -180,6 +209,37 @@
    "checked": "2026-12-18"
   },
   {
+   "name": "Fido",
+   "website": "https://www.fido.ca",
+   "policy_url": "https://www.fido.ca/support/terms/privacy-policy-for-personal-information",
+   "evidence": "https://www.fido.ca/support/terms",
+   "checked": "2026-12-22"
+  },
+  {
+   "name": "Fizz",
+   "website": "https://fizz.ca",
+   "policy_url": "https://fizz.ca/en/privacy-policy",
+   "evidence": "https://fizz.ca/en/privacy",
+   "checked": "2026-12-22"
+  },
+  {
+   "name": "Freedom Mobile",
+   "email": "privacyofficer@freedommobile.ca",
+   "website": "https://www.freedommobile.ca",
+   "policy_url": "https://www.freedommobile.ca/en-CA/privacy-policy",
+   "evidence": "https://www.freedommobile.ca/en-CA/privacy-policy",
+   "checked": "2026-12-22"
+  },
+  {
+   "name": "Frontier",
+   "email": "FTR-privacy@verizon.com",
+   "website": "https://frontier.com",
+   "policy_url": "https://frontier.com/corporate/privacy-policy",
+   "opt_out_url": "https://frontier.com/resources/cpni",
+   "evidence": "https://frontier.com/corporate/privacy-policy",
+   "checked": "2026-12-22"
+  },
+  {
    "name": "Google",
    "website": "https://www.google.com",
    "policy_url": "https://policies.google.com/privacy",
@@ -230,6 +290,14 @@
    "checked": "2026-12-18"
   },
   {
+   "name": "Koodo Mobile",
+   "email": "privacy@koodomobile.com",
+   "website": "https://www.koodomobile.com",
+   "policy_url": "https://www.koodomobile.com/en/terms/privacy",
+   "evidence": "https://www.koodomobile.com/en/terms/privacy",
+   "checked": "2026-12-22"
+  },
+  {
    "name": "Kroger",
    "website": "https://www.kroger.com",
    "policy_url": "https://www.kroger.com/i/privacy-policy",
@@ -260,6 +328,15 @@
    "checked": "2026-12-18"
   },
   {
+   "name": "Lucky Mobile",
+   "email": "privacy@luckymobile.ca",
+   "website": "https://www.luckymobile.ca",
+   "policy_url": "https://www.luckymobile.ca/privacy",
+   "opt_out_url": "https://www.luckymobile.ca/email-updates",
+   "evidence": "https://www.luckymobile.ca/privacy",
+   "checked": "2026-12-22"
+  },
+  {
    "name": "Lyft",
    "website": "https://www.lyft.com",
    "policy_url": "https://www.lyft.com/privacy",
@@ -280,6 +357,14 @@
    "delete_url": "https://go.microsoft.com/fwlink/?LinkId=523898",
    "evidence": "https://www.microsoft.com/en-us/privacy/privacystatement",
    "checked": "2026-12-18"
+  },
+  {
+   "name": "Mint Mobile",
+   "website": "https://www.mintmobile.com",
+   "policy_url": "https://www.mintmobile.com/privacy-policy/",
+   "opt_out_url": "https://www.mintmobile.com/privacy-policy/#doNotSellModal",
+   "evidence": "https://www.mintmobile.com/privacy-policy/",
+   "checked": "2026-12-22"
   },
   {
    "name": "Netflix",
@@ -363,6 +448,15 @@
    "checked": "2026-12-18"
   },
   {
+   "name": "Rogers",
+   "website": "https://www.rogers.com",
+   "policy_url": "https://www.rogers.com/support/privacy/rogers-privacy-policy",
+   "rights_url": "https://www.rogers.com/support/cyber-security/privacy/access-to-information",
+   "opt_out_url": "https://www.rogers.com/support/cyber-security/privacy/marketing-faq",
+   "evidence": "https://www.rogers.com/support/privacy/rogers-privacy-policy",
+   "checked": "2026-12-22"
+  },
+  {
    "name": "Samsung",
    "website": "https://www.samsung.com",
    "policy_url": "https://www.samsung.com/us/account/privacy-policy/",
@@ -370,6 +464,14 @@
    "opt_out_url": "https://privacypost.sea.samsung.com/ccpa/privacy-inquiries",
    "evidence": "https://www.samsung.com/us/account/privacy-policy/",
    "checked": "2026-12-18"
+  },
+  {
+   "name": "SaskTel",
+   "email": "privacy.matters@sasktel.com",
+   "website": "https://www.sasktel.com",
+   "policy_url": "https://www.sasktel.com/about-us/legal-and-regulatory/privacy-policy/privacy-policy",
+   "evidence": "https://www.sasktel.com/about-us/legal-and-regulatory/privacy-policy/privacy-policy",
+   "checked": "2026-12-22"
   },
   {
    "name": "Shein",
@@ -399,6 +501,15 @@
    "delete_url": "https://help.snapchat.com/hc/articles/7012328360596",
    "evidence": "https://values.snap.com/privacy/privacy-policy",
    "checked": "2026-12-18"
+  },
+  {
+   "name": "Spectrum and Spectrum Mobile (Charter)",
+   "website": "https://www.spectrum.com",
+   "policy_url": "https://www.spectrum.com/policies/privacy-policy",
+   "rights_url": "https://www.spectrum.com/policies/your-privacy-rights",
+   "opt_out_url": "https://www.spectrum.com/policies/your-privacy-rights-opt-out",
+   "evidence": "https://www.spectrum.com/policies/privacy-policy",
+   "checked": "2026-12-22"
   },
   {
    "name": "Spotify",
@@ -441,6 +552,15 @@
    "checked": "2026-12-18"
   },
   {
+   "name": "T-Mobile, Metro and Assurance Wireless",
+   "website": "https://www.t-mobile.com",
+   "policy_url": "https://www.t-mobile.com/privacy-center/privacy-notices/t-mobile-privacy-notice",
+   "rights_url": "https://www.t-mobile.com/privacy-center/personal-data-request.html",
+   "opt_out_url": "https://www.t-mobile.com/privacy-center/dashboard",
+   "evidence": "https://www.t-mobile.com/privacy-center/privacy-notices/t-mobile-privacy-notice",
+   "checked": "2026-12-22"
+  },
+  {
    "name": "Target",
    "website": "https://www.target.com",
    "policy_url": "https://www.target.com/c/target-privacy-policy/-/N-4sr7p",
@@ -457,6 +577,13 @@
    "delete_url": "https://telegram.org/deactivate",
    "evidence": "https://telegram.org/privacy",
    "checked": "2026-11-27"
+  },
+  {
+   "name": "Telus and Public Mobile",
+   "website": "https://www.telus.com",
+   "policy_url": "https://www.telus.com/en/about/privacy",
+   "evidence": "https://www.koodomobile.com/en/terms/privacy",
+   "checked": "2026-12-22"
   },
   {
    "name": "Temu",
@@ -528,7 +655,7 @@
    "checked": "2026-11-27"
   },
   {
-   "name": "Verizon",
+   "name": "Verizon, Visible, Straight Talk, Total Wireless and Tracfone",
    "website": "https://www.verizon.com",
    "policy_url": "https://www.verizon.com/about/privacy/full-privacy-policy",
    "rights_url": "https://www.verizon.com/privacy/your-data",
@@ -536,6 +663,16 @@
    "export_url": "https://www.verizon.com/privacy/your-data",
    "evidence": "https://www.verizon.com/about/privacy/full-privacy-policy",
    "checked": "2026-12-18"
+  },
+  {
+   "name": "Virgin Plus",
+   "email": "privacy@virginplus.ca",
+   "website": "https://www.virginplus.ca",
+   "policy_url": "https://www.virginplus.ca/en/support/how-we-collect-and-use-data.html",
+   "rights_url": "https://www.virginplus.ca/en/support/commitment-to-privacy.html",
+   "opt_out_url": "https://www.virginplus.ca/en/support/preferences/tailored-marketing.html",
+   "evidence": "https://www.virginplus.ca/en/support/how-we-collect-and-use-data.html",
+   "checked": "2026-12-22"
   },
   {
    "name": "Walgreens",
@@ -575,6 +712,16 @@
    "delete_url": "https://help.x.com/managing-your-account/how-to-deactivate-x-account",
    "evidence": "https://x.com/en/privacy",
    "checked": "2026-12-18"
+  },
+  {
+   "name": "Xfinity and Xfinity Mobile (Comcast)",
+   "email": "comcast_privacy@comcast.com",
+   "website": "https://www.xfinity.com",
+   "policy_url": "https://www.xfinity.com/privacy/policy",
+   "rights_url": "https://www.xfinity.com/privacy/requests",
+   "opt_out_url": "https://www.xfinity.com/privacy/your-privacy-choices",
+   "evidence": "https://www.xfinity.com/privacy/policy",
+   "checked": "2026-12-22"
   },
   {
    "name": "Yelp",

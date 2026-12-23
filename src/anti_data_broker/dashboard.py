@@ -837,7 +837,7 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
       <input id="q" placeholder="Search company or reference" style="min-width:220px">
       <select id="f"><option value="">All Requests</option></select>
       <button onclick="load()">Refresh</button></div>
-    <div class="muted small" id="othersnote" style="margin-bottom:8px" hidden>Social media, shops and big tech. They are not data brokers, so the program never writes to them. Use these links to opt out, download your data or delete your account yourself. Some ask you to sign in first. Download anything you want to keep before you delete an account.</div>
+    <div class="muted small" id="othersnote" style="margin-bottom:8px" hidden>Social media, shops, big tech and phone companies. They are not data brokers, so the program never writes to them. Use these links to opt out, download your data or delete your account yourself. Some ask you to sign in first. Download anything you want to keep before you delete an account.</div>
     <table><thead><tr id="heads"></tr></thead><tbody id="rows"></tbody></table>
     <div class="muted small" id="shown"></div>
   </div></section>
