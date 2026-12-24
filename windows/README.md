@@ -68,7 +68,7 @@ The box at the top holds everything about you and how the program works. It stay
 
 **Program settings**: whether new versions install by themselves, whether the broker lists update by themselves, whether companies that sell work contacts are written to, and when the daily run starts and how many new letters it writes.
 
-It runs on this PC only (127.0.0.1) and needs a secret key that changes every time it starts, so no website can press its buttons. It runs in the background with no window: press **Stop the dashboard** at the top of the page to close it. Clicking the shortcut while it is running just opens the page again.
+It runs on this PC only (127.0.0.1) and needs a secret key that changes every time it starts, so no website can press its buttons. It has no window of its own. It stops by itself about 15 seconds after you close its last tab, or the browser; if a button's work is still running, it finishes that first. **Stop the dashboard** at the top of the page stops it at once. The daily run does not need it open. Clicking the shortcut while it is running just opens the page again.
 
 ### Form Submission Tool
 

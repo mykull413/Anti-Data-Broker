@@ -5,6 +5,8 @@ to it must carry a random key made when it starts, so a website you visit cannot
 buttons run the same commands as the command line, one at a time; the ones that need you to type (setup, fill, the
 menu) open in a console window of their own."""
 
+import base64
+import hashlib
 import http.server
 import json
 import os
@@ -177,6 +179,34 @@ def child_env():
 
 running = threading.Lock()
 DAILY = {'run': None, 'looked': False}  # the daily task's time and limit: asking Windows is slow, so it is asked once, and after a change
+
+
+# Each dashboard tab holds one connection open for as long as it is there. 'open' counts them; 'since' is when a tab was
+# last there or on its way (None until the first one: a browser can be slow to start).
+TABS = {'open': 0, 'since': None}
+tabs = threading.Lock()
+TAB_GONE = 15  # seconds with no tab before the dashboard stops: a reload, or its shortcut, takes less
+
+
+def tab_here(change=0):
+    """A tab opened (1), closed (-1), or asked for something (0)."""
+    with tabs:
+        TABS['open'] += change
+        if change or TABS['since'] is not None:
+            TABS['since'] = time.monotonic()
+
+
+def nobody_here():
+    """True when every tab has been closed for a while and no button's work is still running."""
+    with tabs:
+        return TABS['since'] is not None and not TABS['open'] and time.monotonic() - TABS['since'] >= TAB_GONE and not running.locked()
+
+
+def stop_when_left(server, every=1):
+    """Closing the last tab, its window or the browser stops the dashboard, so it isn't left running out of sight."""
+    while not nobody_here():
+        time.sleep(every)
+    server.shutdown()
 
 
 def look_up_daily():
@@ -657,15 +687,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def hold_tab(self):
+        """A tab's connection (a WebSocket, which browsers don't count towards their few connections per site). Nothing
+        is said on it: it ends when the tab is closed, reloaded or crashes."""
+        accept = base64.b64encode(hashlib.sha1((self.headers.get('Sec-WebSocket-Key', '') + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').encode('ascii', 'replace'),
+                                               usedforsecurity=False).digest()).decode('ascii')
+        self.close_connection = True
+        tab_here(1)
+        try:
+            self.wfile.write(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: '
+                              + accept + '\r\n\r\n').encode('ascii'))
+            while True:
+                got = self.connection.recv(1024)
+                if not got or got[0] & 15 == 8:  # hung up, or said goodbye
+                    break
+        except OSError:
+            pass
+        finally:
+            tab_here(-1)
+
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(url.query)
         if url.path == '/' and not query.get('t') and self.headers.get('Host', '') == self.origin.split('//', 1)[1]:
             return self.answer(200, AGAIN, 'text/html')  # a reload: the tab that had the page still has its key
-        if not self.allowed((query.get('t') or [''])[0] if url.path == '/' else self.headers.get('X-Key')):
+        if not self.allowed((query.get('t') or [''])[0] if url.path in ('/', '/api/tab') else self.headers.get('X-Key')):
             if url.path == '/':
                 return self.answer(403, GONE, 'text/html')
             return self.answer(403, {'error': 'Open the dashboard from its own window or shortcut.'})
+        if url.path == '/api/tab' and self.headers.get('Upgrade', '').lower() == 'websocket':
+            return self.hold_tab()
+        tab_here()
         if url.path == '/':
             return self.answer(200, PAGE, 'text/html')
         if url.path == '/api/state':
@@ -776,8 +828,10 @@ def serve(port=0, open_browser=True):
     print('The dashboard is running on this computer only.' + chr(10) + ('It can send and read mail with your saved app password.' + chr(10)
           if os.environ.get('FDB_SMTP_PASS') else 'It sends and reads mail through Thunderbird.' + chr(10) if through_thunderbird(main=True)
           else 'No app password here: sending and reading mail are off. Run Setup.cmd to save one.' + chr(10))
-          + 'Open: ' + address + chr(10) + 'Press Stop on the page, close this window, or press Ctrl+C, to stop it.')
+          + 'Open: ' + address + chr(10) + 'Close its tab, press Stop on the page, close this window, or press Ctrl+C, to stop it.')
     threading.Thread(target=look_up_daily, daemon=True).start()
+    TABS.update(open=0, since=None)
+    threading.Thread(target=stop_when_left, args=(server,), daemon=True).start()
     if open_browser:
         webbrowser.open(address)
     try:
@@ -1388,5 +1442,8 @@ async function look(){
   finally{looking=false}
 }
 document.addEventListener('visibilitychange',look);
+// Held open while this tab is: when the last one closes, the dashboard stops by itself.
+function hold(){if(!$('who'))return;const s=new WebSocket('ws://'+location.host+'/api/tab?t='+encodeURIComponent(KEY));s.onclose=()=>setTimeout(hold,2000)}
+hold();
 load();const looker=setInterval(look,5000);
 </script></body></html>'''
