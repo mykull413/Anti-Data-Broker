@@ -702,6 +702,43 @@ def read_left_alone_again(state):
     return found
 
 
+def read_details_again(state):
+    """Mail that sends you to a form, once answered by email as if it asked for more details: the past month's mail of each
+    request answered so is read once more. What was answered counts for nothing there, as they take no requests by email.
+    Returns the brokers moved to their form, as {broker, form}."""
+    found = []
+    for request in state['requests'].values():
+        if (request['state'] not in ('answered', 'refused') or 'wants_details' not in request['answers'] or request.get('via') == 'form' or request.get('details_read_again')
+                or request['broker'] in state.get('skip', [])):
+            continue
+        request['details_read_again'] = True
+        broker = state['brokers'][request['broker']]
+        for saved in reversed(request.get('replies') or []):
+            if saved.get('at', 0) <= request.get('set_at', 0) or saved.get('at', 0) < clock.now() - 30 * clock.DAY:
+                break  # too old, or you set the status since
+            if saved.get('kind') != 'wants_details':
+                continue
+            try:
+                message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+                part = message.get_body(('plain', 'html'))
+                text, links = words_of(message, part, part.get_content() if part else ''), links_in(message)
+            except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
+                continue
+            words = replies.without_our_words(text, replies.our_letters(state, request))
+            if (replies.classify(words, state.get('learned', ())) != 'use_form' or formcheck.unusable_form(request)
+                    or not formcheck.form_link(formcheck.with_links(text, links), broker, person.for_broker(person.need_profile(state), broker), request['ref'])):
+                continue
+            records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+            request['answers'] = [kind for kind in request['answers'] if kind not in ('wants_details', 'final_notice')]
+            request.pop('notice_due', None)
+            request['state'] = 'sent'
+            records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again, sends you to their form.')
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links, to=came_to(state, message))['kind']
+            found.append({'broker': broker['name'], 'form': formcheck.request_form(state, request)})
+            break
+    return found
+
+
 def read_forms_again(state):
     """Forms waiting for you: read the saved reply that sent you there once more, as the rules for finding the form in it
     get better. A form that came from somewhere else than that reply stays. Returns what was found, as {ref, broker, form, named}."""

@@ -517,8 +517,10 @@ CODE_GIVEN = r'\bverification code\W{1,4}\d{4,10} verified\b'
 # "Use this one-time code to sign in" is about an account, not your request.
 SIGN_IN_CODE = (r'\b(?:sign|log)(?:ging|ing)?[- ]?in\b[^.!?]{0,60}\bone[- ]time (?:pass)?(?:code|pin|password)\b'
                 r'|\bone[- ]time (?:pass)?(?:code|pin|password)\b[^.!?]{0,60}\b(?:sign|log)(?:ging|ing)?[- ]?in\b')
+# "You can also submit your request with our form" offers another way; the one you used already reached them.
+ALSO_BY_FORM = r'\byou (?:can|may|could) also (?:submit|make|send|file)\b(?:[^.!?;]|\.(?=\w))*'
 SET_ASIDE = {'moved': AGENTS_SEND_TO, 'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + ONLY_IF_HELD + '|' + WILL_TELL, 'wants_id': FOR_AGENTS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS, 'refused': NOT_YET + '|' + STILL_OPEN,
-             'no_record': NO_RECORD_OF_US, 'use_form': NEXT_TIME + '|' + POLICY_POINTER + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + SIGN_IN_CODE + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
+             'no_record': NO_RECORD_OF_US, 'use_form': ALSO_BY_FORM + '|' + NEXT_TIME + '|' + POLICY_POINTER + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + SIGN_IN_CODE + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
 SET_ASIDE['suppressed'] = SET_ASIDE['done'] + r'|\bwhether\b[^.!?;]*'
 # "No records match. To complete your request, click the link below": something is left for you to do, so it closes nothing.
 CLICK_TO_FINISH = (r'\bto (?:complete|finish|continue|process) your request\b[^.!?;]{0,80}?\b(?:click|follow|open|use) (?:on )?(?:the|this) (?:following )?(?:link|button)\b'
@@ -714,8 +716,45 @@ def each_email(text):
     return any(re.search(EACH_EMAIL, said) and 'mail' in said and not re.search(NOT_EACH, said) for said in re.split(r'(?<=[.!?:;]) ', flat))
 
 
+# "Please submit your request with our web form. We need the email address you shop with" asks for the details in the form:
+# answering by email gets the same mail back. A form as one way of several, or one to send back to them, is not that.
+FORM_FIRST = (r'\b(?:please|kindly|you (?:must|need to|will need to|have to)|must be)\b[^.!?;]{0,80}?\b(?:use|utili[sz]e|complete|submit(?:ted)?|fill (?:in|out))\b'
+              r'[^.!?;]{0,80}?\b(?<!contact )(?:web ?form|form|portal)\b')
+NOT_FORM_FIRST = r'\b(?:attach\w*|enclosed|return|send (?:it|this|the form)|e-?mail (?:it|this|the form)|repl(?:y|ying)|also|alternatively|if you (?:prefer|would like|would rather|wish)|or)\b'
+
+
+def form_first(flat):
+    """Whether they send you to their form, whatever else the mail asks for."""
+    said = re.split(r'(?<=[.!?;:]) ', set_aside('use_form', flat))
+    return any(re.search(FORM_FIRST, s) and not re.search(NOT_FORM_FIRST, s) for s in said)
+
+
+# "If you've sent a right to know request, send a copy of your licence" asks that of people who want to see their data. Your
+# letter asks for deletion, so it is set aside, up to where they speak of deletion or of every request again.
+KNOW_ONLY = (r"\b(?:if (?:you|your)\b[^.!?;:]{0,60}?|(?:for|with) (?:an? |any |all )?(?:[\w-]+ ){0,2}?)"
+             r"(?:right[- ]to[- ]know|requests? to know|know requests?)\b")
+NOT_KNOW_ONLY = (r'\b(?:deletion|erasure|removal|opt(?:ing|ed)?[- ]?out|(?:to|or|and|before|can|cannot|request\w*|right|been|be) (?:\w+ )?(?:delet|eras|remov)\w*'
+                 r'|(?:any|every|each|all|either|both) (?:[\w-]+ ){0,3}?requests?\b(?! to know)|(?:any|every|each|all) (?:consumers?|people|persons?|individuals?)|regardless)\b')
+
+
+def without_know_only(flat):
+    """The reply without what it asks only of people who want to see their data."""
+    if 'know' not in flat:
+        return flat
+    kept, aside = [], False
+    for said in re.split(r'(?<=[.!?;]) ', flat):
+        start = re.search(KNOW_ONLY, said)
+        aside = bool(aside or start) and not re.search(NOT_KNOW_ONLY, said[start.start():] if start else said)
+        if not aside:
+            kept.append(said)
+        elif start:
+            kept.append(said[:start.start()])  # a heading or a greeting before it, with no full stop of its own
+    return ' '.join(kept)
+
+
 def classify(text, learned=(), *, letter='', company=''):
     flat = re.sub(NOT_ASKED, ' ', re.sub(NOT_NEEDED, ' ', ' '.join(str(text).lower().split())))
+    flat = without_know_only(flat)
     said = {}
 
     def words_for(kind):  # the reply as a rule for this meaning reads it, or None where something in it rules the meaning out
@@ -725,6 +764,8 @@ def classify(text, learned=(), *, letter='', company=''):
         return said[kind]
     def built_in():
         found = first_rule()
+        if found == 'wants_details' and form_first(flat):
+            found = 'use_form'
         if found in ('unclear', 'received', 'refused', 'use_form') and turned_away(flat):
             return 'turned_away'
         if found in ('unclear', 'received', 'use_form') and (portal_code(text)[0] or reply_word(text)[0] or re.search(ACTION_VERIFY, flat)):

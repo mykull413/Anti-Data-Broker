@@ -152,6 +152,19 @@ def keep_form(state, request, text, links, profile):
 FORM_WORD = r'(?<!in)(?<!plat)(?<!per)form(?!at|al|er|ul)'
 
 
+def unwrapped(url):
+    """Where a link goes that Gmail wrapped in Google's redirect (google.com/url?q=...), read from the link itself."""
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        if (parsed.hostname or '').lower() not in ('www.google.com', 'google.com') or parsed.path != '/url':
+            return url
+        inside = urllib.parse.parse_qs(parsed.query)
+    except ValueError:
+        return url
+    found = (inside.get('q') or inside.get('url') or [''])[0]
+    return found if re.match(r'https://[^\s"<>]+$', found) else url
+
+
 def form_link(text, broker, profile, ref='', elsewhere=False):
     """The form a reply sends you to, if it names one we may read, or, with `elsewhere`, one on a site that is not known
     to be theirs, where the words before it plainly hand you a form. A link carrying your email address or the request's
@@ -160,7 +173,7 @@ def form_link(text, broker, profile, ref='', elsewhere=False):
     mine = [v.strip().lower() for v in ','.join(filter(None, (profile.get('email'), profile.get('email2'), ref))).split(',') if v.strip()]
     best, score = '', 2 if elsewhere else -1
     for found in re.finditer(r'https://[^\s"<>\'\])]+', text):
-        url = found.group(0).rstrip('.,;:!?')
+        url = unwrapped(found.group(0).rstrip('.,;:!?'))
         if re.search(r'[…�]|\.\.\.', found.group(0) + text[found.end():found.end() + 3]):  # shortened for display: opens nowhere
             continue
         # Their home page is no form: it sends you looking, and the first form there may be for something else (issue: a quote form).

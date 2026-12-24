@@ -13,6 +13,25 @@ from .support import FdbCase
 
 
 class ReplyTests(FdbCase):
+    def test_an_id_asked_only_to_see_your_data_is_not_asked_of_you(self):
+        about = 'Thank you for contacting our privacy office. We received your request. If it was for deletion, it was handled automatically where a record matched. '
+        know = 'If you\'ve made a right to know request, please note: we must check who you are first. We accept a driver\'s license or other government-issued ID, which we will promptly delete afterwards. '
+        until = 'Until we receive it, we cannot act on your request to know.'
+        for text in (about + know + until, about + 'See https://broker.example/privacy/ ' + know + until,
+                     about + 'For right-to-know requests we need a copy of your passport.', about + 'Requests are free. For any request to know, send a copy of your photo ID.'):
+            self.assertEqual(replies.classify(text), 'received', text)
+        for text in (about + know + 'To delete your data, please send a copy of your passport.',
+                     about + know + 'All requests need a copy of your passport.',
+                     about + 'If you made a right to know or deletion request, send a copy of your passport.',
+                     about + 'If you want us to know it is you, send a copy of your passport.',
+                     'You have the right to know. To proceed, please send a copy of your government-issued ID.',
+                     know + 'Before we can delete anything, we need a copy of your driver\'s license.'):
+            self.assertEqual(replies.classify(text), 'wants_id', text)
+        self.assertEqual(replies.classify(about + 'You can also submit your request through our web form: https://broker.example/privacy/ ' + know + until), 'received')
+        self.assertEqual(replies.classify('We do not take requests by email. Please submit your request through our web form at https://broker.example/privacy/'), 'use_form')
+        self.assertEqual(replies.classify(know + 'Your data has been deleted from our systems.'), 'done')
+        self.assertNotIn(replies.classify(about + know), ('done', 'no_record'), 'what happens if a record matched says nothing was deleted')
+
     def test_the_request_portal_a_reply_names_wins_over_the_privacy_policy_it_cites(self):
         broker = {'name': 'Example Ads', 'website': 'https://www.exampleads.example'}
         text = ('Thank you for reaching out. As described in our Privacy Policy <https://legal.exampleads.example/privacy/>, we process '

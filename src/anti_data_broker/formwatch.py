@@ -190,6 +190,8 @@ def look_ahead(state):
     for item in inbound.read_left_alone_again(state):
         said = LEFT_ALONE.get(item['kind'])
         lines += [item['broker'] + ': ' + said] if said else []
+    for item in inbound.read_details_again(state):
+        lines.append(item['broker'] + ': they take requests only through their form (' + item['form'] + '). It is ' + pages.forms_place() + '.')
     for item in inbound.read_forms_again(state):
         lines.append(item['broker'] + ': their reply names ' + ('their form' if item['form'] else 'a form on another site') + ' (' + (item['form'] or item['named']) + '). It is ' + pages.forms_place() + '.')
     for item in warn_forms(state):
