@@ -639,7 +639,7 @@ def read_opt_outs_again(state):
             continue
         request['opt_out_read_again'] = True
         saved = (request.get('replies') or [{}])[-1]
-        if saved.get('kind') not in ('received', 'unclear') or saved.get('at', 0) < clock.now() - 14 * clock.DAY or any('You confirmed your email' in line for line in request['log']):
+        if saved.get('kind') not in ('received', 'unclear') or saved.get('at', 0) <= request.get('set_at', 0) or saved.get('at', 0) < clock.now() - 14 * clock.DAY or any('You confirmed your email' in line for line in request['log']):
             continue
         try:
             message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
@@ -667,6 +667,8 @@ def read_left_alone_again(state):
         looked, request['left_read_again'] = request.get('left_read_again'), LEFT_RULES
         broker = state['brokers'][request['broker']]
         for saved in reversed(request.get('replies') or []):
+            if saved.get('at', 0) <= request.get('set_at', 0):
+                break  # you set its status after that mail came
             if saved.get('kind') not in ('unconfirmed', 'unclear', 'received', 'use_form') or saved.get('at', 0) < clock.now() - 30 * clock.DAY:
                 continue
             try:
@@ -705,7 +707,7 @@ def read_forms_again(state):
     get better. A form that came from somewhere else than that reply stays. Returns what was found, as {ref, broker, form, named}."""
     found = []
     for request in state['requests'].values():
-        if (not records.form_waiting(request) or request['broker'] in state.get('skip', []) or request.get('form_read_again') == FORM_RULES):
+        if (not records.form_waiting(request) or request.get('form_by_you') or request['broker'] in state.get('skip', []) or request.get('form_read_again') == FORM_RULES):
             continue
         request['form_read_again'] = FORM_RULES
         broker, before = state['brokers'][request['broker']], request.get('named_form')

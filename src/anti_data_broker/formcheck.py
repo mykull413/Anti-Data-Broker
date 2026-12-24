@@ -137,6 +137,8 @@ def keep_form(state, request, text, links, profile):
     broker, said = state['brokers'][request['broker']], with_links(text, links)
     link = form_link(said, broker, profile, request['ref'])
     request.pop('named_form', None)
+    if request.get('form_by_you'):  # you gave the right one yourself
+        return request['form_url']
     if link:
         request['form_url'] = link
     else:
@@ -299,7 +301,7 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
     found, watch = [], timings.Stopwatch('privacy pages read for form links')
     asks = lambda r: records.form_waiting(r) or r['state'] == 'bounced' and r.get('bounced_to') or r['state'] == 'unreachable'  # a dead address: is there a form instead?
     page_of = lambda address: watch.timed('page from their site', read or read_page, address, broker)
-    for request in [r for r in state['requests'].values() if asks(r) and not r.get('policy_read') and r['broker'] not in state.get('skip', [])
+    for request in [r for r in state['requests'].values() if asks(r) and not r.get('policy_read') and not r.get('form_by_you') and r['broker'] not in state.get('skip', [])
                     and (looks_like_policy(request_form(state, r)) or on_their_own_site(request_form(state, r), state['brokers'][r['broker']]))][:most]:
         broker, url = state['brokers'][request['broker']], request_form(state, request)
         given = url
@@ -572,7 +574,7 @@ def request_form(state, request):
 def known_form(state, request):
     """Their form, when one is known: '' when all there is on record is their privacy policy or their home page."""
     url = request_form(state, request)
-    return '' if not url or looks_like_policy(url) or home_page(url, state['brokers'][request['broker']]) else url
+    return url if request.get('form_by_you') else '' if not url or looks_like_policy(url) or home_page(url, state['brokers'][request['broker']]) else url
 
 
 FORM_WALLS = ('not_resident', 'form_broken', 'site_blocked')
@@ -615,7 +617,7 @@ def form_check(state, ref, url=''):
     url = given or request_form(state, request)
     if not url:
         raise errors.Oops(broker['name'] + ' has no form page on record. Give its address.')
-    if not given and looks_like_policy(url):  # their privacy policy, not a form: the form is a link inside it
+    if not given and not request.get('form_by_you') and looks_like_policy(url):  # their privacy policy, not a form: the form is a link inside it
         try:
             inside = form_on_page(read_page(url, broker), url, broker)
         except (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException):

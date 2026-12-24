@@ -234,7 +234,7 @@ class ManageTest(FdbCase):
         can = lambda state, queued=(), **more: dashboard.can_do(self.state, {**base, 'state': state, **more}, queued)
         self.assertEqual(can('draft'), ['sent', 'notlisted', 'refuses', 'unreachable', 'theirs'], 'a letter not gone yet is not written again')
         self.assertEqual(can('sent'), ['notlisted', 'refuses', 'unreachable', 'again', 'theirs'])
-        self.assertEqual(can('wont_delete', via='form', form_url='https://x.example/form'), ['notlisted', 'retry', 'again', 'theirs'])
+        self.assertEqual(can('wont_delete', via='form', form_url='https://x.example/form'), ['notlisted', 'retry', 'toform', 'again', 'theirs'])
         self.assertEqual(can('answered', ['answer-x'])[0], 'sent')
         self.assertEqual(can('form', via='form', form_url='https://x.example/form'),
                          ['submitted', 'broken', 'blocked', 'noid', 'notmine', 'notlisted', 'refuses', 'unreachable', 'checkform', 'again', 'theirs'])

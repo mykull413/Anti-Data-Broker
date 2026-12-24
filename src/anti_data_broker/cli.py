@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-from . import commands, dashboard, errors, extension, formfill, history, install, mailsetup, mcp_server, menu, moving, person, registry, replies, report, roster, storage, tbridge, tracker, winsys
+from . import commands, dashboard, errors, extension, formfill, history, install, mailsetup, manage, mcp_server, menu, moving, person, registry, replies, report, roster, storage, tbridge, tracker, winsys
 
 
 # Every command: its name, what it does, and what it takes.
@@ -37,6 +37,11 @@ COMMANDS = [
     ('notlisted', 'you searched their site and found nothing about you: close the request', [('ref', {})]),
     ('use', 'choose where one of your details goes: into letters, or into the forms the browser button fills in',
      [('detail', dict(choices=[key for key, _ in person.DETAILS])), ('where', dict(choices=list(person.PLACES_USED))), ('on', dict(choices=['on', 'off']))]),
+    ('setstatus', 'say yourself where a request stands, to fix a mistake: nothing is sent', [('ref', {}), ('status', dict(choices=list(manage.STATUSES))), ('--email', dict(default='', help='only for the form of this email address of yours, when each has its own')),
+                                                                                             ('--fresh', dict(action='store_true', help='their time to answer starts again now')), ('--keep', dict(action='store_true', help='what waits to go to them still goes'))]),
+    ('toform', 'put a broker\'s form back on your list to fill in, whatever its status is', [('ref', {}), ('--email', dict(default='', help='only the form of this email address of yours'))]),
+    ('formlink', 'give the right address of a broker\'s form', [('ref', {}), ('url', {})]),
+    ('newemail', 'give the right privacy address of a broker, without writing to it now', [('ref', {}), ('address', {})]),
     ('changes', 'what you pressed lately, newest first, and which can still be undone', []),
     ('undo', 'take back one of your recent changes (its number from "changes")', [('which', {})]),
     ('expired', 'their "confirm your email" link expired or does not work: ask them again for a new one', [('ref', {})]),
@@ -145,7 +150,7 @@ def run_cli(argv=None):
 
 
 # Your own clicks on one request: a copy of that broker's records is kept first, so "undo" can put it back.
-UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'expired', 'ignore', 'again', 'list', 'broken', 'notlisted', 'refuses', 'unreachable', 'message', 'redo', 'each'}
+UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'expired', 'ignore', 'again', 'list', 'broken', 'notlisted', 'refuses', 'unreachable', 'message', 'redo', 'each', 'setstatus', 'toform', 'formlink', 'newemail'}
 
 
 def clicked_on(args):
@@ -172,6 +177,10 @@ def run_command(args):
         'extension': lambda: print(extension.install(state)),
         'confirmed': lambda: print(tracker.email_confirmed(state, args.ref)),
         'each': lambda: print(tracker.each_email(state, args.ref)),
+        'setstatus': lambda: print(manage.set_status(state, args.ref, args.status, args.email, args.fresh, args.keep)),
+        'toform': lambda: print(manage.back_to_form(state, args.ref, args.email)),
+        'formlink': lambda: print(manage.form_link(state, args.ref, args.url)),
+        'newemail': lambda: print(manage.new_email(state, args.ref, args.address)),
         'redo': lambda: print(tracker.ask_again(state, args.ref)),
         'message': lambda: print(tracker.message_read(state, args.ref, args.said)),
         'expired': lambda: print(tracker.link_expired(state, args.ref)),

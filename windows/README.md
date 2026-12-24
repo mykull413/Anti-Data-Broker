@@ -123,13 +123,13 @@ Some brokers answer in **their own portal** and only email you that a comment or
    - **They refuse** marks it **Refused to Delete**.
    - **They asked me something, and I answered** or **Still working on it** puts it back to waiting.
    - **They want one form per email** brings their form up once for each of your email addresses (see below).
-   - **They closed it, ask again** starts over: their form goes back to **Forms**, or your letter is written again if you wrote to them by email. For any request made by form, **Manage** has the same: **Fill it in again**.
+   - **They closed it, ask again** starts over: their form goes back to **Forms**, or your letter is written again if you wrote to them by email. For any request made by form, **Manage** has the same: **Put Back in Forms**.
 
 It stays under Messages to Read until you press one, and a later message brings it back. **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, no link is shown.
 
 ### Brokers that want one form per email address
 
-Most brokers look for all the addresses listed in your message. A few take only one address per form. The program sees this when their reply says so. You can also say it yourself: **It takes only one email** under **Something's wrong** in the form tool, **They want one form per email** in the Message Tool, or **Manage**, then **One form per email**.
+Most brokers look for all the addresses listed in your message. A few take only one address per form. The program sees this when their reply says so. You can also say it yourself: **It takes only one email** under **Something's wrong** in the form tool, **They want one form per email** in the Message Tool, or **Manage**, then **One Form per Email**.
 
 Their form then comes up in **Forms** once for each address brokers know you by. The tool names the address to use, and the browser button fills in only that one. Press **Form Submitted** and the next address comes up. Each address keeps its own confirmation link and case number, and the request closes when every address has an answer. An address you use only for these requests gets no form of its own.
 
@@ -151,14 +151,22 @@ Their form then comes up in **Forms** once for each address brokers know you by.
 
 ### Fixing a mistake
 
-- **Manage**, on every row of the table, opens what you can do with that broker. It shows only what fits where things stand: mark a letter or form as sent, say what is wrong with their form, write again, save their case number, or **Ignore** (and **Unignore**) the broker.
-- **Refused to Delete** has its own box at the top, listing every broker you marked so (also under **Manage**, for any request), and every broker whose mail plainly says it will not act because of the state you live in. To try one again, press **Manage**, then **Try them again**, or **Write again** to send a new letter.
-- **Can't Be Reached** also has its own box. Open a broker's row to see which addresses were tried and when they bounced. If you find an address yourself, press **Manage**, then **Write again**. One you marked yourself also has **Try them again**.
+- **Manage**, on every row of the table, opens what you can do with that broker. It shows only what fits where things stand:
+  - **Next step**: what is waiting on you, such as **Form Submitted** or **I Confirmed My Email**.
+  - **Change status**: pick where the request really stands and press **Save Status**, even if it is closed. This sends nothing. If something was waiting to go to them, it is set aside unless you tick the box to still send it. For a request that waits on them, choose whether their deadline stays or starts again. Mail read before your change does not change it back; a new reply still counts.
+  - **Form**: open it, put it back in **Forms** to fill in again, ask for one form per email, or check what it asks for.
+  - **Correct form link**: paste the address of the right form. The program keeps yours, whatever their mail links to.
+  - **Something's wrong**: what happened with their form or their link (see above).
+  - **Their email**: **Save Address** corrects it without writing to them. **Write Again** writes your letter again.
+  - **Case number**, and **Ignore** (or **Unignore**).
+  - If each of your email addresses has its own form, pick the address at the top before you change the status or put the form back.
+- **Refused to Delete** has its own box at the top, listing every broker you marked so (also under **Manage**, for any request), and every broker whose mail plainly says it will not act because of the state you live in. To try one again, press **Manage**, then **Try Them Again**, or **Write Again** to send a new letter.
+- **Can't Be Reached** also has its own box. Open a broker's row to see which addresses were tried and when they bounced. If you find an address yourself, press **Manage**, then **Write Again**. One you marked yourself also has **Try Them Again**.
 - **User log** holds your last 5 actions on requests (Submitted, Form demands ID, Form not for my state, I confirmed it, Ignore, Write again), newest first. Click **Your actions** to open it. Click a name to find that request in the table.
 - **Add new broker** adds a data broker that isn't on the lists: its name and, if you know them, its privacy email and website. With an email, the daily run writes to it; with only a website, it goes to your Forms. List updates never change or remove the ones you add, and it won't add one that is already on your list.
 - **Ignored** is where you stop the program writing to a broker: pick its name and press **Ignore**. It gets no letters, its form stays out of the Form Submission Tool, and its replies are left alone: no status change, no answer, nothing logged or kept. If you unignore it, the next inbox check reads the replies that came meanwhile. Click **Brokers you ignore** to see them, with a button to **Unignore** each.
 - **Undo** puts a request back exactly as it was before that click. It only works while nothing else has happened to the request since, such as a reply being read or an email going out, because undoing then would lose that. An email that really went can't be taken back.
-- **Write again**, under **Manage**, writes the deletion letter again. Type a new address first if the old one bounced or was wrong; it becomes the broker's address from then on. The letter goes out with the next send, and their time to answer starts again then.
+- **Write Again**, under **Manage**, writes the deletion letter again. Type a new address first if the old one bounced or was wrong; it becomes the broker's address from then on. The letter goes out with the next send, and their time to answer starts again then.
 
 ### A reply from an address it doesn't know
 

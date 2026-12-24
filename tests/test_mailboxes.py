@@ -9,7 +9,7 @@ import subprocess
 from email.message import EmailMessage
 from unittest import mock
 
-from anti_data_broker import clock, commands, dashboard, errors, inbound, keep, mailboxes, replies, storage, tracker
+from anti_data_broker import clock, commands, dashboard, errors, inbound, keep, mailboxes, manage, replies, storage, tracker
 
 from .support import FdbCase
 from .test_inbox import imap_heads
@@ -348,6 +348,11 @@ class LookupMailboxTests(FdbCase):
         request['replies'][-1]['at'] = clock.now()
         tracker.email_confirmed(state, request['ref'])
         self.assertEqual((inbound.read_left_alone_again(state), request['state']), ([], 'sent'), 'you confirmed since')
+        state = copy.deepcopy(self.state)
+        request = left(state, '4')
+        request['replies'][-1]['at'] = clock.now()
+        manage.set_status(state, request['ref'], 'acknowledged')
+        self.assertEqual((inbound.read_left_alone_again(state), request['state']), ([], 'acknowledged'), 'you set its status since')
         state = copy.deepcopy(self.state)
         tracker.email_confirmed(state, self.request['ref'])
         left(state, '4', 'unclear', self.COMMENT)

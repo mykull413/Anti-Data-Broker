@@ -23,7 +23,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, person, records, roster, rounds, storage, tbridge, tracker, updater, winsys
+from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, manage, person, records, roster, rounds, storage, tbridge, tracker, updater, winsys
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -49,6 +49,8 @@ COMMANDS = {
     'again': {'ref': REF, 'address': TEXT}, 'undo': {'text': TEXT},
     'broken': {'ref': REF, 'address': TEXT, 'blocked': FLAG}, 'notlisted': {'ref': REF}, 'refuses': {'ref': REF, 'undo': FLAG}, 'unreachable': {'ref': REF, 'undo': FLAG},
     'message': {'ref': REF, 'said': TEXT}, 'redo': {'ref': REF}, 'each': {'ref': REF},
+    'setstatus': {'ref': REF, 'status': TEXT, 'email': TEXT, 'fresh': FLAG, 'keep': FLAG}, 'toform': {'ref': REF, 'email': TEXT},
+    'formlink': {'ref': REF, 'url': TEXT}, 'newemail': {'ref': REF, 'address': TEXT},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
     'mailbox': {'address': TEXT, 'how': TEXT},
     'details': {}, 'schedule': {'at': TEXT, 'limit': INT},
@@ -112,6 +114,18 @@ def arguments(command, given):
         return ['add', value['name'], value.get('email', '')] + ([value['website']] if value.get('website') else [])
     if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'expired', 'opened', 'broken', 'notlisted', 'refuses', 'unreachable', 'redo', 'each') and 'ref' not in value:
         raise errors.Oops('Pick a request first.')
+    if command in ('setstatus', 'toform'):
+        if 'ref' not in value or command == 'setstatus' and value.get('status') not in manage.STATUSES:
+            raise errors.Oops('Pick a request and its status.' if command == 'setstatus' else 'Pick a request first.')
+        if value.get('email', '').startswith('-'):
+            raise errors.Oops('Pick one of your email addresses.')
+        return [command, value['ref']] + ([value['status']] if command == 'setstatus' else []) + (['--email', value['email']] if value.get('email') else []) + [
+            '--' + key for key in ('fresh', 'keep') if value.get(key)]
+    if command in ('formlink', 'newemail'):
+        given = value.get('url' if command == 'formlink' else 'address', '')
+        if 'ref' not in value or not given or given.startswith('-'):
+            raise errors.Oops('Type the address of their form.' if command == 'formlink' else 'Type their privacy email address.')
+        return [command, value['ref'], given]
     if command == 'message':
         if 'ref' not in value or value.get('said') not in tracker.MESSAGE_SAID:
             raise errors.Oops('Pick a request and what the message said.')
@@ -433,12 +447,12 @@ def status_words(row):
 def state_note(row):
     """The explanation for a request row's status."""
     if row['state'] == 'bounced' and row.get('better'):
-        return 'The email to them bounced, so the address no longer works. Their website gives ' + row['better'] + ' for privacy matters: press Manage, then Write again, to send your letter there.'
+        return 'The email to them bounced, so the address no longer works. Their website gives ' + row['better'] + ' for privacy matters: press Manage, then Write Again, to send your letter there.'
     if row['state'] == 'unreachable':
         tried = [address + (' (bounced ' + day + ')' if day else ' (bounced)') for address, day in (row.get('dead_all') or {}).items()]
         return (('You said they cannot be reached. ' if row.get('by_you') else 'There is no known way to reach them. ') + ('Tried: ' + ', '.join(tried) + '. ' if tried else '')
                 + ('You said their form cannot be used. ' if row.get('no_form') else '') + 'Nothing is left for you to do. Their website is looked at again each month, and they come back to your list if it '
-                'gives another address or form. If you find an address yourself, press Manage, then Write again.')
+                'gives another address or form. If you find an address yourself, press Manage, then Write Again.')
     return STATE_NOTES['late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
 
 
@@ -456,6 +470,7 @@ def can_do(state, request, queued):
     out += ['reachable'] if gone and (request.get('unreachable') or {}).get('by_you') else ['unreachable'] if not closed and not refuses and not gone else []
     out += ['checkform'] if not closed and not refuses and formcheck.request_form(state, request) else []
     out += ['redo'] if request.get('via') == 'form' and now in ('sent', 'acknowledged', 'answered', 'message', 'verify_email', 'refused') and not waiting and formcheck.known_form(state, request) and not formcheck.unusable_form(request) else []
+    out += ['toform'] if not waiting and formcheck.request_form(state, request) else []
     out += ['each'] if not refuses and not gone and state.get('profile') and not tracker.why_not_each(state, request) else []
     out += ['again'] if not closed and (now != 'draft' or waiting) else []
     return out + ['theirs']
@@ -575,6 +590,7 @@ def snapshot():
         broker = state['brokers'].get(request['broker']) or {}
         waiting_form = records.form_waiting(request)
         rows.append({'ref': request['ref'], 'key': request['broker'], 'can': can_do(state, request, queued.get(request['ref'])), 'company': broker.get('name', request['broker']), 'state': request['state'],
+                     'now': request['state'], 'letter': manage.letter_waits(request), 'about': rounds.address(request), 'form_page': formcheck.request_form(state, request) if broker else '',
                      'words': tracker.STATE_WORDS.get(request['state'], request['state']),
                      'place': rounds.place(request), 'emails_done': rounds.closed(request),
                      'emails': [[r['email'], tracker.STATE_WORDS.get(r['state'], r['state'])] for r in request.get('rounds') or [] if not r.get('extra')],
@@ -894,7 +910,7 @@ pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:
 a.btn{text-decoration:none;display:inline-block}a.btn[hidden]{display:none}a.bm{background:var(--accent);border-color:var(--accent);color:#fff;cursor:grab}
 .fname{font-size:18px;font-weight:650}.badge{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--chip);color:var(--warn)}
 .chips{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}.chips button{font-size:10.5px;line-height:1.2;padding:1px 6px;min-height:0;border-radius:5px}
-.manage{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}.manage .row>.muted{flex:0 0 100px}
+.manage{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}.manage .row>.muted{flex:0 0 125px}
 td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size:12px}
 .fhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.fhead button.nav{padding:2px 10px;font-size:12px}
 </style></head><body>
@@ -1030,7 +1046,7 @@ const dragged=e=>e.detail>0&&(Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1]
 function rows(){
   const at=document.activeElement,what=at&&at.dataset&&at.dataset.typed,from=what&&at.selectionStart,to=what&&at.selectionEnd;
   drawRows();
-  const again=what&&document.querySelector('[data-typed="'+what+'"]');if(again){again.focus();again.setSelectionRange(from,to)}
+  const again=what&&document.querySelector('[data-typed="'+what+'"]');if(again){again.focus();if(from!=null)again.setSelectionRange(from,to)}
 }
 function manageCell(id){
   const on=managing===id&&open===id,b=el('button',{textContent:'Manage',title:'Change its status, write again or ignore it'});b.setAttribute('aria-expanded',on);
@@ -1044,16 +1060,46 @@ function manageBox(company,key,r,ignored){
   const run=(command,args,ask)=>go(command,args,ask&&company+': '+ask).then(done=>{if(done&&!done.code){typed={};rows()}});
   const some=list=>list.filter(([k])=>can.includes(k)).map(([k,text,ask,command])=>button(text,()=>run(command||k,{ref},ask)));
   if(ignored){line('Ignored',button('Unignore',()=>run('unignore',{text:key},'unignore it? The program carries on with it.')));return box}
-  line('Status',...some([['submitted','Form submitted','record its form as submitted?','sent'],['sent','Mark as sent','record what is waiting to go as already sent by you?'],
-    ['confirmed','I confirmed my email','you opened their link and confirmed your email?'],['expired',"Their link expired or doesn't work",'ask them again, so they send a new link?']]),
-    ...WRONG.filter(([k])=>CLOSES.includes(k)&&can.includes(k)).map(([k,text,ask])=>button(text,()=>run(k,{ref},ask))),
-    ...(can.includes('retry')?[button('Try them again',()=>run('refuses',{ref,undo:true},'put this request back where it was? The program carries on with it.'))]:[]),
-    ...(can.includes('reachable')?[button('Try them again',()=>run('unreachable',{ref,undo:true},'put this request back where it was? The program carries on with it.'))]:[]));
-  line('Their form',...some([['checkform','Check what it asks for'],['redo','Fill it in again','put its form back in Forms, to start your request over? Undo puts it back.'],['each','One form per email',ONE_EACH]]),
-    ...WRONG.filter(([k])=>!CLOSES.includes(k)&&k!=='again'&&can.includes(k)).map(([k,text,ask])=>button(text,()=>byMail(k,r,ask,run))));
-  if(can.includes('again')){const to=field('address','New privacy email (optional)',r.better);
-    line('Letter',to,button('Write again',()=>{const a=to.value.trim();run('again',{ref,address:a},'write the deletion letter again'+(a?', to '+a:'')+'? It goes out with the next send, and their time to answer starts again then.'+bouncedOn(r,a))}))}
-  if(can.includes('theirs')){const no=field('number','Their own case number',r.theirs);line('Case number',no,button('Save',()=>run('theirs',{ref,number:no.value.trim()})))}
+  // A drop-down that keeps what you picked when the page redraws.
+  const choose=(name,label,options)=>{const s=el('select',{title:label});s.dataset.typed=name;s.setAttribute('aria-label',label);
+    for(const [value,text] of options)s.append(el('option',{value,textContent:text}));
+    if(name in typed)s.value=typed[name];if(s.selectedIndex<0)s.selectedIndex=0;s.addEventListener('change',()=>{typed[name]=s.value});return s};
+  line('Next step',...some([['submitted','Form Submitted','record its form as submitted?','sent'],['sent','Mark as Sent','record what is waiting to go as already sent by you?'],
+    ['confirmed','I Confirmed My Email','you opened their link and confirmed your email?']]),
+    ...(can.includes('retry')?[button('Try Them Again',()=>run('refuses',{ref,undo:true},'put this request back where it was? The program carries on with it.'))]:[]),
+    ...(can.includes('reachable')?[button('Try Them Again',()=>run('unreachable',{ref,undo:true},'put this request back where it was? The program carries on with it.'))]:[]));
+  if(r){
+    const several=r.emails.length>1,mine=r.emails.map(([mail])=>[mail,mail]),
+      whose=several?choose('whose','Which email address',[...mine.filter(([m])=>m===r.about),...mine.filter(([m])=>m!==r.about),['','All of them']]):null;
+    if(whose)line('Email address',whose,el('span',{className:'muted small',textContent:'For Change status and Put Back in Forms'}));
+    const status=choose('status','New status',[['','Choose a status...'],...Object.entries(SETTABLE).filter(([k])=>several||k!==r.now)]);
+    const time=choose('time','Their deadline',[['','Keep their deadline'],['fresh','Start a new deadline']]);
+    const still=el('input',{type:'checkbox',checked:!!typed.still});still.onchange=()=>{typed.still=still.checked};
+    const stillBox=el('label',{className:'small'},still,' Still send '+r.queued.map(l=>l.startsWith('answer-')?'the answer':l==='final-notice'?'the final notice':'the '+l).join(' and ')+' waiting to go');
+    const save=button('Save Status',()=>{const to=status.value,all=ASIDE.includes(to),keep=!stillBox.hidden&&still.checked;
+      run('setstatus',{ref,status:to,email:whose&&!all?whose.value:'',fresh:!time.hidden&&time.value==='fresh',keep},
+        'change the status to '+SETTABLE[to]+(whose&&!all&&whose.value?' for '+whose.value:'')+'? Nothing is sent to them.'+(r.letter||r.queued.length&&!keep?' What is waiting to go to them is set aside.':''))});
+    const fit=()=>{const to=status.value;save.disabled=!to;time.hidden=!WAITS.includes(to);stillBox.hidden=!to||ASIDE.includes(to)||!r.queued.length};
+    status.addEventListener('change',fit);fit();
+    line('Change status',status,time,stillBox,save);
+    const form=[];
+    if(/^https:\/\//i.test(r.form_page)){const a=el('a',{className:'btn',href:r.form_page,target:'_blank',rel:'noopener noreferrer',textContent:'Open Form',title:r.form_page});
+      a.onclick=()=>{api('/api/run',{do:'opened',args:{ref}}).catch(()=>{})};form.push(a)}
+    if(can.includes('toform'))form.push(button('Put Back in Forms',()=>run('toform',{ref,email:whose?whose.value:''},'put its form back in Forms'+(whose&&whose.value?' for '+whose.value:'')+', to fill it in again?'+(r.letter||r.queued.length?' What is waiting to go to them is set aside.':'')+' Undo puts it back.')));
+    form.push(...some([['each','One Form per Email',ONE_EACH],['checkform','Check What It Asks For']]));
+    line('Form',...form);
+    const url=field('url','https:// address of the right form');line('Correct form link',url,button('Save Link',()=>run('formlink',{ref,url:url.value.trim()})));
+    const wrongs=[...(can.includes('expired')?[['expired',"Their link expired or doesn't work",'ask them again, so they send a new link?']]:[]),...WRONG.filter(([k])=>k!=='again'&&k!=='refuses'&&can.includes(k))];
+    if(wrongs.length){const wrong=el('select',{title:"Something's wrong"});wrong.setAttribute('aria-label',wrong.title);
+      for(const [k,text] of [['','Choose what happened...'],...wrongs])wrong.append(el('option',{value:k,textContent:text}));
+      wrong.onchange=()=>{const k=wrong.value,ask=(wrongs.find(w=>w[0]===k)||[])[2];wrong.value='';if(!k)return;
+        if(k==='expired'||CLOSES.includes(k))return run(k,{ref},ask);byMail(k,r,ask,run)};
+      line("Something's wrong",wrong)}
+    const to=field('address','Their privacy email',r.better);
+    line('Their email',to,button('Save Address',()=>run('newemail',{ref,address:to.value.trim()})),
+      ...(can.includes('again')?[button('Write Again',()=>{const a=to.value.trim();run('again',{ref,address:a},'write the deletion letter again'+(a?', to '+a:'')+'? It goes out with the next send, and their time to answer starts again then.'+bouncedOn(r,a))})]:[]));
+    const no=field('number','Their own case number',r.theirs);line('Case number',no,button('Save Number',()=>run('theirs',{ref,number:no.value.trim()})));
+  }
   if(!r)box.append(el('div',{className:'muted small',textContent:'Nothing has been written to this broker yet, so there is no status to change.'}));
   line('Broker',button('Ignore',()=>run('ignore',{text:key},'ignore this broker? The program sends it nothing more and leaves its replies alone. You can unignore it later.')));
   return box;
@@ -1332,6 +1378,8 @@ const WRONG=[['broken',"The form doesn't work",'their form would not submit. Sen
   ['notlisted',"I'm not listed on their site",'you searched their site and found nothing about you. Close this request? Undo puts it back.'],
   ['again','Send it by email instead','send your letter by email instead?']];
 const ONE_EACH='fill in their form once for each of your email addresses? They come up in Forms, one at a time.';
+const SETTABLE=%SETTABLE%;  // what Manage may set by hand (manage.STATUSES)
+const WAITS=['sent','acknowledged','answered'],ASIDE=['wont_delete','unreachable'];
 const CLOSES=['refuses','unreachable','notlisted'];  // these end the request; the others carry it on by email
 // The request goes on by email. When the address on record is dead, another one is asked for first.
 function bouncedOn(e,to){const day=((e&&e.dead_all)||{})[String(to||'').trim().toLowerCase()];
@@ -1446,4 +1494,4 @@ document.addEventListener('visibilitychange',look);
 function hold(){if(!$('who'))return;const s=new WebSocket('ws://'+location.host+'/api/tab?t='+encodeURIComponent(KEY));s.onclose=()=>setTimeout(hold,2000)}
 hold();
 load();const looker=setInterval(look,5000);
-</script></body></html>'''
+</script></body></html>'''.replace('%SETTABLE%', json.dumps(manage.STATUSES))

@@ -460,7 +460,7 @@ class ProblemsTest(FdbCase):
         self.assertEqual((request['state'], request['due_at'], state['mail'], records.unsent(state)), ('wont_delete', 0, [], []))
         row = next(r for r in dashboard.snapshot()['requests'] if r['ref'] == ref)
         self.assertEqual((row['status'], row['due'], row['overdue'], row['form_waiting']), ('Refused to Delete', '', False, False))
-        self.assertEqual(row['can'], ['notlisted', 'retry', 'again', 'theirs'])
+        self.assertEqual(row['can'], ['notlisted', 'retry', 'toform', 'again', 'theirs'])
         self.assertEqual(history.recent(state)[0]['what'], 'marked it as refusing to delete you')
         # Long after, nothing is written: no reminder, no new letter, no complaint, no form.
         request['sent_at'] -= 400 * clock.DAY

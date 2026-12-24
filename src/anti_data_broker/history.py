@@ -15,7 +15,7 @@ from . import clock, errors, records, roster
 KEEP = 30  # clicks remembered, newest kept
 WHAT = {'sent': 'marked it sent / submitted', 'noid': 'said their form demands ID', 'notmine': 'said their form is not for your state',
         'confirmed': 'said you confirmed your email', 'expired': 'said their confirm link did not work', 'ignore': 'ignored the broker', 'unignore': 'unignored the broker',
-        'again': 'wrote the letter again', 'broken': "said their form doesn't work", 'message': 'said what their message was', 'redo': 'put their form back to fill in again', 'each': 'said they want one form for each email address', 'notlisted': 'said you are not listed', 'refuses': 'marked it as refusing to delete you', 'retry': 'put a refused request back', 'unreachable': "marked it as can't be reached", 'reachable': 'put it back to try again', 'theirs': 'noted their number'}
+        'again': 'wrote the letter again', 'broken': "said their form doesn't work", 'message': 'said what their message was', 'redo': 'put their form back to fill in again', 'toform': 'put their form back to fill in again', 'setstatus': 'changed the status', 'formlink': 'changed their form link', 'newemail': 'changed their email address', 'each': 'said they want one form for each email address', 'notlisted': 'said you are not listed', 'refuses': 'marked it as refusing to delete you', 'retry': 'put a refused request back', 'unreachable': "marked it as can't be reached", 'reachable': 'put it back to try again', 'theirs': 'noted their number'}
 
 
 def part(state, key):
@@ -96,7 +96,7 @@ def undo(state, which):
     state['skip'] = sorted(skipped)
     if not old['skipped']:
         roster.read_again(state, [key])
-    if old['email']:
+    if old['email'] or state['brokers'][key].get('email'):
         roster.move(state['brokers'][key], old['email'])
     for request in old['requests'].values():
         records.log(state['requests'][request['ref']], 'Undone: you had ' + WHAT.get(entry['what'], entry['what']) + '.')
