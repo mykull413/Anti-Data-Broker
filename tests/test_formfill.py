@@ -281,6 +281,16 @@ class AddressTest(FdbCase):
 class BookmarkTest(FdbCase):
     """The bookmark's copy of plan() must read a form the way plan() does. Needs Node.js to run the JavaScript."""
 
+    def test_two_boxes_with_one_id_each_get_the_label_above_them(self):
+        source = formfill.COLLECT[formfill.COLLECT.index('  const twinLabel'):formfill.COLLECT.index('  const own =')]
+        script = source + """
+          global.CSS = {escape: s => s}; global.Node = {DOCUMENT_POSITION_FOLLOWING: 4};
+          const page = [['label', 'phone', 'Address'], ['input', 'phone'], ['label', 'phone', 'City'], ['input', 'city'], ['label', 'phone', 'Phone'], ['input', 'phone'], ['label', 'zip', 'ZIP'], ['input', 'zip']];
+          const nodes = page.map(([tag, id, innerText], n) => ({tag, id, innerText, n, type: 'text', closest: () => null, getRootNode: () => root, compareDocumentPosition: el => el.n > n ? 4 : 2}));
+          const root = {querySelectorAll: what => { const id = what.split('"')[1]; return nodes.filter(e => e.id === id && (e.tag === 'label') === what.startsWith('label')); }};
+          console.log(JSON.stringify(nodes.filter(e => e.tag === 'input').map(twinLabel)));"""
+        self.assertEqual(json.loads(self.node(script)), ['Address', '', 'Phone', ''])
+
     def node(self, code):
         import shutil
         import subprocess

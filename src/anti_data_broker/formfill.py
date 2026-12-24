@@ -24,8 +24,15 @@ COLLECT = r'''(() => {
   const txt = s => (s || '').replace(/\s+/g, ' ').trim();
   const shown = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+  // A site that gives two boxes the same id ties every label for it to the first box. Each box then has the one just above it.
+  const twinLabel = el => {
+    if (!el.id || el.type === 'radio' || el.type === 'checkbox' || el.closest('label')) return '';
+    const root = el.getRootNode(), same = what => [...root.querySelectorAll(what + '="' + CSS.escape(el.id) + '"]')];
+    if (same('[id').length < 2) return '';
+    const above = same('label[for').filter(l => l.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+    return above ? above.innerText : ''; };
   const own = el => {
-    let t = el.labels && el.labels.length ? [...el.labels].map(l => l.innerText).join(' ') : '';
+    let t = twinLabel(el) || (el.labels && el.labels.length ? [...el.labels].map(l => l.innerText).join(' ') : '');
     const by = el.getAttribute('aria-labelledby');
     if (!t && by) t = by.split(/\s+/).map(id => (el.getRootNode().getElementById(id) || {}).innerText || '').join(' ');
     if (!t) t = el.getAttribute('aria-label') || el.placeholder || el.getAttribute('title') || '';
