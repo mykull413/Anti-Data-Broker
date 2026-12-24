@@ -5,6 +5,7 @@ import contextlib
 import copy
 import io
 import urllib.error
+from unittest import mock
 
 from anti_data_broker import cli, clock, dashboard, errors, formcheck, formwatch, history, inbound, keep, records, replies, report, storage, templates, tracker
 
@@ -42,6 +43,19 @@ class ProblemsTest(FdbCase):
         self.assertEqual([i['to'] for i in records.unsent(self.state)], ['dsr@broker1.example.com'])
         self.assertNotIn('better_address', request)
         self.assertEqual(dashboard.warned(self.state, request['ref'])['better'], '')
+
+    def test_one_you_closed_before_anything_went_is_not_written_to_the_next_day(self):
+        self.person()
+        request, start = tracker.prepare(self.state, 1)[0], clock.now()
+        tracker.not_listed(self.state, request['ref'])
+        self.assertEqual((request['state'], request['sent_at']), ('no_record', 0))
+        again = lambda: request['broker'] in [r['broker'] for r in tracker.prepare(copy.deepcopy(self.state), 500)]
+        for days, written in ((1, False), (170, False), (182, True)):
+            with mock.patch.object(clock, 'now', return_value=start + days * clock.DAY):
+                self.assertEqual(again(), written, days)
+        request['sent_at'] = start - 100 * clock.DAY  # where something went, the days count from then
+        with mock.patch.object(clock, 'now', return_value=start + 90 * clock.DAY):
+            self.assertTrue(again())
 
     def test_how_things_stand_with_one_that_cannot_be_reached(self):
         old, new = 'privacy@' + 'x.example.org', 'dsr@' + 'x.example.org'
