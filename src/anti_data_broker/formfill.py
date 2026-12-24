@@ -11,7 +11,7 @@ import json
 import re
 import urllib.parse
 
-from . import clock, errors, formcheck, person, records, templates
+from . import clock, errors, formcheck, person, records, rounds, templates
 
 
 # Read every visible field on the page, number it, and say what it seems to ask. Runs inside the page.
@@ -615,7 +615,7 @@ const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {};
 PANEL_JS = r'''
 const fill = async entry => { // read this page or box, put the details in, and say what is left
   let page; try { page = JSON.parse(collect()); } catch (e) { page = {}; }
-  const fields = page.fields || [], r = plan(fields, Object.assign({}, D.values, {body: entry ? entry.body : ''}), D.middle);
+  const fields = page.fields || [], r = plan(fields, Object.assign({}, D.values, entry && entry.email ? {email: entry.email, 'known email': entry.email, 'other email': ''} : {}, {body: entry ? entry.body : ''}), D.middle);
   const n = fields.length ? await apply(r[0]) : 0;
   (window.__fdbMissed || []).forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
   return {fields: fields.length, n: n, left: r[1], captcha: page.captcha || '', boxes: page.boxes || [], origin: self.origin}; };
@@ -665,6 +665,7 @@ const show = (entry, page) => {
   const again = D.button ? 'browser button' : 'bookmark';
   if (!page.fields) say(page.waiting.length ? 'No form fields on the page itself. The form may be in the box below.' : 'No form fields here yet. Click through to their request form, then click the ' + again + ' again.');
   else {
+    if (entry && entry.email) say('This form is for ' + entry.email + ' only.', 'font-weight:600');
     say('Filled in ' + n + ' field' + (n === 1 ? '' : 's') + ' (outlined green).', 'color:#147a3d;font-weight:600');
     if (!entry) say('Pick the broker above to fill in the request text.', 'color:#a15c00');
     page.left.forEach(note => say('• ' + note, 'color:#a15c00'));
@@ -733,7 +734,8 @@ def own_browser_queue(state):
     waiting = [r for r in state['requests'].values() if records.form_waiting(r) and r['broker'] not in set(state.get('skip', []))]
     waiting.sort(key=lambda r: (not r.get('own_browser'), state['brokers'][r['broker']]['name'].lower()))
     return [{'ref': r['ref'], 'company': state['brokers'][r['broker']]['name'], 'url': formcheck.request_form(state, r),
-             'domains': sorted(formcheck.their_domains(state['brokers'][r['broker']])), 'body': templates.form_message(state['profile'], r), 'own_browser': r.get('own_browser', '')}
+             'domains': sorted(formcheck.their_domains(state['brokers'][r['broker']])), 'body': templates.form_message(state['profile'], r), 'own_browser': r.get('own_browser', ''),
+             'email': rounds.address(r) if rounds.place(r) else '', 'place': rounds.place(r)}
             for r in waiting]
 
 
@@ -751,7 +753,7 @@ def fill_data(state, note=''):
     """What filling a form in your own browser needs: your name, emails and place, and the request text for each form
     waiting, with the sites each belongs to."""
     values, middle = bookmark_values(state['profile'])
-    forms = [{k: e[k] for k in ('ref', 'company', 'url', 'domains', 'body')} for e in own_browser_queue(state)]
+    forms = [{k: e[k] for k in ('ref', 'company', 'url', 'domains', 'body', 'email')} for e in own_browser_queue(state)]
     opened = state.get('form_opened') or {}
     return {'values': values, 'middle': middle, 'forms': forms, 'note': note, 'opened': opened if opened.get('ref') in {f['ref'] for f in forms} else {}}
 

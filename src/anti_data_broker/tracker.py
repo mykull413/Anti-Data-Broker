@@ -4,7 +4,7 @@ import os
 import re
 import smtplib
 
-from . import addresses, clock, errors, formcheck, formwatch, inbound, laws, mailboxes, outbound, pages, person, records, replies, roster, storage, templates
+from . import addresses, clock, errors, formcheck, formwatch, inbound, laws, mailboxes, outbound, pages, person, records, replies, roster, rounds, storage, templates
 
 
 def prepare(state, limit=20, match='', forms=False):
@@ -99,7 +99,8 @@ def mark_sent(state, refs):
                 request['body'] = templates.form_message(state['profile'], request)  # what their form was given
             days = SILENCE_DAYS if reminder else laws.DEADLINE_DAYS[request['law']]
             request.update(state='sent', sent_at=request['sent_at'] or clock.now(), due_at=clock.now() + days * clock.DAY, **({'reminded': clock.now()} if reminder else {}))
-            records.log(request, words + '. They have until ' + clock.day(request['due_at']) + '.')
+            records.log(request, words + (' for ' + rounds.place(request) if words != 'Sent' and rounds.place(request) else '') + '. They have until ' + clock.day(request['due_at']) + '.')
+            rounds.settle(request)  # the form for your next address comes up
             done.append(ref)
         done += records.clear_mail(state, pick or (lambda item: item['ref'] == ref))
     return done
@@ -224,12 +225,16 @@ def form_demands_id(state, ref, address=''):
     records.log(request, 'Their form demands an identity document.')
     if request['sent_at'] and broker.get('email') and not request.get('bounced_to'):
         # They already have the request by email and sent you to the form: answer the demand as any ID demand.
+        if request.get('rounds'):  # the letter names every address
+            request.pop('via', None)
+            rounds.settle(request)
         return replies.read_reply(state, request['ref'], 'Your form requires a government-issued photo ID.')
     result = {'ref': request['ref'], 'broker': broker['name'], 'kind': 'wants_id', 'answer': None}
     if broker.get('email'):
         subject, body = templates.first_letter(profile, broker, request['law'], request['ref'])
         body = templates.with_id_wall(body, request['ref'])
         request.pop('via', None)
+        rounds.settle(request)
         request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
         result['meaning'] = 'You did the right thing. Your request now goes to them by email instead, and says why. ' + pages.letter_waits()
         return result
@@ -274,6 +279,7 @@ def form_wall(state, ref, kind, address=''):
     result = {'ref': request['ref'], 'broker': broker['name'], 'kind': kind, 'answer': None}
     records.log(request, line)
     request.pop('via', None)  # the form never went in: replies are read as replies to the letter
+    rounds.settle(request)
     if request['sent_at'] and not request.get('bounced_to'):
         # They have the request by email and sent you to the form: answer that it cannot be used.
         subject, body = templates.answer_letter(profile, broker, request['law'], request, kind)
@@ -303,6 +309,7 @@ def not_listed(state, ref):
         raise errors.Oops(broker['name'] + ': this request is already closed (' + STATE_WORDS[request['state']] + ').')
     records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
     request.pop('via', None)
+    rounds.settle(request)
     records.drop_confirm(request)
     request['state'] = 'no_record'
     records.log(request, 'You searched their site and found no listing of yours: closed.')
@@ -323,6 +330,7 @@ def refuses(state, ref, undo=False):
         before = request.pop('before_refusal', None) or {}
         request.update(state=before.get('state', 'sent'), due_at=before.get('due_at', 0))
         records.log(request, 'You put this request back: ' + STATE_WORDS[request['state']] + '.')
+        rounds.settle(request)
         return name + ': back to where it was (' + STATE_WORDS[request['state']] + ').'
     if request['state'] in ('done', 'no_record', 'wont_delete'):
         raise errors.Oops(name + ': this request is already closed (' + STATE_WORDS[request['state']] + ').')
@@ -348,6 +356,7 @@ def unreachable(state, ref, undo=False, by_you=True):
         before = request.pop('unreachable', None) or {}
         request.update(state=before.get('state', 'bounced'), due_at=before.get('due_at', 0))
         records.log(request, 'You put this request back: ' + STATE_WORDS[request['state']] + '.')
+        rounds.settle(request)
         return name + ': back to where it was (' + STATE_WORDS[request['state']] + ').'
     if request['state'] in ('done', 'no_record', 'wont_delete', 'unreachable'):
         raise errors.Oops(name + ': this request is already closed (' + STATE_WORDS[request['state']] + ').')
@@ -444,6 +453,7 @@ def email_confirmed(state, ref):
     if request.get('verify_access'):
         records.leave_portal_code(request)
         records.log(request, 'You used their access code.')
+        rounds.settle(request)
         return state['brokers'][request['broker']]['name'] + ': recorded. ' + ('It is back under Messages to Read: say what their message said.' if request['state'] == 'message' else 'It is back where it was: ' + STATE_WORDS.get(request['state'], request['state']) + '.')
     # Back to what it was doing: "they said received" or "you answered their excuse" stays so. A request waiting on
     # its form has had the form sent in (their confirmation mail says so), so it now waits on them.
@@ -453,12 +463,16 @@ def email_confirmed(state, ref):
     if before == 'form':
         request['via'] = 'form'
         records.log(request, 'Form submitted (they asked you to confirm your email).')
-    records.log(request, 'You confirmed your email with them.')
+    records.log(request, 'You confirmed your email with them' + (' for ' + rounds.place(request) if rounds.place(request) else '') + '.')
+    rounds.settle(request)
+    if records.form_waiting(request):
+        return state['brokers'][request['broker']]['name'] + ': recorded. Next is their form for ' + rounds.place(request) + ': it is ' + pages.forms_place() + '.'
     return state['brokers'][request['broker']]['name'] + ': recorded. It waits on them again; their reply is read as usual.'
 
 
 MESSAGE_SAID = {'done': 'your data is deleted', 'no_record': 'they hold nothing on you', 'refuses': 'they refuse to delete you',
-                'answered': 'they asked you something, and you answered', 'waiting': 'they are still working on it', 'closed': 'they closed the request, and you ask again'}
+                'answered': 'they asked you something, and you answered', 'waiting': 'they are still working on it', 'closed': 'they closed the request, and you ask again',
+                'each': 'they want one form for each email address'}
 
 
 def ask_again(state, ref):
@@ -482,6 +496,7 @@ def ask_again(state, ref):
         request.pop(old, None)
     request.update(state='form', via='form', due_at=0, body=templates.form_text(person.need_profile(state), request['law'], request['ref']))
     records.log(request, 'You ask them again: their form is to be filled in once more.')
+    rounds.settle(request)
     return name + ': its form is ' + pages.forms_place() + ' again. Their time to answer starts again when you submit it.'
 
 
@@ -500,6 +515,8 @@ def message_read(state, ref, said):
         done = ask_again(state, ref)
         records.log(request, 'They closed the request before.')
         return done
+    if said == 'each':
+        return each_email(state, ref)
     records.log(request, 'You read their message: ' + MESSAGE_SAID[said] + '.')
     before = request.pop('before_message', 'sent')
     request.pop('message_link', None)
@@ -508,14 +525,73 @@ def message_read(state, ref, said):
         records.drop_confirm(request)
         request.pop('before_verify', None)
         request['state'] = said
-        return name + ': recorded, ' + MESSAGE_SAID[said] + '. The request is closed.'
+        return after_round(request, name + ': recorded, ' + MESSAGE_SAID[said] + '.')
     request['state'] = 'acknowledged' if said == 'waiting' and before != 'verify_email' else before if before in ('acknowledged', 'answered', 'verify_email', 'refused') else 'sent'
     if said == 'refuses':
         return refuses(state, ref)
     request['sent_at'] = request['sent_at'] or clock.now()
     if request['state'] != 'refused':
         request['due_at'] = max(request['due_at'] or 0, clock.now() + SILENCE_DAYS * clock.DAY)  # they are talking to you: not late yet
+    rounds.settle(request)
     return name + ': recorded, ' + MESSAGE_SAID[said] + '. It waits on them again; a new message brings it back.'
+
+
+def after_round(request, said):
+    """What to say once one address has its answer: whether the request is over, or which form or wait is next."""
+    if not request.get('rounds'):
+        return said + ' The request is closed.'
+    rounds.settle(request)
+    over, count = rounds.closed(request)
+    if over == count:
+        return said + ' All ' + str(count) + ' of your email addresses have an answer, so the request is closed.'
+    return said + ' ' + str(over) + ' of ' + str(count) + ' email addresses have an answer; the request stays open for the rest.'
+
+
+def why_not_each(state, request):
+    """Why their form cannot be filled in once for each of your addresses, or ''."""
+    if request['state'] in ('done', 'no_record'):
+        return 'this request is already closed (' + STATE_WORDS[request['state']] + ')'
+    if request.get('rounds'):
+        return 'its form is already being filled in once for each of your email addresses'
+    if not formcheck.request_form(state, request) or formcheck.unusable_form(request):
+        return 'no form of theirs that you can use is known'
+    if not rounds.wanted(person.need_profile(state)):
+        return 'your details have no email address for forms'
+    if rounds.wanted(state['profile']) == [state['profile']['email'].lower()] and form_went_in(request):
+        return 'you have given only one email address, and its form already went in'
+    return ''
+
+
+def form_went_in(request):
+    return request['state'] != 'form' and any(re.search(r'\bform submitted\b', line, re.I) for line in request['log'])
+
+
+def each_email(state, ref):
+    """They want one form per email address: their form goes back on your list, once for each address brokers know you by."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    name = state['brokers'][request['broker']]['name']
+    if request['broker'] in state.get('skip', []):
+        raise errors.Oops('You ignore ' + name + '. Unignore it first.')
+    why = why_not_each(state, request)
+    if why:
+        raise errors.Oops(name + ': ' + why + '. Nothing was changed.')
+    records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+    mine, main = rounds.wanted(state['profile']), state['profile']['email'].lower()
+    rounds.start(request, mine, already=main if form_went_in(request) else '')
+    request['body'] = templates.form_text(rounds.only(state['profile'], request), request['law'], request['ref'])
+    left = sum(r['state'] == 'form' for r in request['rounds'])
+    records.log(request, 'They want one form for each email address: ' + str(left) + ' to fill in.')
+    return name + ': its form is ' + pages.forms_place() + ', ' + str(left) + (' times, once for each of your email addresses.' if left != 1 else ' time, for your other email address.' if len(mine) > 1 else ' time, for the email address brokers know you by.')
+
+
+def after_each_email(state, request):
+    """The same, when their reply says so: what to tell you."""
+    if request['broker'] in state.get('skip', []) or why_not_each(state, request):
+        return 'Nothing was changed: ' + (why_not_each(state, request) or 'you ignore them') + '.'
+    each_email(state, request['ref'])
+    return 'Their form is ' + pages.forms_place() + ', one address at a time.'
 
 
 def code_ran_out(request):
@@ -532,6 +608,7 @@ def portal_codes_over(state):
         if request['state'] == 'verify_email' and request.get('verify_access') and code_ran_out(request):
             records.leave_portal_code(request)
             records.log(request, 'Their access code ran out.')
+            rounds.settle(request)
             names.append(state['brokers'][request['broker']]['name'] + ': the access code for their portal has run out. Open their portal and ask it for a new one, then check your inbox.')
     return names
 
@@ -547,6 +624,7 @@ def link_expired(state, ref):
     if request.get('verify_access'):
         records.leave_portal_code(request)
         records.log(request, 'Their access code ran out or did not work.')
+        rounds.settle(request)
         return state['brokers'][request['broker']]['name'] + ': recorded. Open their portal again and ask it for a new code' + (': it is back under Messages to Read.' if request['state'] == 'message' else '.')
     name, by_form = state['brokers'][request['broker']]['name'], request.get('via') == 'form' or request.get('before_verify') == 'form'
     if by_form and formcheck.request_form(state, request):
@@ -557,6 +635,7 @@ def link_expired(state, ref):
     records.drop_confirm(request)
     request.pop('before_verify', None)
     records.log(request, 'Their confirm link expired or did not work: asking again.')
+    rounds.settle(request)
     return said
 
 
@@ -585,6 +664,7 @@ def write_again(state, ref, address=''):
             body = templates.with_id_wall(body, request['ref'], why)
     for old in ('via', 'better_address', 'before_refusal', 'unreachable', 'message_link', 'before_message'):
         request.pop(old, None)
+    rounds.settle(request)
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
     records.log(request, 'Letter written again, to ' + broker['email'] + '. It goes with the next send; their time to answer starts then.')
     return broker['name'] + ': the letter is ' + pages.say('on your send page', 'written') + ' again, to ' + broker['email'] + '. ' + pages.say('It goes when you press Send.', 'It goes out with the next send.') + (

@@ -1,6 +1,6 @@
 """The letters: first requests, reminders, answers to excuses and the final notice."""
 
-from . import clock, errors, laws, person
+from . import clock, errors, laws, person, rounds
 
 
 def details(profile):
@@ -146,7 +146,9 @@ def a_letter(request):
 
 def form_message(profile, request, reply_to=True):
     """The message for a form still waiting, written from your details as they are now. A reminder that goes by form keeps its own words.
-    reply_to is off where the form gets the address brokers know: a mailbox made for these requests is not named there."""
+    reply_to is off where the form gets the address brokers know: a mailbox made for these requests is not named there.
+    A broker that wants one form per email address gets only the one its form is for."""
+    profile = rounds.only(profile, request)
     return request['body'] + '\n\n' + who_i_am(profile, reply_to) if a_letter(request) else form_text(profile, request['law'], request['ref'], reply_to)
 
 

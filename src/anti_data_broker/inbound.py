@@ -64,8 +64,8 @@ SISTER_DOMAINS = ({'gmail.com', 'googlemail.com'}, {'icloud.com', 'me.com', 'mac
 DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
-FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message')
-LEFT_RULES = 5  # counts up when read_left_alone_again learns more
+FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email')
+LEFT_RULES = 6  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -625,7 +625,7 @@ def read_confirms_again(state):
             continue
         if replies.form_not_confirm(state, request, replies.without_our_words(text, replies.our_letters(state, request)), text, links):
             records.log(request, 'Their "confirm your email" mail, read again, sends you to their form.')
-            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links)['kind']
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links, to=came_to(state, message))['kind']
             moved.append(state['brokers'][request['broker']]['name'])
     return moved
 
@@ -649,7 +649,7 @@ def read_opt_outs_again(state):
             continue
         if replies.finishes_opt_out(replies.without_our_words(text, replies.our_letters(state, request))):
             records.log(request, 'Their last mail, read again, asks you to click a link to finish your opt-out.')
-            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links)['kind']
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links, to=came_to(state, message))['kind']
             if saved['kind'] == 'click_link':
                 moved.append(state['brokers'][request['broker']]['name'])
     return moved
@@ -662,7 +662,7 @@ def read_left_alone_again(state):
     Returns what was found, as {broker, kind}."""
     found = []
     for request in list(state['requests'].values()):
-        if request['state'] in (*CLOSED, 'draft', 'message') or request.get('verify_access') or request.get('left_read_again') == LEFT_RULES or request['broker'] in state.get('skip', []):
+        if request['state'] in (*CLOSED, 'draft') or request.get('verify_access') or request.get('left_read_again') == LEFT_RULES or request['broker'] in state.get('skip', []):
             continue
         looked, request['left_read_again'] = request.get('left_read_again'), LEFT_RULES
         broker = state['brokers'][request['broker']]
@@ -678,7 +678,10 @@ def read_left_alone_again(state):
             sender, words = addresses.sender(message['From']), replies.without_our_words(text, replies.our_letters(state, request))
             theirs = any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL) or saved.get('how') in ('service', 'linked') and form_service(sender)
             kind = replies.classify(words, state.get('learned', ()))
-            if saved['kind'] not in ('received', 'unclear', 'unconfirmed') and (looked or 0) >= 3 or any(re.search(r'\bAnswer written|Form submitted|You (?:confirmed|marked|searched)', line) and line[:10] > clock.day(saved['at']) for line in request['log']):
+            each = kind == 'each_email' and not request.get('rounds')
+            if request['state'] == 'message' and not each:
+                continue  # you have their message to read as it is
+            if not each and saved['kind'] not in ('received', 'unclear', 'unconfirmed') and (looked or 0) >= 3 or any(re.search(r'\bAnswer written|Form submitted|You (?:confirmed|marked|searched)', line) and line[:10] > clock.day(saved['at']) for line in request['log']):
                 break  # they, or you, moved on since
             knows = (saved['kind'] == 'unclear' and kind in ('use_form', 'no_record', 'wants_details')
                      or saved['kind'] == 'unconfirmed' and not by_form(request) and kind == 'use_form' and bool(re.search(replies.NOT_BY_EMAIL, words, re.I))
@@ -688,10 +691,10 @@ def read_left_alone_again(state):
                 continue  # you did since
             if request['state'] == 'verify_email' and not (asks and saved['at'] > max((r['at'] for r in request['replies'] if r.get('kind') == 'click_link'), default=0)):
                 continue  # only a newer link takes the place of the one you have
-            if not theirs or fails_sender_checks(message) or not (asks or knows or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
+            if not theirs or fails_sender_checks(message) or not (asks or knows or each or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
                 continue
             records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again.')
-            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message))['kind']
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message), to=came_to(state, message))['kind']
             found.append({'broker': broker['name'], 'kind': saved['kind']})
             break
     return found
@@ -749,6 +752,12 @@ def came_at(message):
         return (said if said.tzinfo else said.replace(tzinfo=datetime.timezone.utc)).timestamp()
     except (TypeError, ValueError, IndexError, OverflowError):
         return None
+
+
+def came_to(state, message):
+    """Which of your addresses a mail was sent to, or ''."""
+    named = {address.lower() for _, address in email.utils.getaddresses([str(v) for header in ('To', 'Delivered-To', 'X-Original-To', 'Cc') for v in message.get_all(header, [])])}
+    return next((a for a in mailboxes.own_addresses(state) if a.lower() in named), '')
 
 
 def recent(message, days=30):
@@ -837,12 +846,12 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     theirs = theirs or any(sender == said if '@' in said else under(addresses.plain_domain(sender), said)
                            for said in (state.get('also_from') or {}).get(sent[ref]['broker'], ()))
     if bounce or addresses.plain_domain(sender) and theirs:
-        return replies.read_reply(state, ref, text, links=links_in(message))
+        return replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message))
     if how == 'form':
         if plainly == 'click_link' and addresses.plain_domain(sender):
             # You just sent this broker's form, and the mail names them and asks you to confirm: shown to you as that. It
             # settles nothing, and its link is offered only when it goes to their site or a privacy-form service.
-            result = replies.read_reply(state, ref, text, links=links_in(message))
+            result = replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message))
             result['meaning'] += ' It came from ' + sender + ', which I do not know, but it names them and came just after you filled in their form.'
             return result
         if not re.search(ABOUT_PRIVACY, text, re.I):
@@ -1001,6 +1010,8 @@ def news_in(request, kind, text, arrived):
     number = replies.their_ref(text)
     if kind == 'click_link' and number and any(number in line for line in log):
         return False
+    if kind == 'click_link' and number and request.get('rounds'):  # each address has a link of its own: you followed another one
+        return True
     since = r'You confirmed your email' if kind == 'click_link' else r'Reply: new_message|You read their message'
     return not any(line[:10] >= day and re.search(since, line) for line in log)
 

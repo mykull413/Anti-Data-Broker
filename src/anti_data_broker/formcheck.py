@@ -33,6 +33,10 @@ ASKS = [
     ('date of birth', r'\b(?:(?:date|year) of birth|birth ?(?:date|year)|birthday|dob)\b|dateofbirth'),
     ('email', r'e-?mail'),
     ('phone number', r'\b(?:phone|telephone|mobile|cell)\b|phonenumber'),
+    # These say "address" too, and are not where you live.
+    ('IP address', r'\bip(?:v[46])?[ _-]?address(?:es)?\b|\bipv?[46]?\b'),
+    ('web address', r'\b(?:web(?:site|page)?|url|site|page|link|internet)[ _-]address(?:es)?\b'),
+    ('device address', r'\b(?:mac|device|wallet|bluetooth)[ _-]address(?:es)?\b'),
     ('postal code', r'\b(?:zip|postal(?! address)|post ?code)\b'),
     ('street address', r'\b(?:address|street)\b'),
     ('name', r'\bname\b|firstname|lastname'),

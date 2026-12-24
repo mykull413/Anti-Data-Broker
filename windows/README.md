@@ -122,9 +122,16 @@ Some brokers answer in **their own portal** and only email you that a comment or
    - **They deleted my data** or **They have nothing on me** closes the request.
    - **They refuse** marks it **Refused to Delete**.
    - **They asked me something, and I answered** or **Still working on it** puts it back to waiting.
+   - **They want one form per email** brings their form up once for each of your email addresses (see below).
    - **They closed it, ask again** starts over: their form goes back to **Forms**, or your letter is written again if you wrote to them by email. For any request made by form, **Manage** has the same: **Fill it in again**.
 
 It stays under Messages to Read until you press one, and a later message brings it back. **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, no link is shown.
+
+### Brokers that want one form per email address
+
+Most brokers look for all the addresses listed in your message. A few take only one address per form. The program sees this when their reply says so. You can also say it yourself: **It takes only one email** under **Something's wrong** in the form tool, **They want one form per email** in the Message Tool, or **Manage**, then **One form per email**.
+
+Their form then comes up in **Forms** once for each address brokers know you by. The tool names the address to use, and the browser button fills in only that one. Press **Form Submitted** and the next address comes up. Each address keeps its own confirmation link and case number, and the request closes when every address has an answer. An address you use only for these requests gets no form of its own.
 
 ### When a form or address doesn't work
 

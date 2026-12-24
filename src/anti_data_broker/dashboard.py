@@ -21,7 +21,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, person, records, roster, storage, tbridge, tracker, updater, winsys
+from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, person, records, roster, rounds, storage, tbridge, tracker, updater, winsys
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -46,7 +46,7 @@ COMMANDS = {
     'reply': {'ref': REF, 'text': TEXT},  # this and 'saved' have no button for now: replies are read from the mailbox
     'again': {'ref': REF, 'address': TEXT}, 'undo': {'text': TEXT},
     'broken': {'ref': REF, 'address': TEXT, 'blocked': FLAG}, 'notlisted': {'ref': REF}, 'refuses': {'ref': REF, 'undo': FLAG}, 'unreachable': {'ref': REF, 'undo': FLAG},
-    'message': {'ref': REF, 'said': TEXT}, 'redo': {'ref': REF},
+    'message': {'ref': REF, 'said': TEXT}, 'redo': {'ref': REF}, 'each': {'ref': REF},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
     'mailbox': {'address': TEXT, 'how': TEXT},
     'details': {}, 'schedule': {'at': TEXT, 'limit': INT},
@@ -108,7 +108,7 @@ def arguments(command, given):
         if not value.get('name'):
             raise errors.Oops('A broker needs a name.')
         return ['add', value['name'], value.get('email', '')] + ([value['website']] if value.get('website') else [])
-    if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'expired', 'opened', 'broken', 'notlisted', 'refuses', 'unreachable', 'redo') and 'ref' not in value:
+    if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'expired', 'opened', 'broken', 'notlisted', 'refuses', 'unreachable', 'redo', 'each') and 'ref' not in value:
         raise errors.Oops('Pick a request first.')
     if command == 'message':
         if 'ref' not in value or value.get('said') not in tracker.MESSAGE_SAID:
@@ -395,7 +395,9 @@ STATUS_WORDS = {'verify_email': 'Confirmation', 'message': 'Message to Read', 's
 def status_words(row):
     """The Status column's words for a request row."""
     key = 'late' if row['overdue'] else 'form_waiting' if row['form_waiting'] else row['state']
-    return STATUS_WORDS.get(key, row['words'])
+    over, count = row.get('emails_done') or (0, 0)
+    more = '' if count < 2 else ' (' + row['place'] + ')' if row['place'] and row['state'] in ('form', 'verify_email', 'message') else ' (' + str(over) + ' of ' + str(count) + ' emails done)' if row['state'] in ('sent', 'acknowledged', 'answered') else ''
+    return STATUS_WORDS.get(key, row['words']) + more
 
 
 def state_note(row):
@@ -424,6 +426,7 @@ def can_do(state, request, queued):
     out += ['reachable'] if gone and (request.get('unreachable') or {}).get('by_you') else ['unreachable'] if not closed and not refuses and not gone else []
     out += ['checkform'] if not closed and not refuses and formcheck.request_form(state, request) else []
     out += ['redo'] if request.get('via') == 'form' and now in ('sent', 'acknowledged', 'answered', 'message', 'verify_email', 'refused') and not waiting and formcheck.known_form(state, request) and not formcheck.unusable_form(request) else []
+    out += ['each'] if not refuses and not gone and state.get('profile') and not tracker.why_not_each(state, request) else []
     out += ['again'] if not closed and (now != 'draft' or waiting) else []
     return out + ['theirs']
 
@@ -473,7 +476,7 @@ def confirm_queue(state, rows):
             continue
         request = state['requests'][row['ref']]
         mail = next((r for r in reversed(request.get('replies') or []) if r.get('kind') == 'click_link'), {})
-        out.append({'ref': row['ref'], 'company': row['company'], 'link': row['verify_link'], 'at': mail.get('at', 0), 'file': mail.get('file', ''),
+        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': row['verify_link'], 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', ''),
                     'code': (request.get('verify_code') or ['', ''])[0], 'lasts': (request.get('verify_code') or ['', ''])[1], 'form': formcheck.request_form(state, request) or '',
                     'access': bool(request.get('verify_access')), 'late': tracker.code_ran_out(request), 'portal': request.get('message_link', '') if request.get('verify_access') else '', 'to_read': request.get('before_verify') == 'message',
@@ -493,7 +496,7 @@ def message_queue(state, rows):
         request = state['requests'][row['ref']]
         mails = [r for r in request.get('replies') or [] if r.get('kind') == 'new_message']
         mail = mails[-1] if mails else {}
-        out.append({'ref': row['ref'], 'company': row['company'], 'link': request.get('message_link', ''), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
+        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': request.get('message_link', ''), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', '')})
     out.sort(key=lambda e: (e['at'], e['company'].lower()))
     return out
@@ -543,6 +546,8 @@ def snapshot():
         waiting_form = records.form_waiting(request)
         rows.append({'ref': request['ref'], 'key': request['broker'], 'can': can_do(state, request, queued.get(request['ref'])), 'company': broker.get('name', request['broker']), 'state': request['state'],
                      'words': tracker.STATE_WORDS.get(request['state'], request['state']),
+                     'place': rounds.place(request), 'emails_done': rounds.closed(request),
+                     'emails': [[r['email'], tracker.STATE_WORDS.get(r['state'], r['state'])] for r in request.get('rounds') or [] if not r.get('extra')],
                      'sent': clock.day(request['sent_at']) if request.get('sent_at') else '', 'due': clock.day(request['due_at']) if request.get('due_at') else '',
                      'overdue': bool(request['state'] in ('sent', 'acknowledged', 'answered') and request.get('due_at') and request['due_at'] < now),
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
@@ -571,7 +576,7 @@ def snapshot():
                     'law': laws.LAW_NAME.get(profile.get('place'), '') if profile.get('place') else '', 'reply_only': bool(profile.get('reply_only'))},
         'brokers': {'known': len(state['brokers']), 'with_email': sum(1 for b in state['brokers'].values() if b.get('email')), 'business': roster.work_contacts_on(state), 'registered': roster.registered_only(state), 'registered_warning': roster.registered_warning(state)},
         'counts': counts, 'overdue': sum(1 for r in rows if r['overdue']), 'to_send': len(records.unsent(state)), 'requests': rows, 'all_brokers': broker_statuses(state, latest),
-        'queue': [dict({k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser')}, **warned(state, e['ref'])) for e in formfill.own_browser_queue(state)] if profile else [],
+        'queue': [dict({k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser', 'email', 'place')}, unread=bool(e['email'] and mailboxes.reached(state, e['email']) == 'none'), **warned(state, e['ref'])) for e in formfill.own_browser_queue(state)] if profile else [],
         'confirms': confirm_queue(state, rows),
         'messages': message_queue(state, rows),
         'bookmark': formfill.bookmarklet(state) if profile else '',
@@ -990,7 +995,7 @@ function manageBox(company,key,r,ignored){
     ...WRONG.filter(([k])=>CLOSES.includes(k)&&can.includes(k)).map(([k,text,ask])=>button(text,()=>run(k,{ref},ask))),
     ...(can.includes('retry')?[button('Try them again',()=>run('refuses',{ref,undo:true},'put this request back where it was? The program carries on with it.'))]:[]),
     ...(can.includes('reachable')?[button('Try them again',()=>run('unreachable',{ref,undo:true},'put this request back where it was? The program carries on with it.'))]:[]));
-  line('Their form',...some([['checkform','Check what it asks for'],['redo','Fill it in again','put its form back in Forms, to start your request over? Undo puts it back.']]),
+  line('Their form',...some([['checkform','Check what it asks for'],['redo','Fill it in again','put its form back in Forms, to start your request over? Undo puts it back.'],['each','One form per email',ONE_EACH]]),
     ...WRONG.filter(([k])=>!CLOSES.includes(k)&&k!=='again'&&can.includes(k)).map(([k,text,ask])=>button(text,()=>byMail(k,r,ask,run))));
   if(can.includes('again')){const to=field('address','New privacy email (optional)',r.better);
     line('Letter',to,button('Write again',()=>{const a=to.value.trim();run('again',{ref,address:a},'write the deletion letter again'+(a?', to '+a:'')+'? It goes out with the next send, and their time to answer starts again then.'+bouncedOn(r,a))}))}
@@ -1027,6 +1032,7 @@ function drawRows(){
         td.append(el('div',{className:'small',textContent:(b.to?'Email: '+b.to:'No email on record')+(b.queued.length?' · waiting to go: '+b.queued.join(', '):'')}));
         if(/^https?:\/\//i.test(b.site))td.append(el('div',{className:'small'},'Website: ',el('a',{href:b.site,target:'_blank',rel:'noopener noreferrer',textContent:b.site})));
         if(/^https:\/\//i.test(b.form))td.append(el('div',{className:'small'},'Form: ',el('a',{href:b.form,target:'_blank',rel:'noopener noreferrer',textContent:b.form})));
+        for(const [mail,how] of (req&&req.emails)||[])td.append(el('div',{className:'small',textContent:mail+': '+how}));
         if(req)td.append(el('div',{className:'loghead',textContent:'Log'}),logLines(req));body.append(el('tr',{className:'detail'},td))}
     }
     $('shown').textContent=n+' of '+data.all_brokers.length+' brokers shown';return}
@@ -1045,6 +1051,7 @@ function drawRows(){
       if(managing===r.ref)td.append(manageBox(r.company,r.key,r,r.state==='ignored'));
       if(r.note)td.append(el('div',{className:'small',textContent:r.note}));
       td.append(el('div',{className:'small',textContent:(r.to?'Email: '+r.to:'No email on record')+(r.queued.length?' · waiting to go: '+r.queued.join(', '):'')}));
+      for(const [mail,how] of r.emails)td.append(el('div',{className:'small',textContent:mail+': '+how}));
       if(r.form){td.append(el('div',{className:'small'},'Form: ',el('a',{href:r.form,target:'_blank',rel:'noopener noreferrer',textContent:r.form})))}
       if(r.state==='verify_email'&&filter!=='verify_email'){const ok=el('button',{textContent:'I confirmed it'});ok.onclick=e=>{e.stopPropagation();go('confirmed',{ref:r.ref},r.company+': you confirmed your email with their link or code?')};
         td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:r.verify_reply?'Reply to their email with the word '+r.verify_reply+'.':r.verify_code?'Their code: '+r.verify_code+'. Type it into '+(r.verify_access?'their portal.':'the page where you filled in their form.'):'No safe link on record: open their email yourself.'}),ok));
@@ -1151,6 +1158,9 @@ function queue(){
   box.append(el('div',{className:'fhead'},el('span',{className:'fname',textContent:e.company}),el('span',{className:'muted small',textContent:e.ref}),
     prev,next,el('span',{className:'muted small',textContent:(formAt+1)+' of '+todo.length}),
     e.own_browser?el('span',{className:'badge',textContent:e.own_browser+' check: only your own browser gets through'}):''));
+  if(e.email){box.append(el('div',{style:'margin:4px 0'},el('b',{textContent:e.place[0].toUpperCase()+e.place.slice(1)+': '}),'fill in this form for ',el('b',{textContent:e.email})),
+    el('div',{className:'small muted',textContent:'They want one form for each email address. Use only this address in the form; the next one comes up after you press Form Submitted.'}));
+    if(e.unread)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ The program does not read '+e.email+', so look there yourself for their "confirm your email" mail.'}))}
   for(const w of e.warnings||[])box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ '+w}));
   const row=el('div',{className:'row'});
   const web=u=>/^https:\/\//i.test(u||''),lead=e.named_first&&web(e.named),main=lead?e.named:e.url;
@@ -1167,12 +1177,12 @@ function queue(){
   if(e.better){const b=el('button',{textContent:'Write again to '+e.better});b.onclick=()=>go('again',{ref:e.ref,address:e.better},e.company+': send your letter by email to '+e.better+' instead? It goes when you press Send.');
     box.append(el('div',{className:'row small'},el('span',{textContent:'Their website gives a privacy address: '}),b))}
   const chips=el('div',{className:'chips'});
-  for(const [label,value] of data.copy.concat([['Request text',e.body]])){const b=el('button',{textContent:'Copy '+label.toLowerCase(),title:value});
+  for(const [label,value] of (e.email?[['Email',e.email]].concat(data.copy.filter(([label])=>!/^Email/.test(label))):data.copy).concat([['Request text',e.body]])){const b=el('button',{textContent:'Copy '+label.toLowerCase(),title:value});
     b.onclick=async()=>{try{await navigator.clipboard.writeText(value);b.textContent='Copied';setTimeout(()=>b.textContent='Copy '+label.toLowerCase(),1200)}catch(x){$('out').textContent=value}};chips.append(b)}
   box.append(chips);
 }
 const SAID=[['done','They deleted my data','their message says your data is deleted? This closes the request.'],['no_record','They have nothing on me','their message says they hold nothing on you? This closes the request.'],
-  ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it',''],['closed','They closed it, ask again','start over? Their form goes back in Forms, or your letter is written again if you wrote to them by email.']];
+  ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it',''],['each','They want one form per email','fill in their form once for each of your email addresses? They come up in Forms, one at a time.'],['closed','They closed it, ask again','start over? Their form goes back in Forms, or your letter is written again if you wrote to them by email.']];
 function messages(){
   $('messagebox').hidden=filter!=='message';
   const todo=data.messages.filter(e=>!skipped.has(e.ref)),box=$('mcur');box.innerHTML='';
@@ -1185,7 +1195,7 @@ function messages(){
   prev.disabled=next.disabled=todo.length<2;
   box.append(el('div',{className:'fhead'},el('span',{className:'fname',textContent:e.company}),el('span',{className:'muted small',textContent:e.ref}),prev,next,el('span',{className:'muted small',textContent:(at+1)+' of '+todo.length})));
   const about=(label,text)=>{if(text)box.append(el('div',{className:'small',style:'overflow-wrap:anywhere'},el('span',{className:'muted',textContent:label+': '}),text))};
-  about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
+  about('Sent to',e.mailbox);about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
   if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
   else box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
   const row=el('div',{className:'row'});
@@ -1209,7 +1219,7 @@ function confirms(){
   prev.disabled=next.disabled=todo.length<2;
   box.append(el('div',{className:'fhead'},el('span',{className:'fname',textContent:e.company}),el('span',{className:'muted small',textContent:e.ref}),prev,next,el('span',{className:'muted small',textContent:(at+1)+' of '+todo.length})));
   const about=(label,text)=>{if(text)box.append(el('div',{className:'small',style:'overflow-wrap:anywhere'},el('span',{className:'muted',textContent:label+': '}),text))};
-  about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
+  about('Sent to',e.mailbox);about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
   if(e.opt_out)box.append(el('div',{className:'small',style:'margin:2px 0',textContent:'This finishes an opt-out, not a deletion. The request stays open after you confirm.'}));
   if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
   else if(!e.code&&!e.reply)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
@@ -1267,6 +1277,7 @@ const WRONG=[['broken',"The form doesn't work",'their form would not submit. Sen
   ['unreachable',"I can't reach them at all",'mark them as impossible to reach, for example because their website is gone? Nothing more is sent to them, and their website is looked at again each month. Undo puts it back.'],
   ['notlisted',"I'm not listed on their site",'you searched their site and found nothing about you. Close this request? Undo puts it back.'],
   ['again','Send it by email instead','send your letter by email instead?']];
+const ONE_EACH='fill in their form once for each of your email addresses? They come up in Forms, one at a time.';
 const CLOSES=['refuses','unreachable','notlisted'];  // these end the request; the others carry it on by email
 // The request goes on by email. When the address on record is dead, another one is asked for first.
 function bouncedOn(e,to){const day=((e&&e.dead_all)||{})[String(to||'').trim().toLowerCase()];
@@ -1286,7 +1297,10 @@ function wrongMenu(e){
   const {ref,company}=e;
   const s=el('select',{title:"Something's wrong with this form"});s.append(el('option',{value:'',textContent:"Something's wrong..."}));
   for(const [k,label] of WRONG)s.append(el('option',{value:k,textContent:label}));
-  s.onchange=()=>{const k=s.value;s.value='';if(!k)return;const ask=WRONG.find(w=>w[0]===k)[2];
+  if(((data.requests.find(r=>r.ref===ref)||{}).can||[]).includes('each'))s.prepend(s.firstChild,el('option',{value:'each',textContent:'It takes only one email'}));
+  s.onchange=()=>{const k=s.value;s.value='';if(!k)return;
+    if(k==='each')return go('each',{ref},company+': '+ONE_EACH);
+    const ask=WRONG.find(w=>w[0]===k)[2];
     if(k==='again'){const to=askAddress(e);if(to===null||!to.trim()&&noMail(e))return;return go('again',{ref,address:to.trim()},company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes when you press Send.'+bouncedOn(e,to))}
     if(CLOSES.includes(k))return go(k,{ref},company+': '+ask);
     byMail(k,e,ask,(command,args,text)=>go(command,args,company+': '+text))};

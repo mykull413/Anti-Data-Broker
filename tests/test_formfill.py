@@ -24,6 +24,15 @@ class PlanTest(FdbCase):
         steps, left = formfill.plan(fields, profile, 'the letter')
         return {s['i']: s for s in steps}, left
 
+    def test_an_address_that_is_not_where_you_live_never_gets_your_street(self):
+        home = dict(PROFILE, street='12 Sample Road', uses={'street': {'forms': True}})
+        labels = ['IP address', 'Your IP address (optional)', 'IPv4 Address', 'IP Addresses', 'IP', 'Website address', 'Web address of the page', 'MAC address']
+        fields = [field(n, label) for n, label in enumerate(labels)] + [field(8, '', name='ip_address'), field(9, 'IP address', tag='textarea'), field(10, 'Street address'), field(11, 'Address')]
+        got, left = self.both(fields, home)
+        self.assertEqual({i: s['value'] for i, s in got.items() if 'value' in s}, {10: '12 Sample Road', 11: '12 Sample Road'})
+        got, left = self.both([field(0, 'IP address', required=True)], home)
+        self.assertIn('IP address', left[0], 'one they insist on is left for you to decide')
+
     def test_fills_only_what_a_letter_gives(self):
         got, left = self.steps([field(0, 'First Name'), field(1, 'Last Name'), field(2, 'Email address', type='email'), field(3, 'City'),
                                 field(4, 'State', tag='select', options=['Select...', 'Ohio', 'Oregon']), field(5, 'Country', tag='select', options=['Canada', 'United States'])])

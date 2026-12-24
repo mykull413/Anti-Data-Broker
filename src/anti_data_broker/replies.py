@@ -4,7 +4,7 @@ import json
 import re
 import urllib.parse
 
-from . import addresses, clock, errors, formcheck, inbound, laws, outbound, pages, person, records, registry, roster, storage, templates, tracker
+from . import addresses, clock, errors, formcheck, inbound, laws, mailboxes, outbound, pages, person, records, registry, roster, rounds, storage, templates, tracker
 
 
 # They say you are opted out or suppressed, which closes a request like a deletion does. Read after every demand and
@@ -305,6 +305,7 @@ def turned_away(text):
 
 
 MEANING = {
+    'each_email': 'They want a separate request for each of your email addresses.',
     'new_message': 'They left a message about your request in their own portal, and the email does not say what it is. Open it from the dashboard ("Messages to Read"), then press what it said.',
     'turned_away': 'They refuse to delete you because of the state you live in. The request is marked "Refused to Delete": nothing more is sent to them. To try them again, press Manage.',
     'done': 'They say it is done. A broker saying so is a claim, not proof, but it is the answer you wanted.',
@@ -580,7 +581,7 @@ def set_aside(kind, flat):
 # The tool rewrites its own rules. A reply it cannot read costs you one line: a few words from it and what they meant.
 # From then on it reads that reply by itself. learned.json holds the rules people sent in, so everyone's copy gets smarter.
 # Replies that still want something from the person, or say the letter did not arrive: a taught rule never closes one.
-HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused', 'turned_away', 'new_message')
+HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused', 'turned_away', 'new_message', 'each_email')
 # Words found in nearly every reply, receipts and refusals alike. A rule that closes a request needs at least one other word.
 EVERYDAY_WORDS = set('''a an the and or but of to in on at for from by with as is are was were be been being has have had do does did will would can could
     shall should may might must this that these those it its we us our ours you your yours i me my they them their he she his her
@@ -700,6 +701,19 @@ def portal_message(text):
     return bool(re.search(PORTAL_MESSAGE, flat) and re.search(SEE_IT_THERE, flat))
 
 
+# "Please submit a separate request for each email address": they looked at one address only, and take the rest one at a time.
+EACH_EMAIL = (r'\b(?:separate|individual|different|another|new|additional|distinct|own|one) (?:[\w-]+ ){0,3}?(?:request|submission|form|ticket)s? (?:for|per) (?:each|every|any other|the other|your other) '
+              r'(?:[\w-]+ ){0,3}?(?:e-?mail(?: address(?:es)?)?|address(?:es)?)\b|\be-?mail(?: address(?:es)?)? (?:[\w-]+ ){0,3}?(?:separately|(?:a|its|their) (?:separate|own|individual) (?:[\w-]+ ){0,2}?(?:request|submission|form)s?)\b'
+              r'|\b(?:only )?one e-?mail(?: address)? (?:per|for each) (?:[\w-]+ )?(?:request|submission|form)\b')
+NOT_EACH = r"\b(?:not|no need|needn't|don't|without|rather than|instead of|if you (?:have|use|used))\b"
+
+
+def each_email(text):
+    """Whether they want a request of its own for each email address."""
+    flat = ' '.join(str(text).lower().split())
+    return any(re.search(EACH_EMAIL, said) and 'mail' in said and not re.search(NOT_EACH, said) for said in re.split(r'(?<=[.!?:;]) ', flat))
+
+
 def classify(text, learned=(), *, letter='', company=''):
     flat = re.sub(NOT_ASKED, ' ', re.sub(NOT_NEEDED, ' ', ' '.join(str(text).lower().split())))
     said = {}
@@ -717,6 +731,8 @@ def classify(text, learned=(), *, letter='', company=''):
             return 'click_link'
         if found in ('unclear', 'received', 'use_form', 'click_link') and portal_message(flat):
             return 'new_message'
+        if found in ('unclear', 'received', 'refused', 'use_form', 'moved', 'wants_id', 'wants_details') and each_email(flat):
+            return 'each_email'
         return 'click_link' if found in ('unclear', 'received') and re.search(IDENTITY_LINK + '|' + CONFIRM_HERE, flat) else found
     def first_rule():
         fallback = 'unclear'
@@ -1021,8 +1037,15 @@ def portal_link(broker, links):
     return '', elsewhere
 
 
-def read_reply(state, ref, text, links=None):
-    """Record a broker's reply and say what to do. Returns the answer to send, if there is one."""
+def read_reply(state, ref, text, links=None, to=''):
+    """Record a broker's reply and say what to do. Returns the answer to send, if there is one. `to` is the address of
+    yours it came to, which says which one it is about where a broker wants a form for each."""
+    result = take_reply(state, ref, text, links, to)
+    rounds.settle(state['requests'][result['ref']])
+    return result
+
+
+def take_reply(state, ref, text, links, to):
     profile = person.need_profile(state)
     if not str(text).strip():
         raise errors.Oops('That reply is empty. Paste what the broker wrote.')
@@ -1051,6 +1074,7 @@ def read_reply(state, ref, text, links=None):
         # recorded as sent (an earlier sent_at is kept; the deadline counts from today) and read like any other reply.
         tracker.mark_sent(state, [ref])
         noted = ' (It was still down as not sent. Their reply says it reached them, so it is recorded as sent now.)'
+    rounds.answered(request, to, text, mailboxes.own_addresses(state))
     theirs = without_our_words(text, our_letters(state, request))
     broker = state['brokers'][request['broker']]
     kind = classify(theirs, state.get('learned', ()), letter=request['body'], company=broker['name'])
@@ -1102,6 +1126,8 @@ def read_reply(state, ref, text, links=None):
             request.update(subject=subject, body=body)
         request.update(state='draft', draft=outbound.write_draft(mine, moved, request['subject'], request['body'], ref, 'request'))
         result['meaning'] += ' The letter now goes to ' + moved + '. ' + pages.letter_waits()
+    elif kind == 'each_email':
+        result['meaning'] += ' ' + tracker.after_each_email(state, request)
     elif kind == 'bounced' and extra:
         result['meaning'] = 'The extra letter about your other details did not reach them. They already said ' + SETTLED[request['state']] + ', so this stays closed.'
         records.log(request, 'Kept as ' + request['state'] + ': the extra letter came back.')
@@ -1112,6 +1138,9 @@ def read_reply(state, ref, text, links=None):
         result['meaning'] = ('They already said ' + SETTLED[request['state']] + ', so this changes nothing and nothing is sent. '
                              'It is most likely their automatic reply again. If they really want more from you, answer them yourself.')
         records.log(request, 'Kept as ' + request['state'] + ': a later reply read as ' + kind + ' changes nothing.')
+    elif request.get('rounds') and kind in ('use_form', 'bounced'):
+        if kind == 'use_form':
+            result['meaning'] = 'Their form is already being filled in once for each of your email addresses, so this changes nothing.'
     elif kind == 'use_form' and request['state'] != 'form' and any(re.search(r'\bform submitted\b', line, re.I) for line in request['log']):
         # Their form already went in, so a second "use our form" reply changes nothing. Such a reply is often a new copy
         # of their autoreply, and a move back to the forms page asks for the form twice and restarts the clock.
@@ -1191,7 +1220,7 @@ def read_reply(state, ref, text, links=None):
     elif kind in ('done', 'no_record'):
         first = request['state'] not in (*SETTLED, 'wont_delete') or queued_partial  # a later one, or the answer to the extra letter, is never asked about
         request['state'] = request['state'] if extra and request['state'] == 'done' else kind  # deleted, then "nothing more held": still deleted
-        result['answer'] = ask_about_the_rest(state, request, broker, kind, theirs) if first else None
+        result['answer'] = ask_about_the_rest(state, request, broker, kind, theirs) if first and not request.get('rounds') else None
         if result['answer']:
             result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
                                   ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
