@@ -39,7 +39,7 @@ The desktop shortcut opens it in your browser. It runs only on your PC and no we
 - **Totals at the top.** Click one, such as Waiting on you or Past their deadline, to see just those.
 - **Tools** to run the daily task now, write and send letters, check your inboxes, and see a plain-language **Status** report.
 - **Your info and data**: change your details, email addresses and settings, with a tick box for each detail: what goes in letters, and what goes in forms.
-- **User log**: your last 5 actions, with **Undo**.
+- **User log**: your last 10 actions, or all 30 it keeps, with **Undo**.
 
 ## Brokers that only take forms
 

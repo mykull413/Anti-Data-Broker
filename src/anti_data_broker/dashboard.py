@@ -988,7 +988,7 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
       <div id="linked" class="small"></div>
     </div>
     <div class="group"><h2>User log</h2>
-      <div class="muted small">Your last 5 actions. If possible an Undo button will show next to the action to undo.</div>
+      <div class="muted small">Your latest actions. If possible an Undo button will show next to the action to undo.</div>
       <div id="changes" class="small"></div>
     </div>
     <div class="group"><h2>Add new broker</h2>
@@ -1182,16 +1182,18 @@ function ignoreIt(){
   if(!b){$('out').textContent='Pick a broker from the list first.';return}
   go('ignore',{text:b.key},'Ignore '+b.company+'? The program sends it nothing more.').then(r=>{if(r&&!r.code)$('ib').value=''});
 }
+let allActions=false;  // User log: the newest 10, or all that are kept
 function changesPanel(){
-  const box=$('changes'),was=box.querySelector('details'),last=data.changes.slice(0,5);box.innerHTML='';
+  const box=$('changes'),was=box.querySelector('details'),kept=data.changes,last=allActions?kept:kept.slice(0,10);box.innerHTML='';
   if(!last.length){box.append(el('div',{className:'muted',textContent:'None yet.'}));return}
-  const all=el('details',{open:!!(was&&was.open)},el('summary',{textContent:'Your actions ('+last.length+')'}));box.append(all);
+  const all=el('details',{open:!!(was&&was.open)},el('summary',{textContent:'Your actions ('+(last.length<kept.length?last.length+' of ':'')+kept.length+')'}));box.append(all);
   for(const c of last){
     const name=el('a',{href:'#',textContent:c.name});name.onclick=e=>{e.preventDefault();filter='';$('f').value='';$('q').value=c.name;rows()};
     const row=el('div',{className:'row'},el('span',{className:'muted',textContent:c.when+' '}),name,el('span',{textContent:': you '+c.what+'.'}));
     if(c.can_undo){const u=el('button',{textContent:'Undo'});u.onclick=()=>go('undo',{text:c.id},c.name+': undo "'+c.what+'"? The request goes back to how it was before.');row.append(u)}
     else row.append(el('span',{className:'muted',textContent:c.undone?' (undone)':' (changed since)'}));
     all.append(row)}
+  if(kept.length>10){const more=el('button',{textContent:allActions?'Show Fewer':'Show All '+kept.length});more.onclick=()=>{allActions=!allActions;changesPanel()};all.append(more)}
 }
 function linkedPanel(){
   const list=$('lbs');list.innerHTML='';for(const r of data.requests)if(r.sent||r.form_waiting)list.append(el('option',{value:r.company+' · '+r.ref}));
