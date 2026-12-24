@@ -374,7 +374,7 @@ def chase(state):
     """Reminders for brokers that went quiet, and where to complain about the ones that refused twice or never answered."""
     profile, out, skipped = person.need_profile(state), {'reminders': [], 'complaints': []}, set(state.get('skip', []))
     queued = {item['ref'] for item in state.get('mail', [])}
-    for request in [r for r in state['requests'].values() if r['broker'] not in skipped and r['state'] != 'wont_delete']:  # a broker you skip is never written to
+    for request in [r for r in state['requests'].values() if r['broker'] not in skipped and r['state'] != 'wont_delete' and not records.wants_ad_id(r)]:  # a broker you skip is never written to
         broker, waiting = state['brokers'][request['broker']], request['state'] in ('sent', 'acknowledged', 'answered')
         if waiting and request['due_at'] and request['due_at'] < clock.now() and not request.get('reminded'):
             subject, body = templates.reminder_letter(profile, broker, request['law'], request)
@@ -684,7 +684,7 @@ def status(state):
     brokers = state['brokers']
     return {'you': (state['profile'] or {}).get('name', ''), 'brokers_known': len(brokers), 'brokers_with_email': sum(1 for b in brokers.values() if b.get('email')),
             'requests': len(state['requests']), 'by_state': {STATE_WORDS[k]: v for k, v in sorted(counts.items())},
-            'overdue': sum(1 for r in state['requests'].values() if r['state'] in ('sent', 'acknowledged', 'answered') and r['due_at'] and r['due_at'] < clock.now()),
+            'overdue': sum(1 for r in state['requests'].values() if r['state'] in ('sent', 'acknowledged', 'answered') and r['due_at'] and r['due_at'] < clock.now() and not records.wants_ad_id(r)),
             'work_contact_sellers': 'written to' if roster.work_contacts_on(state) else 'not written to (run "business on" to change it)',
             'brokers_on_no_registry': 'not written to (run "registered off" to change it)' if roster.registered_only(state) else 'written to',
             'note':'A sent letter is not a deletion. "Done" means the broker said so.'}

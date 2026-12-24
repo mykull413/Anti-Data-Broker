@@ -122,7 +122,7 @@ def text(state, next_run=''):
     now, profile = clock.now(), state.get('profile') or {}
     counts = counted(state)
     total = len(state['requests'])
-    overdue = sum(1 for r in state['requests'].values() if r['state'] in WAITING and r['due_at'] and r['due_at'] < now)
+    overdue = sum(1 for r in state['requests'].values() if r['state'] in WAITING and r['due_at'] and r['due_at'] < now and not records.wants_ad_id(r))
     done = sum(counts.get(k, 0) for k in DONE)
     out = ['Anti Data Broker status, ' + clock.day(now)]
 

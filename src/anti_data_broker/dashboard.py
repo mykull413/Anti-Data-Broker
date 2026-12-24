@@ -441,7 +441,7 @@ def status_words(row):
     key = 'late' if row['overdue'] else 'form_waiting' if row['form_waiting'] else row['state']
     over, count = row.get('emails_done') or (0, 0)
     more = '' if count < 2 else ' (' + row['place'] + ')' if row['place'] and row['state'] in ('form', 'verify_email', 'message') else ' (' + str(over) + ' of ' + str(count) + ' emails done)' if row['state'] in ('sent', 'acknowledged', 'answered') else ''
-    return STATUS_WORDS.get(key, row['words']) + more
+    return STATUS_WORDS.get(key, row['words']) + (' (wants your ad ID)' if row.get('ad_id') else '') + more
 
 
 def state_note(row):
@@ -453,6 +453,9 @@ def state_note(row):
         return (('You said they cannot be reached. ' if row.get('by_you') else 'There is no known way to reach them. ') + ('Tried: ' + ', '.join(tried) + '. ' if tried else '')
                 + ('You said their form cannot be used. ' if row.get('no_form') else '') + 'Nothing is left for you to do. Their website is looked at again each month, and they come back to your list if it '
                 'gives another address or form. If you find an address yourself, press Manage, then Write Again.')
+    if row.get('ad_id'):
+        return ('They can only look you up by the advertising ID of your phone, not by name or email address. The program does not send it: it would tell them something new about you. '
+                'They get no reminders. If you want them to look, send them the ID yourself, the way their reply says, then press Manage and pick what they answer.')
     return STATE_NOTES['late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
 
 
@@ -595,7 +598,7 @@ def snapshot():
                      'place': rounds.place(request), 'emails_done': rounds.closed(request),
                      'emails': [[r['email'], tracker.STATE_WORDS.get(r['state'], r['state'])] for r in request.get('rounds') or [] if not r.get('extra')],
                      'sent': clock.day(request['sent_at']) if request.get('sent_at') else '', 'due': clock.day(request['due_at']) if request.get('due_at') else '',
-                     'overdue': bool(request['state'] in ('sent', 'acknowledged', 'answered') and request.get('due_at') and request['due_at'] < now),
+                     'overdue': bool(request['state'] in ('sent', 'acknowledged', 'answered') and request.get('due_at') and request['due_at'] < now and not records.wants_ad_id(request)), 'ad_id': records.wants_ad_id(request),
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
                      'verify_link': request.get('verify_link', '') if str(request.get('verify_link', '')).lower().startswith('https://') else '',

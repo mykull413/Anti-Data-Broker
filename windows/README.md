@@ -127,6 +127,8 @@ Some brokers answer in **their own portal** and only email you that a comment or
 
 It stays under Messages to Read until you press one, and a later message brings it back. **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, no link is shown.
 
+Some advertising companies can only look you up by **the advertising ID of your phone**. That ID would tell them something new about you, so the program does not send it. Their row says "wants your ad ID", and they get no reminders. You can send it to them yourself if you want them to look.
+
 ### Brokers that want one form per email address
 
 Most brokers look for all the addresses listed in your message. A few take only one address per form. The program sees this when their reply says so. You can also say it yourself: **It takes only one email** under **Something's wrong** in the form tool, **They want one form per email** in the Message Tool, or **Manage**, then **One Form per Email**.

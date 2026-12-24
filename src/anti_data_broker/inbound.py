@@ -65,7 +65,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email')
-LEFT_RULES = 6  # counts up when read_left_alone_again learns more
+LEFT_RULES = 7  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -669,7 +669,7 @@ def read_left_alone_again(state):
         for saved in reversed(request.get('replies') or []):
             if saved.get('at', 0) <= request.get('set_at', 0):
                 break  # you set its status after that mail came
-            if saved.get('kind') not in ('unconfirmed', 'unclear', 'received', 'use_form') or saved.get('at', 0) < clock.now() - 30 * clock.DAY:
+            if saved.get('kind') not in ('unconfirmed', 'unclear', 'received', 'use_form', 'moved') or saved.get('at', 0) < clock.now() - 30 * clock.DAY:
                 continue
             try:
                 message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
@@ -683,17 +683,22 @@ def read_left_alone_again(state):
             each = kind == 'each_email' and not request.get('rounds')
             if request['state'] == 'message' and not each:
                 continue  # you have their message to read as it is
-            if not each and saved['kind'] not in ('received', 'unclear', 'unconfirmed') and (looked or 0) >= 3 or any(re.search(r'\bAnswer written|Form submitted|You (?:confirmed|marked|searched)', line) and line[:10] > clock.day(saved['at']) for line in request['log']):
+            if not each and saved['kind'] not in ('received', 'unclear', 'unconfirmed', 'moved') and (looked or 0) >= 3 or any(re.search(r'\bAnswer written|Form submitted|You (?:confirmed|marked|searched)', line) and line[:10] > clock.day(saved['at']) for line in request['log']):
                 break  # they, or you, moved on since
             knows = (saved['kind'] == 'unclear' and kind in ('use_form', 'no_record', 'wants_details')
                      or saved['kind'] == 'unconfirmed' and not by_form(request) and kind == 'use_form' and bool(re.search(replies.NOT_BY_EMAIL, words, re.I))
                      or saved['kind'] == 'unconfirmed' and by_form(request) and kind in ('no_record', 'done'))
             asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE + '|' + replies.ACTION_VERIFY, words, re.I) or replies.reply_word(words)[0] or by_form(request) and replies.verify_code(words)[0])
+            # A receipt, or a new address, that says something plainer further on. Only while nothing but receipts came after it.
+            plainer = (saved['kind'] in ('received', 'moved') and (kind in ('no_record', 'use_form', 'wants_ad_id') or kind == 'click_link' and bool(re.search(replies.CONFIRM_HERE, words, re.I)))
+                       and all(r.get('kind') in ('received', 'unclear', 'unconfirmed') for r in request['replies'][request['replies'].index(saved) + 1:]))
+            theirs = theirs or plainer and saved.get('how') in ('replied', 'subject')  # it answered your own letter
+            asks = asks or plainer and kind == 'click_link'
             if asks and any('You confirmed your email' in line and line[:10] >= clock.day(saved['at']) for line in request['log']):
                 continue  # you did since
             if request['state'] == 'verify_email' and not (asks and saved['at'] > max((r['at'] for r in request['replies'] if r.get('kind') == 'click_link'), default=0)):
                 continue  # only a newer link takes the place of the one you have
-            if not theirs or fails_sender_checks(message) or not (asks or knows or each or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
+            if not theirs or fails_sender_checks(message) or not (asks or knows or plainer or each or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
                 continue
             records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again.')
             saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message), to=came_to(state, message))['kind']

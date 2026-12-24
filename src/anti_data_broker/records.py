@@ -42,6 +42,11 @@ def leave_portal_code(request):
     drop_confirm(request)
 
 
+def wants_ad_id(request):
+    """Whether they answered that only your phone's advertising ID finds you there. A reminder would change nothing."""
+    return bool(request.get('ad_id')) and request['state'] == 'acknowledged'
+
+
 def form_waiting(request):
     return request['state'] == 'form' or request['state'] == 'draft' and request.get('via') == 'form'
 

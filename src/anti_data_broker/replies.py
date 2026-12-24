@@ -313,6 +313,7 @@ MEANING = {
     'click_link': 'They want you to click a link to confirm. This tool never clicks links for you. Look at where the link goes: if it is on the broker\'s own website, click it yourself. If it goes anywhere else, ignore it. Decide soon: these links expire, some within the hour, and a request nobody confirms is usually cancelled.',
     'wants_id': 'They want your ID. A company that sells personal data wants more personal data. No.',
     'use_form': 'They want you to use a form or portal. Check what it asks for before you share anything else.',
+    'wants_ad_id': 'They can only look you up by the advertising ID of your phone, not by name or email address. That ID is something new about you, so nothing was sent, and they get no reminders. Leave it, or send it to them yourself if you want them to look.',
     'wants_details': 'They want more details about you before they will delete the details they have about you.',
     'refused': 'They refused. Answer once; if they refuse again, send the final notice.',
     'received': 'An automatic "we got it". Means nothing yet. The clock keeps running.',
@@ -583,7 +584,7 @@ def set_aside(kind, flat):
 # The tool rewrites its own rules. A reply it cannot read costs you one line: a few words from it and what they meant.
 # From then on it reads that reply by itself. learned.json holds the rules people sent in, so everyone's copy gets smarter.
 # Replies that still want something from the person, or say the letter did not arrive: a taught rule never closes one.
-HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused', 'turned_away', 'new_message', 'each_email')
+HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused', 'turned_away', 'new_message', 'each_email', 'wants_ad_id')
 # Words found in nearly every reply, receipts and refusals alike. A rule that closes a request needs at least one other word.
 EVERYDAY_WORDS = set('''a an the and or but of to in on at for from by with as is are was were be been being has have had do does did will would can could
     shall should may might must this that these those it its we us our ours you your yours i me my they them their he she his her
@@ -672,7 +673,9 @@ SEE_IT_THERE = r"\bportal\b|\b(?:view|open|access|see|read) (?:the |your |this |
 IDENTITY_LINK = r"\be-?mail verification (?:request|link|message)\b[^.!?;]{0,40}\b(?:confirm|verify) your (?:identity|request)\b"
 
 # Mail that asks you to confirm the request if it was yours: the link stands after it, with no "click" said.
-CONFIRM_HERE = r"\bif you (?:made|submitted|sent) (?:this|the|that) request,? (?:please )?(?:confirm|verify) (?:it|this|that|your request)\b"
+CONFIRM_HERE = (r"\bif you (?:made|submitted|sent) (?:this|the|that) request,? (?:please )?(?:confirm|verify) (?:it|this|that|your request)\b"
+                # "We received a request from this address. If you made it, confirm it here"
+                r"|\brequest\b[^.!?;]{0,80}[.!?;] if you (?:made|submitted|sent) it,? (?:please )?(?:confirm|verify) (?:it|this|that|your request) (?:here|below|by|at|with|using)\b")
 # "Action required: verify your opt-out request": they wait for you, whatever else the mail explains about their form.
 ACTION_VERIFY = r"\baction (?:is )?required\b[^.!?;]{0,60}\b(?:verify|confirm) your (?:opt[- ]?out|removal|deletion|privacy) request\b"
 # They say a request sent by email goes nowhere, so the form is the only way: true of your letter whether or not they name it.
@@ -752,6 +755,49 @@ def without_know_only(flat):
     return ' '.join(kept)
 
 
+# What a mail says outright, though it opens like a receipt ("thank you for contacting us"). Each is a whole statement of
+# theirs in one sentence, and none counts beside words that take it back (see plainly).
+A_RECORD = r'(?:records?|(?:personal )?(?:information|data)|match(?:es)?|profiles?|listings?|entries)'
+FOUND_NOTHING = (r"\bwe(?: (?:have |had )?(?:searched|checked|reviewed)\b[^.!?;]{0,120}?\b(?:and|but))?(?: (?:have|were|are|did|could)|[\'’](?:re|ve))?(?: not| been|n[\'’]?t| unable to| able to){0,3} (?:found|find|locate|located|identify|identified) (?:no|any) (?:[\w-]+ ){0,2}?" + A_RECORD
+                 + r" (?:(?:that (?:is|are) )?(?:associated|connected|linked|relat(?:ed|ing)) (?:with|to)|matching|for|about|on|based on)\b"
+                 r"|\bdid not (?:identify|find|locate) any (?:[\w-]+ ){0,2}?" + A_RECORD + r" (?:associated|connected|linked|relat(?:ed|ing)) (?:with|to)\b"
+                 r"|\b(?:we have (?:checked|confirmed|verified) that|we can confirm that) (?:[^.!?;]|\.(?=\w)){0,160}?\b(?:is|are) not (?:stored|held|present) in our (?:database|systems?|records)\b")
+A_DENIAL_OF_IT = r"\b(?:not|n[\'’]t|unable to|no|nothing)\b"
+STILL_LOOKING = (r"\b(?:yet|so far|still|continu\w*|ongoing|preliminary|other (?:systems?|databases?)|(?:some|all) of (?:the|your)|before we (?:can|could)|(?:in order )?to (?:proceed|continue|complete your request))\b"
+                 r"|\bwe (?:will|need|require)\b[^.!?;]{0,60}\b(?:search|check|look|verify|additional|more|further|your)\b")
+# "Requests must go through our form", said as the rule and not as one way of several.
+ONLY_BY_FORM = (r"\brequests? (?:must|can only|may only|need to|have to) be (?:submitted|made|sent|filed) (?:through|via|using|on|at) (?:our|the) (?:[\w-]+ ){0,4}?(?:web ?form|form|portal)\b"
+                r"|\brequire (?:that )?(?:you|individuals|consumers|people|everyone)? ?(?:to )?(?:submit|make|send|file) (?:[\w-]+ ){0,3}?requests? (?:through|via|using|on|at) (?:our|the) (?:[\w-]+ ){0,4}?(?:web ?form|form|portal)\b"
+                r"|\b(?:these|such|privacy|deletion) requests (?:cannot|can ?not|can[\'’]t|may not) be (?:made|submitted|sent|processed) (?:through|via|by|to|at|from) (?:e-?mail|this (?:e-?mail|address|inbox|mailbox)|[\w.+-]+@)"
+                r"|\bif you (?:wish|want|would like|need) to (?:submit|make|send) an? (?:[\w-]+ ){0,2}?(?:privacy|deletion|removal|data) request,? (?:please )?(?:follow|use|see) (?:the )?(?:directions|instructions|steps|process) (?:in|on|at) our (?:privacy|web)")
+# The ID of your phone for adverts. Such a broker keeps nothing by name or email address, so only that finds you there.
+AD_ID = r"\b(?:(?:mobile )?advertis(?:ing|er|ement) (?:ids?|identifiers?)|(?:mobile|device) ad(?:vertising)? ids?|maids?|gaid|idfa|technical identifiers?)\b"
+NEEDS_IT = (r"\b(?:we (?:need|require)|(?:you )?(?:must|need to|have to|will need to) (?:submit|provide|send|include|give)|please (?:re-?submit|provide|send|submit|include)|without (?:the|your|an?)|did not include)\b")
+DONE_WITHOUT_IT = r"\b(?:already|have|has been|were) (?:\w+ )?(?:opt(?:ed|ing)[- ]?out|deleted|suppressed|removed)\b|\balready using that e-?mail\b"
+
+
+def wants_ad_id(flat):
+    """Whether they can only look you up by your phone's advertising ID, and say they need it."""
+    return any(re.search(AD_ID, said) and re.search(NEEDS_IT, said) for said in re.split(r'(?<=[.!?;]) ', flat)) and not re.search(DONE_WITHOUT_IT, flat)
+
+
+def plainly(found, flat, holds_nothing):
+    """What a mail read as `found` says outright further on, or `found`. `holds_nothing`: the reply as the rule for "no
+    record" reads it, None where something in it rules that out."""
+    if found in ('unclear', 'received') and wants_ad_id(flat):
+        return 'wants_ad_id'
+    if found == 'received' and holds_nothing is not None:
+        nothing = next((m for m in re.finditer(FOUND_NOTHING, holds_nothing) if re.search(A_DENIAL_OF_IT, m.group(0))), None)
+        if nothing:
+            start = max(holds_nothing.rfind(end, 0, nothing.start()) for end in '.!?;') + 1
+            rest = re.split(r'[.!?;]', holds_nothing[nothing.end():], maxsplit=1)
+            if not re.search(STILL_LOOKING, holds_nothing[start:nothing.end()] + rest[0]) and not re.search(r'\bif\b', holds_nothing[start:nothing.start()]):
+                return 'no_record'
+    if found in ('unclear', 'received', 'moved') and re.search(ONLY_BY_FORM, set_aside('use_form', flat)) and not (found == 'moved' and re.search(r'\b' + PRIVACY_INBOX, flat)):
+        return 'use_form'
+    return found
+
+
 def classify(text, learned=(), *, letter='', company=''):
     flat = re.sub(NOT_ASKED, ' ', re.sub(NOT_NEEDED, ' ', ' '.join(str(text).lower().split())))
     flat = without_know_only(flat)
@@ -766,6 +812,7 @@ def classify(text, learned=(), *, letter='', company=''):
         found = first_rule()
         if found == 'wants_details' and form_first(flat):
             found = 'use_form'
+        found = plainly(found, flat, words_for('no_record'))
         if found in ('unclear', 'received', 'refused', 'use_form') and turned_away(flat):
             return 'turned_away'
         if found in ('unclear', 'received', 'use_form') and (portal_code(text)[0] or reply_word(text)[0] or re.search(ACTION_VERIFY, flat)):
@@ -1057,6 +1104,13 @@ def verify_link(broker, links, opt_out=False):
     return '', elsewhere
 
 
+def confirm_here_link(broker, text):
+    """The address written right after "if you made it, confirm it here:", if it is on the broker's own website, or ''."""
+    found = re.search('(?:' + CONFIRM_HERE + r')[^.!?;]{0,30}?(https://[^\s<>"\')\]]+)', ' '.join(str(text).split()), re.I)
+    host = (urllib.parse.urlsplit(found.group(1)).hostname or '').lower() if found else ''
+    return found.group(1).rstrip('.,;:') if host and any(inbound.under(host, d) for d in formcheck.their_domains(broker) if d not in inbound.SHARED_MAIL) else ''
+
+
 OPENS_IT = r"\b(?:view|open|access|see|read|go to|reply to|log ?in|sign ?in)\b|\bportal\b"
 
 
@@ -1154,7 +1208,7 @@ def take_reply(state, ref, text, links, to):
     # Their newer word makes what waits to go to them out of date (issues 49 and 50): a new excuse gets its own answer, and
     # "done", "nothing held", a bounce or a new address leaves nothing to send. "Received", a link to click or a reply
     # nobody can read changes nothing, so the mail waiting for them stays.
-    out_of_date = bool(moved) or kind in ('done', 'no_record', 'bounced') or kind in templates.ANSWERS
+    out_of_date = bool(moved) or kind in ('done', 'no_record', 'bounced', 'wants_ad_id') or kind in templates.ANSWERS
     queued_partial = any(item['ref'] == ref and item['label'] == 'answer-partial' for item in state.get('mail', []))
     if out_of_date:  # what they say now replaces it; it is set aside, never counted as sent
         records.clear_mail(state, lambda item: item['ref'] == ref, sent=False)
@@ -1225,6 +1279,7 @@ def take_reply(state, ref, text, links, to):
         # their own website (or the form service they use); you open it yourself from the dashboard.
         opt_out = finishes_opt_out(theirs)
         link, elsewhere = verify_link(broker, links_of(text, links), opt_out)
+        link = link or confirm_here_link(broker, text)
         if not link and request['state'] == 'verify_email' and request.get('verify_link'):  # a later mail with no usable link keeps the one you have
             link, elsewhere = request['verify_link'], ''
         if request['state'] != 'verify_email':  # what it goes back to once you confirm
@@ -1272,6 +1327,11 @@ def take_reply(state, ref, text, links, to):
             request['state'] = 'acknowledged'
             records.drop_confirm(request)
             request.pop('before_verify', None)
+            request.pop('ad_id', None)  # a new letter or form of yours went in since they asked for it
+    elif kind == 'wants_ad_id':
+        if request['state'] in ('sent', 'acknowledged', 'answered'):
+            request.update(state='acknowledged', ad_id=True)
+            records.log(request, 'They can only look you up by the advertising ID of your phone. Nothing was sent, and they get no reminders.')
     elif kind in templates.ANSWERS:
         if kind in request['answers'] or 'final_notice' in request['answers']:
             # They said it twice. One final notice, then the regulator.

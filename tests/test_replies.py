@@ -88,7 +88,7 @@ class ReplyTests(FdbCase):
         }
         for text, kind in cases.items():
             self.assertEqual(replies.classify(text), kind, text)
-        self.assertEqual(set(replies.MEANING), {kind for kind, _ in replies.REPLY_RULES} - {'suppressed'} | {'unclear', 'turned_away', 'new_message', 'each_email'})  # suppressed is read as done
+        self.assertEqual(set(replies.MEANING), {kind for kind, _ in replies.REPLY_RULES} - {'suppressed'} | {'unclear', 'turned_away', 'new_message', 'each_email', 'wants_ad_id'})  # suppressed is read as done
 
     def test_real_replies_that_were_misread(self):
         # An acknowledgement that was read as "done", which would have closed the request and stopped the reminders.

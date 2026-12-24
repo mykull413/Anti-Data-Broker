@@ -167,6 +167,9 @@ def out_of_reach(state):
 
 
 LEFT_ALONE = {
+    'no_record': 'they say they hold nothing on you, so it is marked "No Data".',
+    'use_form': 'they take requests only through their form. It is under "Forms" in the dashboard.',
+    'wants_ad_id': 'they can only look you up by the advertising ID of your phone. Nothing was sent, and they get no reminders.',
     'turned_away': 'they refuse to delete you because of the state you live in. It is marked "Refused to Delete", and nothing more is sent to them.',
     'new_message': 'they left a message in their portal. It is under "Messages to Read" in the dashboard.',
     'wants_details': 'they want more details about you. An answer that says no is written, and waits to be sent.',
