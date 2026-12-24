@@ -723,6 +723,36 @@ def show_what_they_ask(state):
     return found
 
 
+def find_confirms(state):
+    """Confirmations that wait with neither a link nor a code: their mail is looked at once more, and any other of that day
+    that asks for something else. Returns what was found, as {broker, what}."""
+    found = []
+    for request in state['requests'].values():
+        if request['state'] != 'verify_email' or any(request.get(k) for k in ('verify_link', 'verify_code', 'verify_reply', 'verify_access')) or request['broker'] in state.get('skip', []):
+            continue
+        asked = sorted((r for r in request.get('replies') or [] if r.get('kind') == 'click_link'), key=lambda r: r.get('at', 0), reverse=True)
+        broker, links, code = state['brokers'][request['broker']], [], ('', '')
+        near = replies.SAME_MOMENT if any('You confirmed your email' in line for line in request['log']) else clock.DAY
+        for saved in [r for r in asked if r.get('at', 0) >= asked[0].get('at', 0) - near]:
+            try:
+                message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+                part = message.get_body(('plain', 'html'))
+                text = words_of(message, part, part.get_content() if part else '')
+            except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
+                continue
+            link = replies.verify_link(broker, links_in(message), bool(request.get('verify_opt_out')))[0]
+            about = replies.subject_says(message['Subject'] or '')
+            if link and link not in [old for old, _ in links] and (saved.get('at', 0) >= asked[0].get('at', 0) - replies.SAME_MOMENT or about not in [said for _, said in links]):
+                links.append([link, about])
+            code = code if code[0] else replies.verify_code(text)
+        if links or code[0]:
+            what = 'link' if links else 'code'
+            request.update(verify_link=links[0][0] if links else '', verify_about=links[0][1] if links else '', verify_more=links[1:], verify_code=list(code) if code[0] else [])
+            records.log(request, 'Their mail of ' + clock.day(asked[0]['at']) + ', read again, has a ' + what + ' to confirm with.')
+            found.append({'broker': broker['name'], 'what': what})
+    return found
+
+
 def put_right(state):
     """Requests moved on by a reply that did not say so, looked at once: a receipt that came along with their mail to
     confirm took it off your list; an opt-out that leaves the deletion for later closed the request; a question about where

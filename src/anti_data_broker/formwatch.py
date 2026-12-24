@@ -193,6 +193,8 @@ def look_ahead(state):
         lines.append(name + ': their mail sends you to their form, not to a link to confirm. It is ' + pages.forms_place() + '.')
     for name in inbound.read_opt_outs_again(state):
         lines.append(name + ': their mail has a link to click to finish your opt-out. It is under "Confirmations" in the dashboard.')
+    for item in inbound.find_confirms(state):
+        lines.append(item['broker'] + ': their mail has a ' + item['what'] + ' to confirm with. It is under "Confirmations" in the dashboard.')
     for item in inbound.show_what_they_ask(state) + inbound.read_left_alone_again(state) + inbound.put_right(state):
         said = LEFT_ALONE.get(item['kind'])
         lines += [item['broker'] + ': ' + said] if said else []

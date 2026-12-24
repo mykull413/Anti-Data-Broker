@@ -82,6 +82,60 @@ class MisreadReplyTests(FdbCase):
         self.read('A comment has been added to your request. Please click the button below to access your request in the privacy portal.')
         self.assertEqual((self.request['state'], self.request.get('log_in'), self.request['message_link']), ('message', None, ''))
 
+    def test_a_code_with_letters_is_shown_as_they_wrote_it(self):
+        text = 'Enter this verification code on our page to confirm your deletion request:\n\nVerification code\n\nKt4XWm\n\nThe code is case-sensitive.'
+        self.saved(text, 'click_link', '<code@x>', self.now)
+        self.assertEqual(replies.read_reply(self.state, self.ref, text)['kind'], 'click_link')
+        self.assertEqual((self.request['state'], self.request['verify_code']), ('verify_email', ['Kt4XWm', '']))
+        self.request['verify_code'] = []  # as it was read before
+        self.assertIn('Moment Data: their mail has a code to confirm with', ' '.join(formwatch.look_ahead(self.state)))
+        self.assertEqual(self.request['verify_code'], ['Kt4XWm', ''])
+        self.assertEqual(inbound.find_confirms(self.state), [])
+
+    ZOHO = 'https://crm.zoho.com/crm/doubleoptin?datainfo='
+
+    def test_two_forms_send_a_link_each(self):
+        def mail(what, token, at):
+            text = 'Please click the link below to confirm your ' + what + '. ' + self.ZOHO + token
+            self.saved(text, 'click_link', '<' + token + '@x>', at)
+            self.request['replies'][-1]['subject'] = 'Confirm your ' + what
+            self.read('Confirm your ' + what + '\n' + text, at)
+
+        def links():
+            return self.request['verify_link'], [link for link, _ in self.request['verify_more']]
+        one, two, three = (self.ZOHO + token for token in ('aaa1', 'bbb2', 'ccc3'))
+        mail('opt-out request', 'aaa1', self.now - 900)
+        mail('deletion request', 'bbb2', self.now)
+        self.assertEqual(links(), (two, [one]))
+        storage.save(self.state)
+        shown = next(e for e in dashboard.snapshot()['confirms'] if e['ref'] == self.ref)
+        self.assertEqual((shown['link'], shown['more'], shown['more_files']), (two, [one], [self.request['replies'][0]['file']]))
+        self.read('Confirm your deletion request\nPlease click the link below to confirm your deletion request. ' + two, self.now)
+        self.assertEqual(links(), (two, [one]), 'the same mail twice adds nothing')
+        mail('opt-out request', 'ccc3', self.now + 300)
+        self.assertEqual(links(), (three, [two]), 'sent again: the new link takes the place of the old one')
+        self.read('Hello\nPlease verify your email address by clicking the link below.', self.now + 400)
+        self.assertEqual(links(), (three, [two]))
+        records.drop_confirm(self.request)
+        self.assertFalse({'verify_more', 'verify_about'} & set(self.request))
+
+    def test_waiting_confirmations_get_the_links_missed_before(self):
+        for n, what in enumerate(('opt-out', 'deletion')):
+            message = EmailMessage()
+            message['From'], message['Subject'] = 'privacy@' + 'moment.example', 'Confirm your ' + what
+            message.set_content('Please click the link below to confirm your ' + what + ' request. ' + self.ZOHO + what)
+            keep.keep(self.state, self.ref, message.as_bytes(), ident='<%d@x>' % n, kind='click_link', how='subject')
+            self.request['replies'][-1]['at'] = self.now + n * 27
+        self.request.update(state='verify_email', verify_link='')
+        self.assertIn('Moment Data: their mail has a link', ' '.join(formwatch.look_ahead(self.state)))
+        self.assertEqual((self.request['verify_link'], self.request['verify_more']), (self.ZOHO + 'deletion', [[self.ZOHO + 'opt-out', 'confirm your opt out']]))
+
+    def test_only_the_confirm_page_of_a_customer_system_counts(self):
+        broker = self.state['brokers']['moment']
+        for url in ('https://crm.zoho.com/crm/verify?x=1', 'https://crm.zoho.com.example.net/crm/doubleoptin?x=1', 'https://forms.zoho.com/crm/doubleoptin?x=1', 'https://evil.example/https://crm.zoho.com/crm/doubleoptin?x=1'):
+            self.assertEqual(replies.verify_link(broker, [(url, 'Confirm your email')])[0], '', url)
+        self.assertTrue(replies.verify_link(broker, [('https://crm.zoho.eu/crm/doubleoptin?x=1', 'Confirm your email')])[0])
+
     def shown(self):
         storage.save(self.state)
         return next(m for m in dashboard.snapshot()['messages'] if m['ref'] == self.ref)

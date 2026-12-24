@@ -23,7 +23,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, manage, person, records, roster, rounds, storage, tbridge, tracker, updater, winsys
+from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, manage, person, records, replies, roster, rounds, storage, tbridge, tracker, updater, winsys
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -527,8 +527,13 @@ def confirm_queue(state, rows):
         if row['state'] != 'verify_email':
             continue
         request = state['requests'][row['ref']]
-        mail = next((r for r in reversed(request.get('replies') or []) if r.get('kind') == 'click_link'), {})
-        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': row['verify_link'], 'at': mail.get('at', 0), 'file': mail.get('file', ''),
+        asked = [r for r in reversed(request.get('replies') or []) if r.get('kind') == 'click_link']
+        mail = asked[0] if asked else {}
+        more = row['verify_more'] if row['verify_link'] else []  # they sent more than one, each with a link of its own
+        others = []
+        for _, said in (request.get('verify_more') or []) if more else []:
+            others += [r['file'] for r in asked[1:] if r.get('file') and r['file'] not in others and replies.subject_says(r.get('subject', '')) == said][:1]
+        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': row['verify_link'], 'more': more, 'more_files': others, 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', ''),
                     'code': (request.get('verify_code') or ['', ''])[0], 'lasts': (request.get('verify_code') or ['', ''])[1], 'form': formcheck.request_form(state, request) or '',
                     'access': bool(request.get('verify_access')), 'late': tracker.code_ran_out(request), 'portal': request.get('message_link', '') if request.get('verify_access') else '', 'to_read': request.get('before_verify') == 'message',
@@ -607,6 +612,7 @@ def snapshot():
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
                      'verify_link': request.get('verify_link', '') if str(request.get('verify_link', '')).lower().startswith('https://') else '',
+                     'verify_more': [u for u, _ in request.get('verify_more') or [] if str(u).lower().startswith('https://')],
                      'verify_code': (request.get('verify_code') or [''])[0], 'verify_access': bool(request.get('verify_access')), 'verify_reply': (request.get('verify_reply') or [''])[0],
                      'better': records.better_address(state, request) if broker else '', 'dead': records.dead_address(state, request) if broker else '',
                      'dead_all': records.dead_addresses(state, request) if broker else {}, 'no_form': bool(formcheck.unusable_form(request)), 'by_you': bool((request.get('unreachable') or {}).get('by_you')),
@@ -1164,6 +1170,7 @@ function drawRows(){
       if(r.form){td.append(el('div',{className:'small'},'Form: ',el('a',{href:r.form,target:'_blank',rel:'noopener noreferrer',textContent:r.form})))}
       if(r.state==='verify_email'&&filter!=='verify_email'){const ok=el('button',{textContent:'I confirmed it'});ok.onclick=e=>{e.stopPropagation();go('confirmed',{ref:r.ref},r.company+': you confirmed your email with their link or code?')};
         td.append(el('div',{className:'row'},/^https:\/\//i.test(r.verify_link)?el('a',{className:'btn primary',href:r.verify_link,target:'_blank',rel:'noopener noreferrer',textContent:'Open link'}):el('span',{className:'small',textContent:r.verify_reply?'Reply to their email with the word '+r.verify_reply+'.':r.verify_code?'Their code: '+r.verify_code+'. Type it into '+(r.verify_access?'their portal.':'the page where you filled in their form.'):'No safe link on record: open their email yourself.'}),ok));
+        for(const u of r.verify_link?r.verify_more:[])td.append(el('div',{className:'row'},el('a',{className:'btn primary',href:u,target:'_blank',rel:'noopener noreferrer',textContent:'Open their other link'})));
         if(r.verify_link)td.append(el('div',{className:'small muted',textContent:'Goes to: '+r.verify_link}))}
       td.append(el('div',{className:'loghead',textContent:'Log'}),logLines(r));body.append(el('tr',{className:'detail'},td))}
   }
@@ -1336,7 +1343,8 @@ function confirms(){
   const about=(label,text)=>{if(text)box.append(el('div',{className:'small',style:'overflow-wrap:anywhere'},el('span',{className:'muted',textContent:label+': '}),text))};
   about('Sent to',e.mailbox);about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
   if(e.opt_out)box.append(el('div',{className:'small',style:'margin:2px 0',textContent:'This finishes an opt-out, not a deletion. The request stays open after you confirm.'}));
-  if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
+  if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}));
+    if(e.more.length)box.append(el('div',{style:'margin:6px 0'},el('b',{textContent:'They sent '+(e.more.length+1)+' emails, each with a link of its own. Open every link before you press I Confirmed It.'})))}
   else if(!e.code&&!e.reply)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
   if(e.reply)box.append(el('div',{style:'margin:4px 0'},el('span',{className:'muted',textContent:'Reply to their email with this word: '}),el('b',{style:'font-size:1.25em;letter-spacing:.06em',textContent:e.reply})),
     el('div',{className:'small muted',textContent:'Send it from '+(e.came_to||'the mailbox their email came to')+(e.reply_by?', within '+e.reply_by+' of the email':'')+'. Then press I Replied.'}));
@@ -1346,8 +1354,8 @@ function confirms(){
   const row=el('div',{className:'row'});
   if(/^https:\/\//i.test(e.portal))row.append(el('a',{className:'btn',href:e.portal,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Portal'}));
   if(!e.access&&e.code&&!safe&&/^https?:\/\//i.test(e.form))row.append(el('a',{className:'btn',href:e.form,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Form'}));
-  if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:'Open Confirmation Link'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
-  if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
+  if(safe)[e.link,...e.more].forEach((link,n)=>{const a=el('a',{className:'btn primary',href:link,target:'_blank',rel:'noopener noreferrer',textContent:'Open Confirmation Link'+(n?' '+(n+1):e.more.length?' 1':'')});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)})
+  for(const [n,file] of (e.file?[e.file,...e.more_files]:[]).entries()){const m=el('button',{textContent:'View Email'+(e.more_files.length?' '+(n+1):''),title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,file);row.append(m)}
   const move=()=>{confirmRef=(todo[at+1]||todo[0]).ref};  // the next one comes up
   const ok=el('button',{textContent:e.access?'I Used It':e.reply?'I Replied':'I Confirmed It'});ok.onclick=()=>{move();go('confirmed',{ref:e.ref})};
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);confirms()};

@@ -1095,17 +1095,49 @@ def portal_code(text):
     return found.group(1), lasts.group(1).lower() if lasts else ''
 
 
+CODE_WORDS = r'\b(?:one[- ]time|verification|validation) (?:pass)?(?:code|pin|password)\b'
+# A code with letters in it ("Verification code: K7m2QX"): right after a colon or "is", or alone on the next line.
+LETTER_CODE = r'(?:(?: is)? ?: *\n?\s*| is +|[^\S\n]*\n\s*)(?P<code>[A-Za-z0-9]{4,10}|[A-Za-z0-9]{3,5}-[A-Za-z0-9]{3,5})(?![\w-])(?P<rest>[^\n]*)'
+
+
+def letter_code(text):
+    """The code with letters in it that a broker sent, just as they wrote it (small and capital letters can matter), or ''."""
+    for said in re.finditer(CODE_WORDS, str(text), re.I):
+        found = re.match(LETTER_CODE, str(text)[said.end():])
+        if not found or not re.search('[A-Za-z]', found['code']):
+            continue
+        code, colon = found['code'], ':' in str(text)[said.end():said.end() + found.start('code')]
+        if not colon and ' is ' not in found.group(0)[:found.start('code')] and found['rest'].strip():
+            continue  # the first word of a sentence on the next line
+        if re.search(r'\d', code) or re.search('[a-z][A-Z]|[A-Z]{2}[a-z]', code) or colon and code.isupper() and not found['rest'].strip():
+            return code
+    return ''
+
+
 def verify_code(text):
     """The code a broker sent to type into its page instead of a link to click, and how long they say it works: ('0412345',
     '30 minutes'), or ('', '')."""
-    flat = ' '.join(str(text).split())
-    for said in re.finditer(r'\b(?:one[- ]time|verification|validation) (?:pass)?(?:code|pin|password)\b', flat, re.I):
+    flat, letters = ' '.join(str(text).split()), letter_code(text)
+    if letters:
+        lasts = re.search(LASTS, flat, re.I)
+        return letters, lasts.group(1).lower() if lasts else ''
+    for said in re.finditer(CODE_WORDS, flat, re.I):
         number = r'(?<![\w#/-])(\d{4,10}|\d{3}[ -]\d{3})(?![\w/-])'
         found = re.search(number, flat[said.end():said.end() + 160]) or re.search(number + r' is (?:your|the) (?:\w+ ){0,3}$', flat[max(said.start() - 60, 0):said.start()])
         if found:
             lasts = re.search(LASTS, flat, re.I)
             return re.sub(r'\D', '', found.group(1)), lasts.group(1).lower() if lasts else ''
     return '', ''
+
+
+# The page a customer system opens to confirm an address, for the company that uses it. Only that page: the rest of such a
+# site belongs to anyone who has an account there.
+CONFIRM_PAGE = r'https://crm\.zoho(?:cloud)?\.(?:com|eu|in|jp|ca|sa|uk|com\.au|com\.cn)/crm/doubleoptin\?'
+
+
+def subject_says(subject):
+    """What a mail's subject says, to tell two mails to confirm from one sent twice."""
+    return re.sub(r'[\W\d_]+', ' ', str(subject).lower()).strip()[:80]
 
 
 def verify_link(broker, links, opt_out=False):
@@ -1123,9 +1155,9 @@ def verify_link(broker, links, opt_out=False):
             said = said.replace(d, ' ')
         finishes = opt_out and re.search(r'\bopt[- ]?out\b|\b(?:complete|finish|finali[sz]e)\b', words.lower()) and not re.search(r'https?://|\bwww\.', words.lower())
         said = re.sub(r'/privacy[- ]?(?:policy|notice|statement)(?=/(?:verif|confirm|validat|activat))', '/', said)  # .../privacy-policy/confirm?token=... is no policy
-        if not host or not (finishes or re.search(VERIFY_WORDS, said)) or re.search(NOT_VERIFY, said):
+        if not host or not (finishes or re.search(VERIFY_WORDS, said) or re.match(CONFIRM_PAGE, url, re.I)) or re.search(NOT_VERIFY, said):
             continue
-        if any(inbound.under(host, d) for d in theirs):
+        if any(inbound.under(host, d) for d in theirs) or re.match(CONFIRM_PAGE, url, re.I):
             return url, ''
         elsewhere = elsewhere or host
     return '', elsewhere
@@ -1312,16 +1344,21 @@ def take_reply(state, ref, text, links, to, at):
         link = link or confirm_here_link(broker, text)
         if not link and request['state'] == 'verify_email' and request.get('verify_link'):  # a later mail with no usable link keeps the one you have
             link, elsewhere = request['verify_link'], ''
+        had = request.get('verify_link') if request['state'] == 'verify_email' else ''
+        subject, apart = subject_says(str(text).split('\n', 1)[0]), abs(at - (request.get('verify_at') or 0)) if at else clock.DAY
+        more = request.get('verify_more', []) if had else []
+        if link and had and link != had:  # two forms, or two things to confirm: each mail has its own link. The same mail sent again replaces the old one.
+            more = [[old, said] for old, said in [[had, request.get('verify_about', '')]] + more if old != link and (apart <= SAME_MOMENT or apart < clock.DAY and said != subject)]
+        code, lasts = verify_code(text)  # their mail as it came: a code can depend on small and capital letters
         if request['state'] != 'verify_email':  # what it goes back to once you confirm
             request['before_verify'] = request['state']
-        code, lasts = verify_code(theirs)
         request.pop('verify_access', None)
         request.pop('verify_reply', None)
-        request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [], verify_opt_out=opt_out, verify_at=at)
+        request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [], verify_opt_out=opt_out, verify_at=at, verify_more=more, verify_about=subject if link and link != had else request.get('verify_about', subject))
         records.log(request, 'They want you to ' + ('finish your opt-out' if opt_out else 'confirm your email') + (' (with a code to type into their page)' if code else ' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
         result['meaning'] = ('They want you to confirm your email before they act. ' + ('They sent a code, not a link: ' + code + (', good for ' + lasts if lasts else '') +
             '. Type it into the page where you filled in their form, then press "I confirmed it".' if code and not link else 'This tool never clicks links for you. ' + (
-            'The link goes to their own website: open it from the dashboard ("Confirmations"), then press "I confirmed it".' if link else
+            'The link goes to their own website, or a service they use: open it from the dashboard ("Confirmations"), then press "I confirmed it".' if link else
             'Its link goes to ' + elsewhere + ', which is not their website, so it was not kept. Open the email yourself and check where it really goes before you click.' if elsewhere else
             'No link to their website was found in it. Open the email yourself, and click only a link that goes to their website.')))
         if opt_out:
@@ -1363,7 +1400,7 @@ def take_reply(state, ref, text, links, to, at):
         if result['answer']:
             result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
                                   ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
-        for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'before_verify', 'before_refusal', 'message_link', 'before_message', 'log_in', 'asks'):
+        for old in ('verify_link', 'verify_more', 'verify_about', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'before_verify', 'before_refusal', 'message_link', 'before_message', 'log_in', 'asks'):
             request.pop(old, None)
     elif kind == 'received':
         if request['state'] == 'verify_email' and (at and request.get('verify_at') and at <= request['verify_at'] + SAME_MOMENT or re.search(CONFIRM_TO_COME, theirs, re.I)):

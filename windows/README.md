@@ -99,6 +99,8 @@ Some brokers email you a link, or a code to type in, to **confirm your email** b
 2. Finish on their page. Some have one more button to press.
 3. Come back and press **I Confirmed It**. The next one comes up.
 
+If you filled in two of their forms, such as an opt-out and a deletion, they may send an email for each. When each has a link of its own, the tool shows a button for each. Open them all before you press **I Confirmed It**.
+
 If a receipt arrives together with the email to confirm, the confirmation stays on your list until you deal with it.
 
 Some brokers send a link to **finish an opt-out** instead. It shows here too, marked "This finishes an opt-out, not a deletion", and your request stays open after you confirm.
@@ -107,7 +109,7 @@ If they want a word sent back, such as **CONFIRM**, the tool shows the word and 
 
 If they sent a code, the tool shows the code instead. Type it into the page where you filled in their form, so keep that page open: codes often work for only 30 minutes. If it is too late, fill in their form again.
 
-**View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, the tool shows no link: open the email and check it yourself.
+**View Email** opens the saved email. If its link goes anywhere but the broker's own website, or a service it uses for privacy forms or confirmations, the tool shows no link: open the email and check it yourself.
 
 **Something's wrong...** has:
 - **The link expired or doesn't work**: asks them again. A request you made by form goes back to Forms; a letter is written again and goes with the next send.

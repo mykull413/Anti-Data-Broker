@@ -168,8 +168,11 @@ SELF = r'\b(?:myself|my ?self|for me|my own|i am the (?:consumer|individual|data
 AGENT = r'\bagent\b|on behalf|someone else|another person|authori[sz]ed|representative|parent|guardian'
 WHO = r'\bwho\b|\brelationship\b|\bbehalf\b|\bare you\b|\bi am\b|submitting'
 FREE_TEXT = r'\b(?:detail|request|message|comment|describe|description|additional|more information|explain|anything else|notes?|reason|question|inquiry|enquiry|information|tell us|how can we help|help you)'
+# A box for one more of the same ("2nd Email", "Third phone"), not a "third party".
+ONE_MORE = r'\b(?:2nd|3rd|[4-9]th|second|third|fourth|fifth)\b(?!.part)'
+AGAIN = r'\b(?:confirm|verify|repeat|re-?enter|re-?type)'
 # A second email box for another address of yours ("Other email", "Alternate email address"), not "Confirm email".
-OTHER_EMAIL = r'\b(?:other|additional|alternate|alternative|secondary|previous|old|another)\b.{0,25}e-?mail|e-?mail.{0,15}\b(?:2|two)\b'
+OTHER_EMAIL = r'\b(?:other|additional|alternate|alternative|secondary|previous|old|another|2nd|3rd|[4-9]th|second|third(?!.part)|fourth|fifth)\b.{0,25}e-?mail|e-?mail.{0,15}\b(?:2|3|two|three)\b'
 # A box about someone who writes for you ("Agent email", "Name of authorized agent"): never yours to fill in.
 AGENT_BOX = r'^\W*(?:authori[sz]ed )?(?:agent|representative)(?![a-z])|\bof (?:the |your )?(?:authori[sz]ed )?(?:agent|representative)(?![a-z])'
 ATTEST = r'\b(?:certify|attest|declare|swear|affirm|penalty of perjury|i agree|i consent|i understand|i acknowledge|terms)\b'
@@ -263,6 +266,15 @@ LINE_TWO = r'\b(?:line ?2|address ?2|address2|second line|apt|apartment|suite|un
 
 
 def what_text_field(field):
+    """What a text box wants, as read by what_box(). A box for one more of the same ("2nd Phone") is not yours to repeat
+    the first one in: it says so, and is left empty."""
+    want = what_box(field)
+    if want in ('', 'body', 'other email', 'address line 2') or not re.search(ONE_MORE, field['label'].lower()):
+        return want
+    return 'a second ' + want
+
+
+def what_box(field):
     """What a text box wants: 'first', 'last', 'name', 'email', 'city', 'region', 'country', 'body', or what else it
     asks for that the letter never gave (a phone number, an address, ...), or '' when it cannot tell."""
     label = (field['label'] + ' ' + field['name']).lower()
@@ -373,7 +385,7 @@ def select_wants(field):
     want = formcheck.asks_for(field['label'], 'Select') or ('request' if re.search(REQUEST_TYPE, label) else 'who' if re.search(WHO, label) else '')
     if not want and field['options']:
         want = 'region' if list_of_regions(field['options']) else 'country' if list_of_countries(field['options']) else ''
-    return want
+    return '' if want in ('region', 'country') and re.search(ONE_MORE, label) else want  # "2nd State" is not for the same one again
 
 
 def form_emails(profile):
@@ -406,10 +418,10 @@ def plan(fields, profile, body):
     wants = text_boxes(fields)
     # No box to name your other addresses in: the email box gets the one they know you by, so they can find you.
     by_text = 'body' in wants.values() or 'other email' in wants.values()
-    values = {'first': first, 'last': last, 'name': profile['name'], 'email': contact if by_text else known_email(profile), 'other email': others[0] if others else '',
+    values = {'first': first, 'last': last, 'name': profile['name'], 'email': contact if by_text else known_email(profile),
               'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), 'body': body, **more_values(profile)}
     names = {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}
-    steps, left, radios_set, body_box = [], [], set(), None
+    steps, left, radios_set, body_box, more_emails = [], [], set(), None, -1
     parts, birthday = birth_parts(fields), profile.get('birthday')
     for field in fields:
         label, group, kind = field['label'], field['group'], field['type']
@@ -492,6 +504,10 @@ def plan(fields, profile, body):
             if not field['filled'] and middle:  # its own box: the middle name goes there, never into "last name"
                 steps.append({'i': field['i'], 'value': middle[0] if what == 'middle initial' else middle})
             continue
+        if what == 'other email':  # each such box gets the next of your other addresses, and none twice
+            if more_emails < 0 or not re.search(AGAIN, label.lower()):
+                more_emails += 1
+            values[what] = others[more_emails] if more_emails < len(others) else ''
         if what == 'body':  # the request goes in the first such box only
             if body_box is not None:
                 continue
@@ -520,7 +536,9 @@ const asks = (label, kind) => { const text = t(label); let what = '';
   for (const a of R.asks) { if (has(a[1], text)) { what = a[0]; break; } }
   if (kind === 'Select') return ['identity document', 'photo of you', 'region', 'country'].indexOf(what) >= 0 ? what : '';
   return what; };
-const whatText = f => { const label = (f.label + ' ' + f.name).toLowerCase();
+const whatText = f => { const want = whatBox(f);
+  return ['', 'body', 'other email', 'address line 2'].indexOf(want) >= 0 || !has(R.oneMore, f.label.toLowerCase()) ? want : 'a second ' + want; };
+const whatBox = f => { const label = (f.label + ' ' + f.name).toLowerCase();
   if (has(R.agentBox, label)) return '';
   if (has(R.otherEmail, label)) return 'other email';
   if (f.type === 'email') return 'email';
@@ -548,7 +566,7 @@ const listOfCountries = options => { const l = options.map(t); return options.le
 const selectWants = f => { const l = f.label.toLowerCase();
   let want = asks(f.label, 'Select') || (has(R.requestType, l) ? 'request' : has(R.who, l) ? 'who' : '');
   if (!want && f.options.length) want = listOfRegions(f.options) ? 'region' : listOfCountries(f.options) ? 'country' : '';
-  return want; };
+  return (want === 'region' || want === 'country') && has(R.oneMore, l) ? '' : want; };
 const firstOption = (options, test) => { for (let n = 0; n < options.length; n++) if (test(options[n].toLowerCase())) return n; return null; };
 const monthIn = o => { for (const w of o.toLowerCase().match(/[a-z]{3,}/g) || []) { const n = R.months.findIndex(m => m.indexOf(w) === 0); if (n >= 0) return n + 1; } return 0; };
 const datePart = options => { const numbers = new Set(options.map(o => o.trim()).filter(o => /^(?:\d{1,2}|(?:19|20)\d\d)$/.test(o)).map(Number));
@@ -569,7 +587,7 @@ const birthNumber = (part, iso) => iso.split('-')[['year', 'month', 'day'].index
 const birthOption = (options, part, iso) => { const n = options.findIndex(o => (/^\s*\d+\s*$/.test(o) ? Number(o) : part === 'month' ? monthIn(o) : -1) === Number(birthNumber(part, iso))); return n < 0 ? null : n; };
 const birthWords = (part, iso) => { const number = birthNumber(part, iso), m = part === 'month' ? R.months[Number(number) - 1] : '', name = m && m[0].toUpperCase() + m.slice(1);
   return (name ? [name, name.slice(0, 3)] : []).concat([number, String(Number(number))]); };
-const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {}; let bodyBox = null;
+const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {}; let bodyBox = null, moreEmails = -1;
   const wants = fields.filter(f => ['checkbox', 'radio', 'file'].indexOf(f.type) < 0 && (f.tag === 'input' || f.tag === 'textarea')).map(whatText);
   const V = Object.assign({}, V0, {email: wants.indexOf('body') >= 0 || wants.indexOf('other email') >= 0 ? V0.email : V0['known email']});
   const parts = birthParts(fields), iso = V.birth && V.birth.iso;
@@ -607,6 +625,7 @@ const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {};
     if (kind === 'file') { left.push('It wants a file uploaded ("' + label.slice(0, 60) + '"). If that is your ID, leave this form and press "Wants ID" in the dashboard.'); steps.push({i: f.i, mark: true}); continue; }
     const what = whatText(f);
     if (what === 'middle' || what === 'middle initial') { if (!f.filled && middle) steps.push({i: f.i, value: what === 'middle initial' ? middle[0] : middle}); continue; }
+    if (what === 'other email') { if (moreEmails < 0 || !has(R.again, label.toLowerCase())) moreEmails++; V[what] = (V['other emails'] || [])[moreEmails] || ''; }
     if (what === 'body') { if (bodyBox !== null) continue; bodyBox = f.i; }
     if (what === 'date of birth' && V.birth && V.birth.iso) { const l = (f.label + ' ' + f.name).toLowerCase();
       if (!f.filled) steps.push({i: f.i, value: f.type === 'date' || has('yyyy-mm-dd', l) ? V.birth.iso : has('dd?[/.-]mm?', l) ? V.birth.dmy : has('mm?[/.-]dd?', l) ? V.birth.mdy : V[what]}); }
@@ -622,7 +641,7 @@ const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {};
 PANEL_JS = r'''
 const fill = async entry => { // read this page or box, put the details in, and say what is left
   let page; try { page = JSON.parse(collect()); } catch (e) { page = {}; }
-  const fields = page.fields || [], r = plan(fields, Object.assign({}, D.values, entry && entry.email ? {email: entry.email, 'known email': entry.email, 'other email': ''} : {}, {body: entry ? entry.body : ''}), D.middle);
+  const fields = page.fields || [], r = plan(fields, Object.assign({}, D.values, entry && entry.email ? {email: entry.email, 'known email': entry.email, 'other emails': []} : {}, {body: entry ? entry.body : ''}), D.middle);
   const n = fields.length ? await apply(r[0]) : 0;
   (window.__fdbMissed || []).forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
   return {fields: fields.length, n: n, left: r[1], captcha: page.captcha || '', boxes: page.boxes || [], origin: self.origin}; };
@@ -706,7 +725,7 @@ run(matched);
 def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
-            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
+            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
 
@@ -731,7 +750,7 @@ def bookmark_values(profile):
     profile = person.used_in(profile, 'forms')
     first, middle, last = name_parts(profile['name'])
     contact, others = form_emails(profile)
-    return {'first': first, 'last': last, 'name': profile['name'], 'email': contact, 'other email': others[0] if others else '', 'known email': known_email(profile),
+    return {'first': first, 'last': last, 'name': profile['name'], 'email': contact, 'other emails': others, 'known email': known_email(profile),
             'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), **more_values(profile),
             'names': {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}}, middle
 

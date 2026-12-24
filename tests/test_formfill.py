@@ -106,6 +106,25 @@ class PlanTest(FdbCase):
         self.assertTrue(all(step.get('mark') for step in got.values()))
         self.assertEqual(len(left), 3)
 
+    def test_each_box_for_one_more_email_gets_the_next_address_and_none_twice(self):
+        three = dict(PROFILE, email2='aq@example.org, quinn@example.net')
+        boxes = [field(0, 'Email *'), field(1, '2nd Email', name='CF9'), field(2, '3rd Email', name='CF12'), field(3, 'Fourth email')]
+        got, left = self.both(boxes, three)
+        self.assertEqual({n: s['value'] for n, s in got.items()}, {0: 'avery@example.com', 1: 'aq@example.org', 2: 'quinn@example.net'})
+        self.assertEqual(left, [])
+        self.assertEqual(list(self.both(boxes, dict(PROFILE, email2=''))[0]), [0])
+        got, _ = self.both([field(0, 'Email 1'), field(1, 'Email 2'), field(2, 'Confirm email 2'), field(3, 'Email 3')], three)
+        self.assertEqual([got[n]['value'] for n in range(4)], ['avery@example.com', 'aq@example.org', 'aq@example.org', 'quinn@example.net'])
+        self.assertEqual(self.both([field(0, 'Third-party email')], three)[0][0]['value'], 'avery@example.com')
+
+    def test_a_second_phone_or_address_is_not_the_first_one_again(self):
+        whole = dict(PROFILE, street='1 Sample Street', postcode='00000', phone='555-0100', region='Idaho')
+        first = [field(0, 'Phone'), field(1, 'Address1'), field(2, 'Address2'), field(3, 'City'), field(4, 'State*'), field(5, 'Zip Code')]
+        more = [field(6, '2nd Phone'), field(7, '3rd Phone'), field(8, '2nd Address1'), field(9, '2nd Address2'), field(10, '2nd City'), field(11, '2nd State'),
+                field(12, '2nd Zip Code'), field(13, 'Second state', tag='select', options=['Select', 'Idaho', 'Oklahoma']), field(14, '2nd country', combo=True)]
+        got, left = self.both(first + more, whole)
+        self.assertEqual((sorted(got), left), ([0, 1, 3, 4, 5], []))
+
     def test_a_box_about_an_agent_is_never_yours(self):
         got, left = self.steps([field(0, 'Email', type='email'), field(1, 'Agent/Representative Email (if not Consumer)', type='email'),
                                 field(2, 'Name of authorized agent'), field(3, 'Your email, or your agent\'s', type='email')])

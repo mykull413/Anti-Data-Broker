@@ -6,7 +6,7 @@ puts them away and brings the round to the front that needs you next. The reques
 
 from . import person
 
-FIELDS = ('state', 'due_at', 'their_ref', 'reminded', 'verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'verify_at', 'before_verify', 'log_in', 'asks', 'message_link', 'before_message')
+FIELDS = ('state', 'due_at', 'their_ref', 'reminded', 'verify_link', 'verify_more', 'verify_about', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'verify_at', 'before_verify', 'log_in', 'asks', 'message_link', 'before_message')
 CLOSED = ('done', 'no_record')
 WHOLE = ('draft', 'refused', 'wont_delete', 'bounced', 'unreachable', 'id_wall')  # these are about the broker, whatever address it was
 # What needs you comes first, then what waits on them, then what is over.

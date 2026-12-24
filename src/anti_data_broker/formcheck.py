@@ -38,7 +38,7 @@ ASKS = [
     ('web address', r'\b(?:web(?:site|page)?|url|site|page|link|internet)[ _-]address(?:es)?\b'),
     ('device address', r'\b(?:mac|device|wallet|bluetooth)[ _-]address(?:es)?\b'),
     ('postal code', r'\b(?:zip|postal(?! address)|post ?code)\b'),
-    ('street address', r'\b(?:address|street)\b'),
+    ('street address', r'\b(?:address1?|street)\b'),
     ('name', r'\bname\b|firstname|lastname'),
     ('city', r'\b(?:city|town|locality)\b'),
     ('country', r'\bcountry\s*(?:/|or|and|&)\s*(?:region|territory)\b|\b(?:region|territory)\s*(?:/|or|and|&)\s*country\b'),  # "Country/Region of residence"
@@ -616,7 +616,7 @@ def after_bounce(state, request):
         request.update(state='form', via='form', body=templates.form_text(person.need_profile(state), request['law'], request['ref']))
     else:
         request['state'] = 'bounced'
-        for old in ('via', 'verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'before_verify'):
+        for old in ('via', 'verify_link', 'verify_more', 'verify_about', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'before_verify'):
             request.pop(old, None)
 
 
