@@ -144,6 +144,9 @@ REPLY_RULES = [
     ('no_record', r'\b(?:do|does) not (?:currently )?(?:have|hold|store) any (?:personal )?(?:data|information|records?) (?:in|on|within) (?:our|its|their) (?:systems?|records|databases?|files) '
                   r'(?:which|that) (?:match(?:es)?|relates? to|corresponds? (?:to|with)|(?:is|are) (?:associated with|linked to|about))\b(?![^.!?]*\byet\b)'),
     ('no_record', NOTHING_IN_GERMAN),
+    ('wants_details', r'\b(?:send|give|provide) us (?:with )?(?:the|your) (?:complete|full) (?:street|mailing|postal|home) address\b'),
+    # A privacy service's result line, and a company with nothing to take out: each said as finished.
+    ('no_record', r'\boutcome:? no matching (?:data|records?|information) (?:was |were )?found\b|\bwe have nothing to (?:remove|delete|erase) from our (?:systems?|records|databases?|files)\b(?![^.!?;]*\b(?:yet|so far)\b)'),
     ('done', r'\b(?:this|your request) (?:was|has been) actioned(?: on \d[\d/.-]*)?(?= *(?:[.!?;]|$))'),
     # Nothing held is about you, not about your request: "no record of the consumer request you sent", "no information
     # about your request yet" and "did not identify any records yet" leave the request open.
@@ -239,6 +242,8 @@ REPLY_RULES = [
     # removal from our portal" is a receipt, so words between "complete the" and "form" count only at the start.
     ('use_form', r'\b(?:web ?form|online form|online opt[- ]?out(?: process| tool| request)?|(?:use|click|follow|visit) (?:the|this|our) link (?:below |above )?to (?:opt|remove|request|submit)|our form|(?<!not )(?:only )?accepts? (?:privacy |consumer )?requests? (?:submitted |made )?(?:via|through|using|on|at) (?:our|the|its) (?:[\w-]+ ){0,4}?(?:form|portal)|privacy (?:portal|center|request page)|opt[- ]?out (?:form|page|portal)|submit (?:your|the|a) request (?:through|via|using|at|on)|complete (?:the|our) (?:form|portal)|(?:^|(?<=[.!?:;)] ))complete (?:the|our) (?:[\w-]+ ){1,5}?(?:form|portal)|(?:do|does) not (?:accept|process)[^.!?]{0,60}(?:by|via|through|over) e-?mail|(?:sent|submitted|received) (?:by|via|through) e-?mail (?:are|is) not (?:processed|accepted)|not intended for privacy[- ]related requests|not an? (?:approved|accepted|valid|designated) (?:method|channel|way|address) (?:for|of|to) submit(?:ting)?|not monitored)\b|\b(?:this|the|our) (?:e-?mail address|address|inbox|mailbox)\b[^.!?]{0,40}\b(?:does not|cannot|will not) (?:accept|process|take)\b|\b(?:please|you (?:must|need to|will need to|have to))\b[^.!?]{0,80}\b(?:use|complete|submit|fill (?:in|out))\b[^.!?]{0,60}\b(?<!contact )(?:form|portal|privacy (?:choices|cent(?:er|re)))\b|\b(?:to|can|may) (?:opt[- ]?out|submit (?:a|your) request|exercise your (?:privacy )?rights)\b[^.!?]{0,80}\b(?:visit|go to|use|using)\b|\bplease visit\b[^.!?]{0,80}\b(?:opt[- ]?out|privacy|request)'),
     ('use_form', FORM_REDIRECT),
+    ('use_form', r'\bprivacy requests?,? please (?:log|submit|file|make|enter) (?:it|them|one) (?:at|on|here|through|via)\b'
+                 r'|(?:^|(?<=[.!?:;)] ))(?:[\w-]+ request,? )?(?:please )?fill (?:out|in) [^.!?;]{0,40}?\b(?:deletion|privacy|removal) request\b'),
     ('refused', r'\b(?:unable to (?:process|verify|honou?r|complete|fulfil)|cannot (?:process|verify|honou?r|complete|fulfil)|can\'?t (?:process|verify)|(?:is|has been|are) (?:denied|declined|rejected)|we (?:deny|decline)|we (?:reject|refuse) (?:your|the|this|that|such|any|all)(?: [\w\'-]+){0,3}? (?:requests?|submissions?|inquir(?:y|ies)|enquir(?:y|ies)|applications?|demands?)\b|we(?: are|[\'’]re) (?:denying|declining|rejecting|refusing)(?: (?:your|the|this|that|such|any|all))?(?: [\w\'-]+){0,3}? (?:requests?|submissions?|inquir(?:y|ies)|enquir(?:y|ies)|applications?|demands?)\b|not (?:subject to|covered by|applicable)|does not apply|exempt|(?:only|solely) (?:to|for) residents|will not be (?:taking action|acting) on|(?:have|has|had|was|were) (?:now )?(?:been )?(?:closed|cancell?ed)\b[^.!?;]{0,40}?\bwithout (?:taking|having taken) (?:any )?action)\b|\b(?:have|has) not (?:been )?(?:deleted|removed|erased|processed)\b|\bcannot be (?:deleted|removed|erased|processed|completed|honou?red)\b'
                 # A refusal said outright read as a receipt or as unclear: "your request has been refused", "we have declined
                 # your request", "Example declines your request", "our formal refusal of your deletion request". Only the broker
@@ -653,16 +658,28 @@ def finishes_opt_out(text):
 
 
 # Mail that only says a message about your request waits in their portal: what they say is not in the mail. You read it there.
+# "Our team left you a comment".
+LEFT_YOU = r"|\bleft (?:you )?an? (?:new )?(?:comment|message|note|reply)\b"
 A_REQUEST = r"(?:privacy |data |deletion |consumer |rights )*(?:request|case|ticket|inquiry|enquiry)\b"
 PORTAL_MESSAGE = (r"\b(?:comment|message|reply|response|note) (?:has been |was |is )?(?:added|posted|left|waiting|available) (?:to|on|for|in|about) (?:you (?:on|in|about) )?your " + A_REQUEST
                   + r"|\byour " + A_REQUEST + r" has (?:received )?an? (?:new |unread )?(?:comment|message|reply|response)\b"
-                  + r"|\b(?:you have|there is) an? (?:new |unread )(?:comment|message|reply|response)\b[^.!?;]{0,60}\b(?:portal|" + A_REQUEST + r")")
+                  + r"|\b(?:you have|there is) an? (?:new |unread )(?:comment|message|reply|response)\b[^.!?;]{0,60}\b(?:portal|" + A_REQUEST + r")" + LEFT_YOU)
 SEE_IT_THERE = r"\bportal\b|\b(?:view|open|access|see|read) (?:the |your |this |my )?(?:request|comment|message|reply|response|case|ticket)\b|\b(?:log|sign)[- ]?in\b"
 # Mail to check who you are by email: a link to click, not a document to send.
 IDENTITY_LINK = r"\be-?mail verification (?:request|link|message)\b[^.!?;]{0,40}\b(?:confirm|verify) your (?:identity|request)\b"
 
 # Mail that asks you to confirm the request if it was yours: the link stands after it, with no "click" said.
 CONFIRM_HERE = r"\bif you (?:made|submitted|sent) (?:this|the|that) request,? (?:please )?(?:confirm|verify) (?:it|this|that|your request)\b"
+# "Action required: verify your opt-out request": they wait for you, whatever else the mail explains about their form.
+ACTION_VERIFY = r"\baction (?:is )?required\b[^.!?;]{0,60}\b(?:verify|confirm) your (?:opt[- ]?out|removal|deletion|privacy) request\b"
+# They say a request sent by email goes nowhere, so the form is the only way: true of your letter whether or not they name it.
+NOT_BY_EMAIL = (r"\bprivacy requests? (?:sent|received|submitted|made) (?:by|via|through|over) e-?mail (?:are|is|will|can)(?: ?not|n[\'’]t)\b"
+                r"|\bnot (?:accept|process|handle) (?:any )?(?:privacy |deletion |consumer )?requests? (?:sent |received |submitted |made )?(?:by|via|through|over) e-?mail\b"
+                r"|\bplease submit your (?:privacy |deletion )?request (?:through|via|using) (?:one|any|either) of\b"
+                r"|\bto complete your privacy request\b|\bsteps (?:for|to) complet(?:e|ing) your privacy request\b")
+# They ask for where you live, and for nothing else about you.
+ASKS_ADDRESS = r"\b(?:complete|full|your) (?:street|mailing|postal|home|consumer) address\b"
+ASKS_ELSE = r"\b(?:date of birth|birth ?date|phone|telephone|social security|ssn|e-?mail address(?:es)? (?:you|that)|full name)\b"
 # They want a word sent back instead of a click.
 REPLY_WORD = re.compile(r"\b(?:reply|respond) (?:to (?:this|the|our) (?:e-?mail|message) )?(?:with|by typing|saying) (?:just |only )?(?:the )?(?:word )?[\"'“”‘’]?(confirm(?:ed)?|verify|verified|yes)\b[\"'“”‘’.,]*(?= |$)", re.I)
 
@@ -696,7 +713,7 @@ def classify(text, learned=(), *, letter='', company=''):
         found = first_rule()
         if found in ('unclear', 'received', 'refused', 'use_form') and turned_away(flat):
             return 'turned_away'
-        if found in ('unclear', 'received', 'use_form') and (portal_code(text)[0] or reply_word(text)[0]):
+        if found in ('unclear', 'received', 'use_form') and (portal_code(text)[0] or reply_word(text)[0] or re.search(ACTION_VERIFY, flat)):
             return 'click_link'
         if found in ('unclear', 'received', 'use_form', 'click_link') and portal_message(flat):
             return 'new_message'
@@ -813,7 +830,7 @@ def our_letters(state, request):
     letters = [request['subject'], request['body'], templates.form_text(state['profile'], law, ref), templates.ID_WALL]
     letters += [templates.first_letter(profile, broker, law, ref)[1]]
     if request.get('sent_at'):
-        letters += [templates.reminder_letter(profile, broker, law, request)[1]] + [templates.answer_letter(profile, broker, law, request, kind)[1] for kind in templates.ANSWERS]
+        letters += [templates.reminder_letter(profile, broker, law, request)[1], templates.NO_ADDRESS] + [templates.answer_letter(profile, broker, law, request, kind)[1] for kind in templates.ANSWERS]
         letters += [templates.final_notice(profile, broker, law, request)[1]] if laws.REGULATOR[law][0] else []
         letters += [request['partial_body']] if request.get('partial_body') else []
     return letters
@@ -972,6 +989,8 @@ def verify_link(broker, links, opt_out=False):
     for url, words in links:
         host = (urllib.parse.urlsplit(url).hostname or '').lower()
         said = (url + ' ' + words).lower()
+        for d in theirs:  # a company called "Verified Records" says nothing about where its links go
+            said = said.replace(d, ' ')
         finishes = opt_out and re.search(r'\bopt[- ]?out\b|\b(?:complete|finish|finali[sz]e)\b', words.lower()) and not re.search(r'https?://|\bwww\.', words.lower())
         if not host or not (finishes or re.search(VERIFY_WORDS, said)) or re.search(NOT_VERIFY, said):
             continue
@@ -1199,7 +1218,8 @@ def read_reply(state, ref, text, links=None):
             else:
                 result['meaning'] += ' ' + laws.REGULATOR[request['law']][1]
         else:
-            subject, body = templates.answer_letter(profile, broker, request['law'], request, kind)
+            where = kind == 'wants_details' and re.search(ASKS_ADDRESS, theirs, re.I) and not re.search(ASKS_ELSE, theirs, re.I) and not person.used_in(profile, 'letters').get('street')
+            subject, body = templates.answer_letter(profile, broker, request['law'], request, kind, address=bool(where))
             request['answers'].append(kind)
             request['state'] = 'answered'
             draft = records.queue(state, profile, broker, ref, 'answer-' + kind, subject, body) if broker.get('email') else ''

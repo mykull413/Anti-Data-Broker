@@ -2,6 +2,7 @@
 "confirm your email" status."""
 
 import copy
+import email.utils
 import imaplib
 import os
 import subprocess
@@ -351,6 +352,92 @@ class LookupMailboxTests(FdbCase):
         tracker.email_confirmed(state, self.request['ref'])
         left(state, '4', 'unclear', self.COMMENT)
         self.assertEqual(inbound.read_left_alone_again(state), [], 'a message was looked for before')
+
+    def dated(self, sender, subject, body, ident):
+        return ('Date: ' + email.utils.formatdate(clock.now()) + '\r\n').encode() + mail(sender, subject, body, '<' + ident + '@x>', html=True)
+
+    def test_mail_from_a_result_service_or_another_desk_of_theirs_is_found(self):
+        for sender, body in (('no-reply@compliance.' + 'fmnotify.com', '<p>For Formonlybroker</p><p>Privacy request. Outcome No matching data found</p>'),
+                             ('desk@privacy.' + 'formonly-broker.example', '<p>About your privacy request: we found no data about you.</p>')):
+            state = copy.deepcopy(self.state)
+            state['brokers'][self.request['broker']]['name'] = 'Form Only Broker Inc'
+            body = body.replace('Formonlybroker', 'Formonlybroker, Inc')
+            found = inbound.place_message(state, self.dated(sender, 'Your privacy request', body, 'w1'))
+            self.assertEqual((found or {}).get('kind'), 'no_record', sender)
+        self.assertIsNone(inbound.place_message(self.state, self.dated('news@mail.' + 'formonly-broker.example', 'Our winter offers', '<p>We found no data about you.</p>', 'w2')), 'a newsletter')
+
+    def test_a_form_services_mail_passed_over_before_is_looked_at_once_more(self):
+        raw = self.dated('noreply@m.' + 'onetrust.com', 'Important news', '<p>Formonly Broker: the privacy team left you a comment. Press View Request to read it.</p>', 'p1')
+        self.state.update(read=['<p1@x>'], keeping_since=1)
+        state = copy.deepcopy(self.state)
+        self.assertEqual(inbound.place_message(state, raw)['kind'], 'new_message')
+        self.assertIsNone(inbound.place_message(state, raw))
+        state = copy.deepcopy(self.state)
+        state['second_look'] = [keep.key('<p1@x>')]
+        self.assertIsNone(inbound.place_message(state, raw), 'only once')
+        confirm = self.dated('noreply@m.' + 'onetrust.com', 'Your request', '<p>Formonly Broker: please confirm your email by clicking the button below.</p>', 'p2')
+        self.state['read'] = ['<p2@x>']
+        self.request['log'].append(clock.day(clock.now()) + '  You confirmed your email with them.')
+        self.assertIsNone(inbound.place_message(self.state, confirm), 'you dealt with it')
+        self.assertEqual(self.request['state'], 'sent')
+
+    def test_two_companies_of_one_group_each_get_one_of_its_mails(self):
+        other = copy.deepcopy(self.request)
+        other.update(ref='req-0000beef', broker='sister')
+        self.state['requests'][other['ref']] = other
+        for key, name in ((self.request['broker'], 'Northern Fax Inc'), ('sister', 'Southern Fax Inc')):
+            self.state['brokers'][key] = dict(self.state['brokers'][self.request['broker']], name=name, website='https://acmedavis.example')
+        for number in '12':
+            body = '<p>One more step: please confirm your email by clicking the button below. Privacy request.</p><a href="https://privacyportal.' + 'onetrust.com/verify/' + number + '">Confirm</a>'
+            inbound.place_message(self.state, self.dated('"On Behalf Of Acme Davis\' Privacy Team" <noreply@m.' + 'onetrust.com>', 'Your privacy request', body, 'g' + number))
+        self.assertEqual({r['state'] for r in (self.request, other)}, {'verify_email'})
+        self.assertEqual({r['verify_link'][-1] for r in (self.request, other)}, {'1', '2'})
+
+    def test_word_that_requests_by_email_go_nowhere_sends_you_to_the_form(self):
+        self.request.update(via=None, log=[])
+        broker = self.state['brokers'][self.request['broker']]
+        broker['email'] = 'privacy@' + 'formonly-broker.example'
+        text = '<p>Privacy requests sent by e-mail are not handled. Please use our online form: <a href="https://formonly-broker.example/privacy-form">privacy form</a>.</p>'
+        state = copy.deepcopy(self.state)
+        self.assertEqual(inbound.place_message(state, self.dated('help@' + 'formonly-broker.example', 'Your privacy email', text, 'n1'))['kind'], 'use_form')
+        self.request['log'] = [clock.day(clock.now()) + '  Form submitted.']
+        self.assertEqual(inbound.place_message(self.state, self.dated('help@' + 'formonly-broker.example', 'Your privacy email', text, 'n1'))['kind'], 'unconfirmed', 'you used it since')
+
+    def test_words_learned_from_replies_left_unread(self):
+        for text, kind in (('Action required: check and verify your opt-out request. Use our opt-out page for more.', 'click_link'),
+                           ('For a personal privacy request, please submit it at https://x.example/form', 'use_form'), ('For a privacy request please submit it at https://x.example', 'use_form'),
+                           ('Deletion request: fill out the data deletion request at https://x.example', 'use_form'),
+                           ('We keep no lists, so we have nothing to remove from our systems.', 'no_record')):
+            self.assertEqual(replies.classify(text), kind, text)
+        self.assertNotEqual(replies.classify('We have nothing to remove from our systems yet.'), 'no_record')
+
+    def test_a_date_with_no_time_zone_is_utc(self):
+        for zone in ('-0000', '+0000', 'GMT'):
+            self.assertEqual(inbound.came_at({'Date': 'Thu, 24 Dec 2026 00:06:31 ' + zone}), 1798070791, zone)
+        self.assertIsNone(inbound.came_at({'Date': 'soon'}))
+
+    def test_a_broker_that_wants_your_street_address_is_told_no(self):
+        text = 'We file by address. Please send us your full street address so we can take you off our lists.'
+        broker = self.state['brokers'][self.request['broker']]
+        broker['email'] = 'privacy@' + 'formonly-broker.example'
+        self.state['profile'].update(street='12 Sample Lane', uses={'street': {'letters': False}})
+        self.request.update(via=None)
+        for asks, says_no in ((text, True), (text + ' We also need your date of birth.', False)):
+            state = copy.deepcopy(self.state)
+            answer = replies.read_reply(state, self.request['ref'], asks)['answer']['body']
+            self.assertEqual('do not agree to give it' in answer, says_no, asks)
+            self.assertNotIn('Sample Lane', answer)
+        state = copy.deepcopy(self.state)
+        first = replies.read_reply(state, self.request['ref'], text)['answer']['body']
+        quoted = 'We received your message. ' + chr(10) + chr(10).join('> ' + line for line in first.splitlines())
+        self.assertEqual(replies.read_reply(state, self.request['ref'], quoted)['kind'], 'received', 'our own words, quoted back, ask for nothing')
+        self.state['profile']['uses'] = {'street': {'letters': True}}
+        self.assertNotIn('do not agree', replies.read_reply(self.state, self.request['ref'], text)['answer']['body'], 'your letters give it already')
+
+    def test_a_brokers_own_name_does_not_make_a_link_one_to_confirm_with(self):
+        broker = {'name': 'Verified People', 'email': '', 'website': 'https://verifiedpeople.example'}
+        links = [('https://click.verifiedpeople.example/logo', ''), ('https://click.verifiedpeople.example/go', 'VERIFY OPT-OUT')]
+        self.assertEqual(replies.verify_link(broker, links)[0], links[1][0])
 
     def test_only_a_word_to_send_back_to_confirm_a_request_counts(self):
         for text, word in (('Please respond with "YES" to verify your deletion request.', 'YES'), ('Your request must be verified: reply with confirm.', 'CONFIRM')):

@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import clock, inbound, mailboxes, person, roster, storage, tbridge, tracker, updater
+from anti_data_broker import clock, inbound, keep, mailboxes, person, roster, storage, tbridge, tracker, updater
 from tests.support import REGISTRY, FdbCase
 
 YAHOO = 'avery@' + 'yahoo.com'
@@ -115,6 +115,15 @@ class HostTests(BridgeCase):
         self.assertEqual(self.state['requests'][request['ref']]['state'], 'done')
         self.assertEqual(self.ask('known', ids=['reply-1@broker1.example.com'])['new'], [], 'read once')
         self.assertEqual(self.ask('mail', account=YAHOO, items=[{'raw': base64.b64encode(raw).decode()}])['found'], 0)
+
+    def test_a_form_services_mail_passed_over_before_is_asked_for_once_more(self):
+        tracker.mark_sent(self.state, [tracker.prepare(self.state, 1)[0]['ref']])
+        self.state.update(read=['<f1>', '<f2>'], keeping_since=1)
+        item = lambda ident, sender: {'id': ident, 'from': sender, 'subject': 'Hello', 'date': clock.now() * 1000}
+        items = [item('f1', 'noreply@m.' + 'onetrust.com'), item('f2', 'someone@shop.example')]
+        self.assertEqual(self.ask('known', account=YAHOO, items=items)['new'], ['f1'])
+        self.state['second_look'] = [keep.key('<f1>')]
+        self.assertEqual(self.ask('known', account=YAHOO, items=items)['new'], [])
 
     def test_mail_from_an_address_not_through_thunderbird_is_refused(self):
         self.assertIn('error', self.ask('mail', account=GMAIL, items=[]))

@@ -109,7 +109,8 @@ def known(state, message):
     for item in (message.get('items') or [])[:10000]:
         ident = str(item.get('id') or '')
         if not ident or same_id(ident) in seen and (ctx['earlier'] is None or keep.key(same_id(ident)) in ctx['earlier']):  # read before, and kept
-            continue
+            if not ident or not about_requests(ctx, item, lookup):  # unless a form service's mail is to be looked at twice
+                continue
         if item.get('fresh') and REPLY.match(str(item.get('subject') or '')) or about_requests(ctx, item, lookup):
             new.append(ident)
     return {'new': new}

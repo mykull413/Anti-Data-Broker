@@ -60,8 +60,13 @@ ANSWERS = {
 CCPA_OPT_OUT = 'California\'s regulations (11 CCR section 7026) do not allow a business to require a verifiable consumer request for an opt-out of sale or sharing.'
 
 
-def answer_letter(profile, broker, law, request, kind):
-    parts = ['To the privacy contact at ' + broker['name'] + ',', '', 'This concerns my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '.', '', ANSWERS[kind]]
+NO_ADDRESS = ('You have asked for my full street address. I do not agree to give it. Please act on this request using the details in my original request, '
+              'and remove any record that matches them. If you cannot act on it without a street address, reply saying so.')
+
+
+def answer_letter(profile, broker, law, request, kind, address=False):
+    """`address`: what they ask for is your street address, which you chose not to put in letters, so the answer says no to that."""
+    parts = ['To the privacy contact at ' + broker['name'] + ',', '', 'This concerns my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '.', '', NO_ADDRESS if address else ANSWERS[kind]]
     if law == 'ccpa' and kind in ('wants_id', 'refused'):
         parts += ['', CCPA_OPT_OUT]
     return 'Re: ' + request['subject'], '\n'.join(parts + ['', profile['name']])

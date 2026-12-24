@@ -1,6 +1,7 @@
 """Reading replies straight from your own mailbox, read-only, with the same app password as sending."""
 
 import base64
+import datetime
 import email
 import email.policy
 import email.utils
@@ -64,7 +65,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message')
-LEFT_RULES = 3  # counts up when read_left_alone_again learns more
+LEFT_RULES = 5  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -90,6 +91,7 @@ def core_name(name):
 
 
 WEB_ENDING = re.compile(r' (?:com|net|org|io|ai|co)$')
+SECOND_LOOK = 14  # days back in which a form service's mail, passed over before the rules knew it, is read once more
 DESK_WORDS = {'the', 'team', 'privacy', 'data', 'protection', 'office', 'support', 'rights', 'requests', 'request', 'compliance', 'legal', 'from', 'at', 'noreply', 'reply', 'no'}
 
 
@@ -99,6 +101,8 @@ def names_it(name, full, writer):
     be signed with just that ("Information Privacy Team") or carry the web address."""
     says = lambda words: bool(re.search(r'(?<![a-z0-9])' + re.escape(words) + r'(?![a-z0-9])', full))
     if len(name) >= 4 and says(name):
+        return True
+    if ' ' in name and len(name) >= 12 and says(re.sub(r'[ &]', '', name)):  # "Acme Digital Media" writing as "Acmedigitalmedia"
         return True
     short = WEB_ENDING.sub('', name)
     if short == name:
@@ -110,6 +114,21 @@ def names_their_site(broker, written):
     """Whether what a mail says or links to carries the broker's own domain ("questions? see acme.example")."""
     theirs = {d for d in formcheck.their_domains(broker) if d not in SHARED_MAIL and not under_any(d, formcheck.FORM_HOSTS)}
     return any(re.search(r'(?<![a-z0-9-])' + re.escape(d) + r'(?![a-z0-9-]|\.[a-z0-9])', written) for d in theirs)
+
+
+def signed_as_site(broker, writer):
+    """Whether mail is signed with the name in the broker's own web address: "Acme Davis' Privacy Team" for acmedavis.com."""
+    signed = ''.join(w for w in core_name(re.sub(r"['’]s?(?= |$)", '', writer)).split() if w not in DESK_WORDS | {'on', 'behalf', 'of', 'gdpr', 'ccpa'})
+    return len(signed) >= 6 and any(company_name(d) == signed for d in formcheck.their_domains(broker) if d not in SHARED_MAIL)
+
+
+def one_of_a_group(state, sent, found):
+    """Of several requests to companies of one group that share a web address: the first that has not been answered, so each
+    of the group's mails goes to one of them. '' when they are not one group."""
+    if len(found) < 2 or not set.intersection(*(formcheck.their_domains(state['brokers'][sent[ref]['broker']]) for ref in found)) - SHARED_MAIL - set(formcheck.FORM_HOSTS):
+        return ''
+    waiting = [ref for ref in sorted(found) if sent[ref]['state'] == 'sent']
+    return waiting[0] if waiting else ''
 
 
 def signed_short(name, writer):
@@ -145,6 +164,8 @@ def named_request(state, sent, full, writer='', written=''):
     if not found:
         found = {ref for ref in open_refs if names_their_site(state['brokers'][sent[ref]['broker']], written)}
     if not found:
+        found = {ref for ref in open_refs if signed_as_site(state['brokers'][sent[ref]['broker']], writer)}
+    if not found:
         found = {ref for ref in fresh_forms(state, sent) if signed_short(core_name(state['brokers'][sent[ref]['broker']]['name']), writer)}
     # One company listed twice under two names (two state registries), both sent to one form: the mail names
     # only one of them, yet may be about either.
@@ -153,7 +174,7 @@ def named_request(state, sent, full, writer='', written=''):
     found |= {ref for ref in open_refs if formcheck.request_form(state, sent[ref]) in forms}
     if len(found) == 1:
         return found.pop()
-    return form_just_used(state, sent, found) or (named.pop() if len(named) == 1 else '')
+    return form_just_used(state, sent, found) or (named.pop() if len(named) == 1 else one_of_a_group(state, sent, named))
 
 
 FORM_FRESH = 3 * clock.DAY
@@ -657,12 +678,17 @@ def read_left_alone_again(state):
             sender, words = addresses.sender(message['From']), replies.without_our_words(text, replies.our_letters(state, request))
             theirs = any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL) or saved.get('how') in ('service', 'linked') and form_service(sender)
             kind = replies.classify(words, state.get('learned', ()))
-            asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE, words, re.I) or replies.reply_word(words)[0])
+            if saved['kind'] not in ('received', 'unclear', 'unconfirmed') and (looked or 0) >= 3 or any(re.search(r'\bAnswer written|Form submitted|You (?:confirmed|marked|searched)', line) and line[:10] > clock.day(saved['at']) for line in request['log']):
+                break  # they, or you, moved on since
+            knows = (saved['kind'] == 'unclear' and kind in ('use_form', 'no_record', 'wants_details')
+                     or saved['kind'] == 'unconfirmed' and not by_form(request) and kind == 'use_form' and bool(re.search(replies.NOT_BY_EMAIL, words, re.I))
+                     or saved['kind'] == 'unconfirmed' and by_form(request) and kind in ('no_record', 'done'))
+            asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE + '|' + replies.ACTION_VERIFY, words, re.I) or replies.reply_word(words)[0] or by_form(request) and replies.verify_code(words)[0])
             if asks and any('You confirmed your email' in line and line[:10] >= clock.day(saved['at']) for line in request['log']):
                 continue  # you did since
             if request['state'] == 'verify_email' and not (asks and saved['at'] > max((r['at'] for r in request['replies'] if r.get('kind') == 'click_link'), default=0)):
                 continue  # only a newer link takes the place of the one you have
-            if not theirs or fails_sender_checks(message) or not (asks or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
+            if not theirs or fails_sender_checks(message) or not (asks or knows or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
                 continue
             records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again.')
             saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message))['kind']
@@ -715,18 +741,33 @@ def left_alone(state, key, ident):
     return True
 
 
-def recent(message, days=30):
+def came_at(message):
+    """When a mail says it was sent, in seconds, or None. "-0000" means UTC from a server that does not say where it is; Python
+    hands that back with no time zone, which would read as this computer's own."""
     try:
-        return email.utils.parsedate_to_datetime(str(message['Date'])).timestamp() > clock.now() - days * clock.DAY
+        said = email.utils.parsedate_to_datetime(str(message['Date']))
+        return (said if said.tzinfo else said.replace(tzinfo=datetime.timezone.utc)).timestamp()
     except (TypeError, ValueError, IndexError, OverflowError):
-        return False
+        return None
+
+
+def recent(message, days=30):
+    return (came_at(message) or 0) > clock.now() - days * clock.DAY
 
 
 def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, lookup, note):
     found = identify(state, sent, ref, how, raw, fallback)
     message, sender, part, body, ident, full, bounce, ref, how = (found[k] for k in ('message', 'sender', 'part', 'body', 'ident', 'full', 'bounce', 'ref', 'how'))
-    if ident in seen or yours(profile, mine, sender):
+    if yours(profile, mine, sender):
         return None
+    if ident in seen:
+        arrived = came_at(message)
+        if not look_twice({'passed': passed_over(state)}, ident, sender, arrived):
+            return None
+        state['second_look'] = state.get('second_look', [])[-HELD:] + [keep.key(ident)]
+        words = words_of(message, part, body)
+        if not ref or not news_in(sent[ref], replies.classify(words, state.get('learned', ())), words, arrived):
+            return None
     note['ident'] = ident
     seen.add(ident)  # downloaded once, read once: a bounce of other mail, or of an old address, is not fetched again
     if not ref and how in ('service', 'form') and not bounce and recent(message):
@@ -754,6 +795,8 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     # A letter answered through a privacy-form service that names the broker (OneTrust writing as "Adstra Digital")
     # counts as mail from the broker's own domain does.
     form_reply = plainly in FORM_KINDS if by_form(sent[ref]) else how in ('domain', 'service') and plainly in LETTER_KINDS and bool(re.search(ABOUT_PRIVACY, text, re.I))
+    # Word that privacy requests sent by email go nowhere is about your letter, unless you have used their form since.
+    form_reply = form_reply or how in ('domain', 'service') and plainly == 'use_form' and not by_form(sent[ref]) and bool(re.search(replies.NOT_BY_EMAIL, ' '.join(text.split()), re.I))
     # From an address you linked yourself, whatever it plainly says counts, as long as it is about a privacy request.
     # A "confirm your email" after a form often does not say what it is about; it only shows you the link.
     if how == 'linked':
@@ -923,7 +966,43 @@ def reading_context(state):
                 domains.setdefault(domain, []).append(ref)
     sent.update(unmarked)
     by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
-    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
+    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'passed': passed_over(state), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
+
+
+def their_sites(state, sent):
+    """The domains of each open request's broker, its website's too: {domain: references}. Mail from a name under one counts
+    only when its subject is about privacy, as a website's domain also sends newsletters."""
+    found = {}
+    for ref, request in sent.items():
+        if request['state'] not in CLOSED and request.get('sent_at'):
+            for domain in formcheck.their_domains(state['brokers'][request['broker']]):
+                if domain not in SHARED_MAIL and not under_any(domain, formcheck.FORM_HOSTS):
+                    found.setdefault(domain, []).append(ref)
+    return found
+
+
+def passed_over(state):
+    """What `look_twice` needs: the mail kept with a request, and the mail already looked at twice."""
+    return keep.kept_keys(state) | set(state.get('second_look', []))
+
+
+def look_twice(ctx, ident, sender, arrived):
+    """Whether mail from a form service that was read, but belonged to no request then, is read once more: the rules may
+    know its company or its wording by now."""
+    return bool(arrived and arrived > clock.now() - SECOND_LOOK * clock.DAY and form_service(sender) and 'passed' in ctx and keep.key(ident) not in ctx['passed'])
+
+
+def news_in(request, kind, text, arrived):
+    """Whether mail looked at twice still asks something of you: a link to click or a message to read, that came after the
+    letter went and that you have not dealt with since."""
+    day, log = clock.day(arrived), request.get('log', [])
+    if kind not in ('click_link', 'new_message') or arrived < (request.get('sent_at') or 0) - clock.DAY:
+        return False
+    number = replies.their_ref(text)
+    if kind == 'click_link' and number and any(number in line for line in log):
+        return False
+    since = r'You confirmed your email' if kind == 'click_link' else r'Reply: new_message|You read their message'
+    return not any(line[:10] >= day and re.search(since, line) for line in log)
 
 
 def choose(ctx, head, arrived, quotes_ref, lookup):
@@ -933,7 +1012,7 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
     out), a privacy-form service, mail that sounds like an answer to a form you just sent, and last a reference quoted in the text."""
     sent, sender = ctx['sent'], addresses.sender(head['From'])
     ident = (head['Message-ID'] or '').strip()
-    if ident in ctx['seen'] and (ctx.get('earlier') is None or keep.key(ident) in ctx['earlier']) or yours(ctx['profile'], ctx['mine'], sender):
+    if ident in ctx['seen'] and (ctx.get('earlier') is None or keep.key(ident) in ctx['earlier']) and not look_twice(ctx, ident, sender, arrived) or yours(ctx['profile'], ctx['mine'], sender):
         return None
     ref = next((r for r in re.findall(r'req-[0-9a-f]{8}', str(head['Subject']).lower()) if r in sent), None)
     answers = {ctx['by_id'][i] for i in re.findall(r'<([^<>]+)>', (str(head['In-Reply-To'] or '') + ' ' + str(head['References'] or '')).lower()) if i in ctx['by_id']}
@@ -951,6 +1030,11 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
         return refs[0], 'domain', None
     if form_service(sender):  # OneTrust and the like write for many brokers: the mail names which
         return None, 'service', None
+    if len(refs) == 0 and re.search(ABOUT_PRIVACY, str(head['Subject'] or ''), re.I):
+        # Mail about privacy from another desk of theirs: privacy.broker.com for broker.com, or their website's own domain.
+        wide = {r for d, found in ctx.get('sites', {}).items() if under(addresses.plain_domain(sender), d) for r in found if not arrived or arrived >= sent[r]['sent_at'] - clock.DAY}
+        if len(wide) == 1:
+            return wide.pop(), 'domain', None
     if ctx.get('fresh') and FORM_SUBJECT.search(str(head['Subject'] or '')) and (not arrived or arrived >= clock.now() - FORM_FRESH - clock.DAY):
         return None, 'text' if quotes_ref else 'form', None  # read for the broker it names
     if quotes_ref:
@@ -964,11 +1048,7 @@ def place_message(state, raw, lookup=False, ctx=None):
     ctx = ctx or reading_context(state)
     try:
         head = email.message_from_bytes(raw, policy=email.policy.default)
-        try:
-            arrived = email.utils.parsedate_to_datetime(str(head['Date'])).timestamp() if head['Date'] else None
-        except (TypeError, ValueError, IndexError):
-            arrived = None
-        chosen = choose(ctx, head, arrived, b'req-' in raw.lower(), lookup)
+        chosen = choose(ctx, head, came_at(head), b'req-' in raw.lower(), lookup)
     except Exception:
         return None
     if not chosen:
@@ -993,7 +1073,7 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     status, found_ids = box.search(None, 'SINCE', imap_day(first)) if sent else ('OK', [b''])
     numbers = (found_ids[0] or b'').split() if status == 'OK' and found_ids else []
     wanted = []
-    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'fresh': fresh_forms(state, sent), 'seen': seen, 'earlier': keep.earlier(state),
+    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'passed': passed_over(state), 'seen': seen, 'earlier': keep.earlier(state),
            'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}
     # Mail that carries a reference only in its text: a privacy service's "your request is complete" quotes it there.
     try:

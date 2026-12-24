@@ -9,13 +9,12 @@ again."""
 
 import email
 import email.policy
-import email.utils
 import hashlib
 import os
 import re
 import time
 
-from . import addresses, clock, errors, storage
+from . import addresses, clock, errors, inbound, storage
 
 FOLDER = 'replies'
 NOT_ACTED_ON = ('stranger', 'unconfirmed')  # what a reply is listed as when it was read and changed nothing
@@ -57,7 +56,7 @@ def keep(state, ref, raw=None, text='', ident='', kind='', how='', earlier=False
         try:
             message = email.message_from_bytes(data, policy=email.policy.default)
             sender, subject = addresses.sender(message['From']), addresses.printable(message['Subject'] or '')[:200]
-            at = email.utils.parsedate_to_datetime(str(message['Date'])).timestamp() if message['Date'] else at
+            at = inbound.came_at(message) or at
         except (TypeError, ValueError, IndexError):
             pass
     name = ref + '-' + clock.day(at) + '-' + mark + ('.eml' if whole else '.txt')

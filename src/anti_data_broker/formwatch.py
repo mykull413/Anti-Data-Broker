@@ -169,6 +169,7 @@ def out_of_reach(state):
 LEFT_ALONE = {
     'turned_away': 'they refuse to delete you because of the state you live in. It is marked "Refused to Delete", and nothing more is sent to them.',
     'new_message': 'they left a message in their portal. It is under "Messages to Read" in the dashboard.',
+    'wants_details': 'they want more details about you. An answer that says no is written, and waits to be sent.',
     'click_link': 'their mail has a link to confirm who you are. It is under "Confirmations" in the dashboard.',
 }
 

@@ -17,7 +17,7 @@ from . import VERSION, addresses, clock, errors, person, records, templates, tim
 # read, only when it is on the broker's own domain or on one of these. Anything else (a click tracker, a link
 # shortener, a stranger's site) is left alone.
 FORM_HOSTS = ('onetrust.com', 'dporganizer.com', 'datagrail.io', 'ketch.com', 'privacyportal.co', 'transcend.io', 'securiti.ai', 'truyo.com', 'osano.com', 'trustarc.com', 'trustarc.eu', 'trustsuperset.com', 'supersetinbox.com',
-              'bigidprivacy.cloud', 'bigid.cloud', 'cookiepro.com', 'datasubject.com', 'privacypillar.com', 'saymine.io')
+              'fmnotify.com', 'trustcenter.to', 'bigidprivacy.cloud', 'bigid.cloud', 'cookiepro.com', 'datasubject.com', 'privacypillar.com', 'saymine.io')
 NEXT_LINK = chr(30)  # stands between a mail's text and its links, so the words of one are not read as another's
 # Sites a reply may link to that hold no request form of theirs: ad-industry opt-out pages, mail and link checkers, social media.
 NO_FORM_THERE = re.compile(r'^https://(?:[\w-]+\.)*(?:networkadvertising\.org|thenai\.org|(?:your|about)ad(?:s|choices)\.\w+|aboutads\.info|globalprivacycontrol\.org|aka\.ms|office\.com|'
