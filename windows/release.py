@@ -8,6 +8,8 @@ A release carries:
   anti-data-broker.xpi              the Thunderbird add-on
   thunderbird-updates.json          where Thunderbird finds that add-on: it installs a newer one by itself
 
+What is new goes in windows\\release-notes\\1.0.1.md, in plain words: it is shown on the release's page.
+
 Publishing needs the GitHub command line (gh), signed in to the account that owns the repository named in
 src\\anti_data_broker\\data\\update.json. Your data folder is never part of a release: build_zip checks for it.
 """
@@ -27,6 +29,7 @@ sys.path.insert(0, str(ROOT / 'windows'))
 from anti_data_broker import VERSION, tbridge, updater  # noqa: E402
 import build_zip  # noqa: E402
 
+NOTES = ROOT / 'windows' / 'release-notes'  # one file per release, such as 1.3.0.md: what it says goes on the release's page
 INIT = ROOT / 'src' / 'anti_data_broker' / '__init__.py'
 
 
@@ -70,6 +73,11 @@ def main():
         sys.exit('No GitHub repository is named in src\\anti_data_broker\\data\\update.json ("repo": "owner/name"). Nothing was done.')
     if updater.version(new) <= updater.version(VERSION):
         sys.exit('This is ' + VERSION + ' already: a release needs a higher number than that. Nothing was done.')
+    notes = NOTES / (new + '.md')
+    if not notes.exists() or not notes.read_text(encoding='utf-8').strip():
+        if publish:
+            sys.exit('Write what is new in ' + str(notes.relative_to(ROOT)) + ' first. Nothing was done.')
+        print('Still to write before publishing: ' + str(notes.relative_to(ROOT)))
     if publish:
         if subprocess.run(['git', 'status', '--porcelain'], cwd=str(ROOT), capture_output=True, text=True).stdout.strip():
             sys.exit('Commit or put aside your changes first: a release is made from committed work only. Nothing was done.')
@@ -96,7 +104,7 @@ def main():
     run('git', 'tag', tag)
     run('git', 'push', where, 'refs/tags/' + tag)
     run('gh', 'release', 'create', tag, '--repo', repo, '--verify-tag', '--title', 'Anti Data Broker ' + new,
-        '--notes', 'Installed copies update to this from the dashboard (Check for updates), or by themselves with Auto update on.',
+        '--notes-file', str(notes),
         *[str(out / name) for name in (updater.ZIP, updater.SUM, tbridge.XPI, tbridge.UPDATES)])
     print('\nPublished Anti Data Broker ' + new + ': https://github.com/' + repo + '/releases/tag/' + tag)
 

@@ -190,7 +190,7 @@ def install(state):
     return ('The extension is ready in:\n  ' + str(folder()) + '\n\n'
             'Once, to add it to your browser:\n'
             '  1. Open chrome://extensions (in Edge: edge://extensions; in Opera: opera://extensions).\n'
-            '  2. Turn on "Developer mode".\n'
+            '  2. Turn on "Developer mode", and leave it on: Chrome may switch the button off without it.\n'
             '  3. Click "Load unpacked" and choose the folder above.\n'
             '  4. Pin it: the puzzle-piece button on the toolbar, then the pin beside "' + NAME + '".\n\n'
             'How To Use: Open a broker form and click the extension button for "' + NAME + '".\n'

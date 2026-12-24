@@ -76,7 +76,7 @@ Some brokers only take requests through a form on their website. The **Form Subm
 
 1. Once: Setup already made the browser button. Press **Show the setup steps** to add it to your browser:
    - open `chrome://extensions` (in Edge, `edge://extensions`; in Opera, `opera://extensions`)
-   - turn on **Developer mode**
+   - turn on **Developer mode**, and leave it on: Chrome may switch the button off without it
    - click **Load unpacked** and choose the folder it shows (`data\browser-extension` inside this folder; the path is already copied for you)
    - pin **Anti Data Broker form filler** to the toolbar
    
