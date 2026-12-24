@@ -378,12 +378,12 @@ def chase(state):
         broker, waiting = state['brokers'][request['broker']], request['state'] in ('sent', 'acknowledged', 'answered')
         if waiting and request['due_at'] and request['due_at'] < clock.now() and not request.get('reminded'):
             subject, body = templates.reminder_letter(profile, broker, request['law'], request)
-            if broker.get('email'):
+            if broker.get('email') and not (request['state'] == 'sent' and request.get('via') == 'form' and formcheck.known_form(state, request) and not formcheck.unusable_form(request)):
                 request['reminded'] = clock.now()
                 records.log(request, 'Reminder written.')
                 out['reminders'].append({'ref': request['ref'], 'broker': broker['name'], 'to': broker['email'], 'subject': subject, 'body': body,
                                          'draft': records.queue(state, profile, broker, request['ref'], 'reminder', subject, body)})
-            elif formcheck.request_form(state, request):
+            elif formcheck.request_form(state, request):  # they take requests by form: you look there again, as it may be done without a word
                 request.update(state='form', via='form', body=body, reminded=clock.now())
                 records.log(request, 'Reminder placed ' + pages.forms_place() + '.')
                 out['reminders'].append({'ref': request['ref'], 'broker': broker['name'], 'form': formcheck.request_form(state, request), 'body': body})
@@ -468,6 +468,35 @@ def email_confirmed(state, ref):
     if records.form_waiting(request):
         return state['brokers'][request['broker']]['name'] + ': recorded. Next is their form for ' + rounds.place(request) + ': it is ' + pages.forms_place() + '.'
     return state['brokers'][request['broker']]['name'] + ': recorded. It waits on them again; their reply is read as usual.'
+
+
+def page_deleted(state, ref):
+    """Their page said your data is deleted, right after you sent in their form or confirmed your email: that step counts as
+    done too, and the request closes. No email has to say so."""
+    request = state['requests'].get(str(ref or '').strip().lower())
+    if not request:
+        raise errors.Oops('No request with reference ' + str(ref) + '.')
+    by_form = records.form_waiting(request)
+    if not by_form and request['state'] != 'verify_email':
+        raise errors.Oops('That request is not waiting for its form or for you to confirm your email (it is: ' + STATE_WORDS.get(request['state'], request['state']) + ').')
+    where = ' for ' + rounds.place(request) if rounds.place(request) else ''
+    if by_form:
+        if not templates.a_letter(request) and state.get('profile'):
+            request['body'] = templates.form_message(state['profile'], request)  # what their form was given
+        records.log(request, ('Reminder form' if request.get('reminded') else 'Form') + ' submitted' + where + '.')
+    else:
+        if request.get('before_verify') == 'form':
+            records.log(request, 'Form submitted (they asked you to confirm your email).')
+        records.log(request, 'You used their access code.' if request.get('verify_access') else 'You confirmed your email with them' + where + '.')
+        by_form = request.get('before_verify') == 'form'
+    records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+    records.drop_confirm(request)
+    for old in ('before_verify', 'before_message', 'message_link', 'log_in', 'asks'):
+        request.pop(old, None)
+    request.update(state='done', by_page=True, sent_at=request['sent_at'] or clock.now(), due_at=request.get('due_at') or clock.now() + laws.DEADLINE_DAYS[request['law']] * clock.DAY,
+                   **({'via': 'form'} if by_form else {}))
+    records.log(request, 'Data deleted: their page said so' + where + '.')
+    return after_round(request, state['brokers'][request['broker']]['name'] + ': recorded, their page says your data is deleted.')
 
 
 MESSAGE_SAID = {'done': 'your data is deleted', 'no_record': 'they hold nothing on you', 'refuses': 'they refuse to delete you',

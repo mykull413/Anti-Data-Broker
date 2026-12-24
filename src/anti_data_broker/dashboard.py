@@ -48,7 +48,7 @@ COMMANDS = {
     'reply': {'ref': REF, 'text': TEXT},  # this and 'saved' have no button for now: replies are read from the mailbox
     'again': {'ref': REF, 'address': TEXT}, 'undo': {'text': TEXT},
     'broken': {'ref': REF, 'address': TEXT, 'blocked': FLAG}, 'notlisted': {'ref': REF}, 'refuses': {'ref': REF, 'undo': FLAG}, 'unreachable': {'ref': REF, 'undo': FLAG},
-    'message': {'ref': REF, 'said': TEXT}, 'redo': {'ref': REF}, 'each': {'ref': REF},
+    'message': {'ref': REF, 'said': TEXT}, 'pagedeleted': {'ref': REF}, 'redo': {'ref': REF}, 'each': {'ref': REF},
     'setstatus': {'ref': REF, 'status': TEXT, 'email': TEXT, 'fresh': FLAG, 'keep': FLAG}, 'toform': {'ref': REF, 'email': TEXT},
     'formlink': {'ref': REF, 'url': TEXT}, 'newemail': {'ref': REF, 'address': TEXT},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
@@ -112,7 +112,7 @@ def arguments(command, given):
         if not value.get('name'):
             raise errors.Oops('A broker needs a name.')
         return ['add', value['name'], value.get('email', '')] + ([value['website']] if value.get('website') else [])
-    if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'expired', 'opened', 'broken', 'notlisted', 'refuses', 'unreachable', 'redo', 'each') and 'ref' not in value:
+    if command in ('sent', 'noid', 'notmine', 'checkform', 'confirmed', 'expired', 'opened', 'broken', 'notlisted', 'refuses', 'unreachable', 'pagedeleted', 'redo', 'each') and 'ref' not in value:
         raise errors.Oops('Pick a request first.')
     if command in ('setstatus', 'toform'):
         if 'ref' not in value or command == 'setstatus' and value.get('status') not in manage.STATUSES:
@@ -563,7 +563,9 @@ def warned(state, ref):
     """What was found ahead of you for one form: warnings from its page, and a better address after a bounce."""
     request = state['requests'].get(ref) or {}
     unsure = formwatch.not_a_form(state, request) if request and not request.get('named_form') else ''
-    return {'warnings': [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS] + ([unsure] if unsure else []),
+    went_in = [line[:10] for line in request.get('log', []) if re.search(r'\bform submitted\b', line, re.I)] if request.get('reminded') else []
+    return {'again': went_in[-1] if went_in else '',
+            'warnings': [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS] + ([unsure] if unsure else []),
             'named': request.get('named_form', ''),  # the main button when all there is of their own is a home page or a policy
             'named_first': bool(request.get('named_form') and not formcheck.known_form(state, request)),
             'better': records.better_address(state, request) if request else '', 'dead': records.dead_address(state, request) if request else '',
@@ -954,13 +956,13 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
       <button id="extbtn" onclick="go('extension')">Show the setup steps</button></div>
     <div class="muted small" id="exthelp"></div>
     <div class="muted small" id="bmline" style="margin-top:4px">Don&#39;t want to use the extension? Drag this to your bookmarks bar instead, you have to do it for each form: <a class="btn bm" id="bm" href="#" title="Drag this to your bookmarks bar">&#9998; Fill this form</a></div>
-    <div class="small" id="fhow" style="margin-top:6px">Directions: 1. Press Open Form 2. Fill and submit their form 3. Return here and press Form Submitted.</div>
+    <div class="small" id="fhow" style="margin-top:6px">Directions: 1. Press Open Form 2. Fill and submit their form 3. Return here and press Form Submitted, or Data Deleted if their page says your data is deleted.</div>
     <div class="small">If you can&#39;t submit a form or they ask for uploads like your ID, use the Something&#39;s Wrong dropdown.</div>
     <div id="fcur" style="margin-top:12px"></div>
   </div>
   <div class="card" id="confirmbox" hidden>
     <h2 style="margin:0">Email Confirmation Tool <span class="muted" id="ccount"></span></h2>
-    <div class="small" style="margin-top:6px">Directions: 1. Press Open Confirmation Link 2. Finish on their page, some have one more button to press 3. Return here and press I Confirmed It.</div>
+    <div class="small" style="margin-top:6px">Directions: 1. Press Open Confirmation Link 2. Finish on their page, some have one more button to press 3. Return here and press I Confirmed It, or Data Deleted if their page says your data is deleted.</div>
     <div class="small">These links can expire, so the newest emails come first. If a link doesn&#39;t work, use the Something&#39;s Wrong dropdown.</div>
     <div id="ccur" style="margin-top:12px"></div>
   </div>
@@ -1255,6 +1257,9 @@ function readersPanel(){
   if(t.waiting)box.append(el('div',{textContent:'Waiting for Thunderbird to send: '+t.waiting+(t.waiting==1?' letter':' letters')}));
   if(t.problem)box.append(el('div',{className:'err',textContent:t.problem}));
 }
+// Their page said it is deleted: the step you are on counts as done too, and the request closes.
+function pageDeleted(e,move){const b=el('button',{textContent:'Data Deleted',title:'Their page said your data is deleted'});
+  b.onclick=()=>{if(!confirm(e.company+': their page said your data is deleted? This records '+(move?'that you confirmed it':'the form as submitted')+' and closes the request.'))return;if(move)move();go('pagedeleted',{ref:e.ref})};return b}
 function queue(){
   $('bm').href=data.bookmark||'#';
   // Set up = the folder was written; loaded = the button itself said hello on this page (see extension.HELLO).
@@ -1279,6 +1284,8 @@ function queue(){
   if(e.email){box.append(el('div',{style:'margin:4px 0'},el('b',{textContent:e.place[0].toUpperCase()+e.place.slice(1)+': '}),'fill in this form for ',el('b',{textContent:e.email})),
     el('div',{className:'small muted',textContent:'They want one form for each email address. Use only this address in the form; the next one comes up after you press Form Submitted.'}));
     if(e.unread)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ The program does not read '+e.email+', so look there yourself for their "confirm your email" mail.'}))}
+  if(e.again)box.append(el('div',{style:'margin:6px 0'},el('b',{textContent:'You sent this form in on '+e.again+', and they never said it was done.'})),
+    el('div',{className:'small',textContent:'If their site lets you look yourself up, do that first. If you are gone, press Data Deleted. If not, or if you cannot look, send the form in again.'}));
   for(const w of e.warnings||[])box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ '+w}));
   const row=el('div',{className:'row'});
   const web=u=>/^https:\/\//i.test(u||''),lead=e.named_first&&web(e.named),main=lead?e.named:e.url;
@@ -1286,9 +1293,10 @@ function queue(){
   opener.onclick=()=>{api('/api/run',{do:'opened',args:{ref:e.ref}}).catch(()=>{})};
   opener.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';
   const done=el('button',{textContent:'Form Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
+  const gone=pageDeleted(e);
   const wrong=wrongMenu(e);
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{skipped.add(e.ref);queue()};
-  row.append(opener,done,skip,wrong);box.append(row);
+  row.append(opener,done,gone,skip,wrong);box.append(row);
   if(web(e.named)){let host='';try{host=new URL(e.named).hostname}catch(x){}
     const a=el('a',{className:'btn',href:lead?e.url:e.named,target:'_blank',rel:'noopener noreferrer',title:lead?e.url:e.named,textContent:lead?'Open Their Own Site':'Open the Form at '+host});if(!lead)a.onclick=opener.onclick;
     box.append(el('div',{className:'small',style:'color:var(--warn);margin:4px 0 2px',textContent:'⚠ '+(lead?'Open Form goes to the form their reply names, on another site: ':'Their reply sends you to a form on another site, ')+host+'. It is probably the right one, but the program does not know that site: check that the page names '+e.company+' before you fill it in.'}),lead&&!web(e.url)?'':el('div',{className:'row small'},a))}
@@ -1365,7 +1373,7 @@ function confirms(){
     if(k==='again'){const to=askAddress(e);if(to===null||!to.trim()&&noMail(e))return;return go('again',{ref:e.ref,address:to.trim()},e.company+': send your letter by email'+(to.trim()?' to '+to.trim():'')+'? It goes with the next send.'+bouncedOn(e,to))}
     if(k==='noid')return byMail(k,e,'they demand ID. Carry on in writing instead?',(command,args,ask)=>go(command,args,e.company+': '+ask));
     go(k,{ref:e.ref},e.company+(e.access?': the access code ran out or does not work? You can ask their portal for a new one.':e.by_form?': put its form back in Forms, so they send a new one?':': send your letter again, so they send a new one? It goes with the next send.'))};
-  row.append(ok,skip,wrong);box.append(row);
+  row.append(ok,pageDeleted(e,move),skip,wrong);box.append(row);
 }
 const DOING={inbox:'Checking your mailbox for replies',send:'Sending your letters',auto:'Running the daily routine',forms:'Getting your forms ready',letters:'Writing your letters',saved:'Reading the emails you saved',brokers:'Updating the broker list'};
 let busyTimer=null;

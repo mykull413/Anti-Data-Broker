@@ -46,6 +46,7 @@ COMMANDS = [
     ('undo', 'take back one of your recent changes (its number from "changes")', [('which', {})]),
     ('expired', 'their "confirm your email" link expired or does not work: ask them again for a new one', [('ref', {})]),
     ('confirmed', 'you clicked their "confirm your email" link: the request goes back to waiting on them', [('ref', {})]),
+    ('pagedeleted', 'their page said your data is deleted, after their form or confirm link: that step is recorded too, and the request closes', [('ref', {})]),
     ('message', 'you read the message in their portal: say what it said', [('ref', {}), ('said', dict(choices=list(tracker.MESSAGE_SAID)))]),
     ('each', 'a broker wants one form for each of your email addresses: its form goes on your list once for each', [('ref', {})]),
     ('redo', 'start a request over: their form goes back on your list, or with no form your letter is written again', [('ref', {})]),
@@ -150,7 +151,7 @@ def run_cli(argv=None):
 
 
 # Your own clicks on one request: a copy of that broker's records is kept first, so "undo" can put it back.
-UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'expired', 'ignore', 'again', 'list', 'broken', 'notlisted', 'refuses', 'unreachable', 'message', 'redo', 'each', 'setstatus', 'toform', 'formlink', 'newemail'}
+UNDOABLE = {'sent', 'noid', 'notmine', 'confirmed', 'expired', 'ignore', 'again', 'list', 'broken', 'notlisted', 'refuses', 'unreachable', 'message', 'pagedeleted', 'redo', 'each', 'setstatus', 'toform', 'formlink', 'newemail'}
 
 
 def clicked_on(args):
@@ -182,6 +183,7 @@ def run_command(args):
         'formlink': lambda: print(manage.form_link(state, args.ref, args.url)),
         'newemail': lambda: print(manage.new_email(state, args.ref, args.address)),
         'redo': lambda: print(tracker.ask_again(state, args.ref)),
+        'pagedeleted': lambda: print(tracker.page_deleted(state, args.ref)),
         'message': lambda: print(tracker.message_read(state, args.ref, args.said)),
         'expired': lambda: print(tracker.link_expired(state, args.ref)),
         'again': lambda: commands.do_again(state, args.ref, args.address),

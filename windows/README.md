@@ -88,6 +88,9 @@ Some brokers only take requests through a form on their website. The **Form Subm
    - The message, in the form's message box, is short: what you ask, your name, all your email addresses to search for, and where to reply. An address you keep out of forms is left out.
    - A form with no message box gets the address they know you by instead, so they can still find you. Its reply goes to that address.
 3. Do the check, press their submit button, then press **Form Submitted**. The next form comes up. **Previous** and **Next** move through the list.
+4. If their page says your data is **already deleted**, press **Data Deleted** instead. It records the form as submitted and closes the request. Some brokers do this on the spot and never email you. If they still send an email to confirm, the request opens again by itself.
+
+A broker you asked by form that is silent when its time runs out comes back to **Forms** once, as it may have deleted your data without a word. The form tool says when you sent it. If their site lets you look yourself up, do that first: press **Data Deleted** if you are gone, or send the form in again.
 
 The bookmark holds your name, emails, place and the request texts, and sends them nowhere. If browser sync is on, your bookmarks (this one included) are copied to your account like any other bookmark.
 
@@ -97,7 +100,7 @@ Some brokers email you a link, or a code to type in, to **confirm your email** b
 
 1. It shows who the email came from, its subject and which website its link goes to. Press **Open Confirmation Link**; it opens in your own browser. The program never clicks these links itself.
 2. Finish on their page. Some have one more button to press.
-3. Come back and press **I Confirmed It**. The next one comes up.
+3. Come back and press **I Confirmed It**, or **Data Deleted** if their page says your data is deleted: that records both and closes the request. The next one comes up.
 
 If you filled in two of their forms, such as an opt-out and a deletion, they may send an email for each. When each has a link of its own, the tool shows a button for each. Open them all before you press **I Confirmed It**.
 

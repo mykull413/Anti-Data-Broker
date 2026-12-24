@@ -1241,6 +1241,9 @@ def take_reply(state, ref, text, links, to, at):
         kind = 'use_form'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}
     records.log(request, 'Reply: ' + kind + '.')
+    if kind == 'click_link' and request['state'] == 'done' and request.pop('by_page', None):  # their page said deleted, but they still wait for you
+        records.log(request, 'Open again: they want you to confirm before it is done.')
+        request['state'] = 'sent'
     extra = request['state'] in SETTLED and 'partial' in request['answers']  # what they answer now is about that one extra letter
     if kind == 'bounced' and not extra:  # the address it went to is dead: the next inbox check looks on their website for a better one
         request['bounced_to'] = broker.get('email', '')
