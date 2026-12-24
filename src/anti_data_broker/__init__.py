@@ -31,7 +31,7 @@ How the code is laid out, from the bottom up:
   prompts                           the console
 """
 
-VERSION = '1.2.0'
+VERSION = '1.3.0'
 
 
 def main(argv=None):
