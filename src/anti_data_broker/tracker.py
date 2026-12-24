@@ -374,7 +374,7 @@ def chase(state):
     """Reminders for brokers that went quiet, and where to complain about the ones that refused twice or never answered."""
     profile, out, skipped = person.need_profile(state), {'reminders': [], 'complaints': []}, set(state.get('skip', []))
     queued = {item['ref'] for item in state.get('mail', [])}
-    for request in [r for r in state['requests'].values() if r['broker'] not in skipped and r['state'] != 'wont_delete' and not records.wants_ad_id(r)]:  # a broker you skip is never written to
+    for request in [r for r in state['requests'].values() if r['broker'] not in skipped and r['state'] != 'wont_delete']:  # a broker you skip is never written to
         broker, waiting = state['brokers'][request['broker']], request['state'] in ('sent', 'acknowledged', 'answered')
         if waiting and request['due_at'] and request['due_at'] < clock.now() and not request.get('reminded'):
             subject, body = templates.reminder_letter(profile, broker, request['law'], request)
@@ -472,7 +472,8 @@ def email_confirmed(state, ref):
 
 MESSAGE_SAID = {'done': 'your data is deleted', 'no_record': 'they hold nothing on you', 'refuses': 'they refuse to delete you',
                 'answered': 'they asked you something, and you answered', 'waiting': 'they are still working on it', 'closed': 'they closed the request, and you ask again',
-                'each': 'they want one form for each email address'}
+                'each': 'they want one form for each email address', 'no': 'they ask for something you will not give them'}
+SAY_NO = {'wants_work': 'no_work', 'wants_ad_id': 'no_ad_id'}  # what they ask for, and the letter that says no
 
 
 def ask_again(state, ref):
@@ -492,7 +493,7 @@ def ask_again(state, ref):
         return write_again(state, ref)
     records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
     records.drop_confirm(request)
-    for old in ('before_verify', 'message_link', 'before_message', 'before_refusal', 'unreachable', 'reminded', 'their_ref'):
+    for old in ('before_verify', 'message_link', 'before_message', 'log_in', 'asks', 'before_refusal', 'unreachable', 'reminded', 'their_ref'):
         request.pop(old, None)
     request.update(state='form', via='form', due_at=0, body=templates.form_text(person.need_profile(state), request['law'], request['ref']))
     records.log(request, 'You ask them again: their form is to be filled in once more.')
@@ -511,6 +512,8 @@ def message_read(state, ref, said):
     if request['state'] != 'message':
         raise errors.Oops('That request has no message waiting to be read (it is: ' + STATE_WORDS.get(request['state'], request['state']) + ').')
     name = state['brokers'][request['broker']]['name']
+    if said == 'no':
+        return say_no(state, request)
     if said == 'closed':
         done = ask_again(state, ref)
         records.log(request, 'They closed the request before.')
@@ -519,6 +522,9 @@ def message_read(state, ref, said):
         return each_email(state, ref)
     records.log(request, 'You read their message: ' + MESSAGE_SAID[said] + '.')
     before = request.pop('before_message', 'sent')
+    if request.pop('asks', None):  # you answered them yourself: a new wait, with a reminder of its own
+        request.pop('reminded', None)
+    request.pop('log_in', None)
     request.pop('message_link', None)
     if said in ('done', 'no_record'):
         records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
@@ -534,6 +540,33 @@ def message_read(state, ref, said):
         request['due_at'] = max(request['due_at'] or 0, clock.now() + SILENCE_DAYS * clock.DAY)  # they are talking to you: not late yet
     rounds.settle(request)
     return name + ': recorded, ' + MESSAGE_SAID[said] + '. It waits on them again; a new message brings it back.'
+
+
+def can_say_no(state, request):
+    """Whether a letter can say no to what they ask: once, and only where they have an email address."""
+    return bool(SAY_NO.get(request.get('asks'))) and SAY_NO[request['asks']] not in request['answers'] and bool(state['brokers'][request['broker']].get('email'))
+
+
+def say_no(state, request):
+    """They ask for something new about you, and you will not give it: a letter says so, and asks them to search with what
+    they have. Then the request waits on them like any other."""
+    broker, asked = state['brokers'][request['broker']], request.get('asks')
+    if not asked:
+        raise errors.Oops(broker['name'] + ' did not ask for anything you can say no to here. Nothing changed.')
+    if not can_say_no(state, request):
+        raise errors.Oops(('You already told ' + broker['name'] + ' no. If they will not go on without it, press "They refuse".' if SAY_NO[asked] in request['answers'] else
+                           broker['name'] + ' has no email address on record to write to.') + ' Nothing changed.')
+    kind, profile = SAY_NO[asked], person.for_broker(person.need_profile(state), broker)
+    records.log(request, 'You said no to what they ask for: ' + records.ASKS[asked] + '.')
+    for old in ('asks', 'before_message', 'message_link', 'reminded'):
+        request.pop(old, None)
+    subject, body = templates.answer_letter(profile, broker, request['law'], request, kind)
+    request['answers'].append(kind)
+    request.update(state='answered', due_at=max(request['due_at'] or 0, clock.now() + SILENCE_DAYS * clock.DAY))
+    records.queue(state, profile, broker, request['ref'], 'answer-' + kind, subject, body)
+    records.log(request, 'Answer written (' + kind + ').')
+    rounds.settle(request)
+    return broker['name'] + ': your answer is written. It says no, and asks them to search with the details they have. ' + pages.letter_waits()
 
 
 def after_round(request, said):
@@ -662,7 +695,7 @@ def write_again(state, ref, address=''):
     for kind, why in (('wants_id', templates.ID_WALL), ('not_resident', templates.NOT_RESIDENT), ('form_broken', templates.FORM_BROKEN), ('site_blocked', templates.SITE_BLOCKED)):
         if kind in request['answers'] or kind in request.get('form_walls', []) or why in request['body']:
             body = templates.with_id_wall(body, request['ref'], why)
-    for old in ('via', 'better_address', 'before_refusal', 'unreachable', 'message_link', 'before_message'):
+    for old in ('via', 'better_address', 'before_refusal', 'unreachable', 'message_link', 'before_message', 'log_in', 'asks'):
         request.pop(old, None)
     rounds.settle(request)
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
@@ -684,7 +717,7 @@ def status(state):
     brokers = state['brokers']
     return {'you': (state['profile'] or {}).get('name', ''), 'brokers_known': len(brokers), 'brokers_with_email': sum(1 for b in brokers.values() if b.get('email')),
             'requests': len(state['requests']), 'by_state': {STATE_WORDS[k]: v for k, v in sorted(counts.items())},
-            'overdue': sum(1 for r in state['requests'].values() if r['state'] in ('sent', 'acknowledged', 'answered') and r['due_at'] and r['due_at'] < clock.now() and not records.wants_ad_id(r)),
+            'overdue': sum(1 for r in state['requests'].values() if r['state'] in ('sent', 'acknowledged', 'answered') and r['due_at'] and r['due_at'] < clock.now()),
             'work_contact_sellers': 'written to' if roster.work_contacts_on(state) else 'not written to (run "business on" to change it)',
             'brokers_on_no_registry': 'not written to (run "registered off" to change it)' if roster.registered_only(state) else 'written to',
             'note':'A sent letter is not a deletion. "Done" means the broker said so.'}

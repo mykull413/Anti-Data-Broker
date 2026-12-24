@@ -99,6 +99,8 @@ Some brokers email you a link, or a code to type in, to **confirm your email** b
 2. Finish on their page. Some have one more button to press.
 3. Come back and press **I Confirmed It**. The next one comes up.
 
+If a receipt arrives together with the email to confirm, the confirmation stays on your list until you deal with it.
+
 Some brokers send a link to **finish an opt-out** instead. It shows here too, marked "This finishes an opt-out, not a deletion", and your request stays open after you confirm.
 
 If they want a word sent back, such as **CONFIRM**, the tool shows the word and the address to reply from. Send it yourself, then press **I Replied**.
@@ -127,7 +129,13 @@ Some brokers answer in **their own portal** and only email you that a comment or
 
 It stays under Messages to Read until you press one, and a later message brings it back. **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, no link is shown.
 
-Some advertising companies can only look you up by **the advertising ID of your phone**. That ID would tell them something new about you, so the program does not send it. Their row says "wants your ad ID", and they get no reminders. You can send it to them yourself if you want them to look.
+Some brokers can only look you up by something you never gave them: **where you work**, or **the advertising ID of your phone**. That would tell them something new about you, so the program never sends it. They show under Messages to Read too, and you decide:
+   - **Tell Them No** writes a letter that says so, and asks them to search with the details they have or to say they hold nothing on you. It goes with the next send.
+   - **I Answered Them**: you replied to their email yourself. The request waits on them again.
+   - **They Have Nothing on Me** closes it.
+   - **They Refuse** shows if they ask again after you said no. It marks them **Refused to Delete**.
+
+If a broker only deletes your data when you ask **from inside your account with them**, it shows under Messages to Read too. **Open Their Website**, log in, ask there, then press **They asked me something, and I answered**.
 
 ### Brokers that want one form per email address
 

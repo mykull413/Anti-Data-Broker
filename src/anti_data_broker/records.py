@@ -29,7 +29,7 @@ def log(request, text):
 
 def drop_confirm(request):
     """Their link or code to confirm your email with is no use any more."""
-    for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply'):
+    for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'verify_at'):
         request.pop(old, None)
 
 
@@ -42,9 +42,14 @@ def leave_portal_code(request):
     drop_confirm(request)
 
 
-def wants_ad_id(request):
-    """Whether they answered that only your phone's advertising ID finds you there. A reminder would change nothing."""
-    return bool(request.get('ad_id')) and request['state'] == 'acknowledged'
+# What some brokers ask for before they look you up. It would tell them something new about you, so only you decide.
+ASKS = {'wants_work': 'your work details, such as a company name or a work email address', 'wants_ad_id': "your phone's advertising ID"}
+
+
+def asks_you(request, kind):
+    """They can only find you by something you never gave them: the request waits under Messages to Read for what you decide."""
+    request.update(state='message', before_message='sent', message_link='', asks=kind)
+    log(request, 'They ask for ' + ASKS[kind] + '. Nothing was sent: you decide.')
 
 
 def form_waiting(request):

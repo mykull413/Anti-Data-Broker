@@ -1,0 +1,180 @@
+"""Mail once read as something it does not say: a receipt sent along with a mail to confirm, a log-in asked for, a question
+about where you work, a deletion still to come."""
+
+from email.message import EmailMessage
+
+from anti_data_broker import clock, dashboard, errors, formwatch, inbound, keep, records, replies, storage, tracker
+
+from .support import FdbCase
+
+SITE = 'https://moment.example'
+CONFIRM = 'We received your request to delete your data. Please confirm by clicking the link below within 7 days: ' + SITE + '/privacy-policy/confirm#t=AbC12'
+IN_EFFECT = 'We received your email and your opt-out is in effect. We opened a deletion request too.'
+LOG_IN = 'We received a request to delete your data. As you have an account, this request must be resubmitted while logged in.'
+WORK = 'There are many people of that name in our database. Is there a company you work for?'
+ONLY_WORK_MAIL = 'We store no personal email addresses. We do not claim that this data is exempt from deletion. Please let us know if you have a work email address.'
+NEEDS_AD_ID = 'We only keep mobile advertising IDs. You must submit the advertising identifier of your phone to us.'
+REST_LATER = 'We have successfully processed your request to opt out of the sale of your data. Other parts of it, such as deletion, will be reviewed and processed separately.'
+NOTHING = 'We checked our records. As no matching account or personal data was found, no deletion is needed.'
+
+
+class MisreadReplyTests(FdbCase):
+    def setUp(self):
+        super().setUp()
+        self.person()
+        self.state['brokers']['moment'] = {'name': 'Moment Data', 'email': 'privacy@' + 'moment.example', 'website': 'www.moment.example; www.other.example', 'rights_url': SITE + '/privacy-policy'}
+        tracker.prepare(self.state, 5, 'moment')
+        self.request = next(r for r in self.state['requests'].values() if r['broker'] == 'moment')
+        self.ref = self.request['ref']
+        tracker.mark_sent(self.state, [self.ref])
+        self.now = clock.now() - 600
+
+    def read(self, text, at=0):
+        return replies.read_reply(self.state, self.ref, text, at=at)
+
+    def saved(self, text, kind, ident, at):
+        message = EmailMessage()
+        message['From'], message['Subject'], message['Date'] = 'privacy@' + 'moment.example', 'Your request', clock.day(at)
+        message.set_content(text)
+        keep.keep(self.state, self.ref, message.as_bytes(), ident=ident, kind=kind, how='subject')
+        self.request['replies'][-1]['at'] = at
+
+    def test_what_they_say(self):
+        for kind, texts in {
+                'log_in': (LOG_IN, 'To remove it, you must log in to your account to delete your data.'),
+                'wants_work': (WORK, ONLY_WORK_MAIL, 'Thank you for contacting us. Which company do you work for?'),
+                'no_record': (NOTHING,),
+                'received': (REST_LATER, 'We recorded your request to delete your data. We may request additional information to verify your request, and will respond by May 6.',
+                             'We have verified your identity and have begun processing your request.',
+                             'We received your request. Log in to your account to see its status.',
+                             'We received your request. If no matching personal data was found, we will say so.'),
+                'done': ('We have deleted your personal data. Your access request will be handled separately.',),
+                'refused': ('We decline your request, as this data is exempt from deletion.',)}.items():
+            for text in texts:
+                self.assertEqual(replies.classify(text), kind, text)
+
+    def test_a_receipt_sent_with_the_mail_to_confirm_keeps_it(self):
+        self.read(CONFIRM, self.now)
+        self.assertEqual((self.request['state'], self.request['verify_link']), ('verify_email', SITE + '/privacy-policy/confirm#t=AbC12'))
+        self.assertIn('still have to confirm', self.read(IN_EFFECT, self.now)['meaning'])
+        self.assertEqual(self.request['state'], 'verify_email')
+        self.read(IN_EFFECT + ' You will receive a separate email asking you to confirm it.', self.now + 900)
+        self.assertEqual(self.request['state'], 'verify_email')
+        self.read('Thank you for confirming. We received your request.', self.now + 500)
+        self.assertEqual((self.request['state'], self.request.get('verify_link'), self.request.get('verify_at')), ('acknowledged', None, None))
+
+    def test_a_policy_page_is_still_no_link_to_confirm_with(self):
+        broker = self.state['brokers']['moment']
+        self.assertEqual(replies.verify_link(broker, [(SITE + '/privacy-policy', 'confirm how we work')]), ('', ''))
+        self.assertEqual(replies.verify_link(broker, [(SITE + '/privacy-policy?confirm=1', 'here')]), ('', ''))
+
+    def test_log_in_goes_to_the_message_tool(self):
+        self.assertIsNone(self.read(LOG_IN)['answer'])
+        storage.save(self.state)
+        shown = dashboard.snapshot()
+        row = next(r for r in shown['requests'] if r['ref'] == self.ref)
+        self.assertEqual(row['status'], 'Message to Read (log in to delete)')
+        self.assertIn('inside your account', row['note'])
+        self.assertEqual([(m['log_in'], m['link']) for m in shown['messages']], [(True, 'https://www.moment.example')])
+        tracker.message_read(self.state, self.ref, 'answered')
+        self.assertEqual(self.request['state'], 'sent')
+        self.read(LOG_IN)
+        self.read('A comment has been added to your request. Please click the button below to access your request in the privacy portal.')
+        self.assertEqual((self.request['state'], self.request.get('log_in'), self.request['message_link']), ('message', None, ''))
+
+    def shown(self):
+        storage.save(self.state)
+        return next(m for m in dashboard.snapshot()['messages'] if m['ref'] == self.ref)
+
+    def test_where_you_work_is_for_you_to_decide(self):
+        self.assertIsNone(self.read(WORK)['answer'])
+        self.assertEqual((self.request['state'], self.state.get('mail', [])), ('message', []))
+        self.assertIn('your work details', self.shown()['asks'])
+        self.assertTrue(self.shown()['can_say_no'])
+        row = next(r for r in dashboard.snapshot()['requests'] if r['ref'] == self.ref)
+        self.assertEqual(row['status'], 'Message to Read (wants your work details)')
+
+    def test_say_no_once(self):
+        for text, kind, words in ((WORK, 'no_work', 'where I work'), (NEEDS_AD_ID, 'no_ad_id', 'advertising ID')):
+            self.request.update(state='sent', answers=[], due_at=clock.now() - clock.DAY, reminded=clock.now())
+            self.state['mail'] = []
+            self.read(text)
+            self.assertIn('says no', tracker.message_read(self.state, self.ref, 'no'))
+            self.assertEqual([m['label'] for m in self.state['mail']], ['answer-' + kind])
+            letter = self.state['mail'][0]['body']
+            self.assertIn(words, letter)
+            self.assertIn('follow your own privacy policy', letter)
+            self.assertEqual((self.request['state'], self.request['answers'], self.request.get('asks'), self.request.get('reminded')), ('answered', [kind], None, None))
+            self.assertGreater(self.request['due_at'], clock.now())
+            self.state['mail'] = []  # it went out
+            self.read(text)  # they ask again
+            self.assertEqual((self.request['state'], self.shown()['can_say_no']), ('message', False))
+            with self.assertRaises(errors.Oops):
+                tracker.message_read(self.state, self.ref, 'no')
+            self.assertEqual(self.request['state'], 'message', 'nothing changed')
+        tracker.message_read(self.state, self.ref, 'refuses')
+        self.assertEqual(self.request['state'], 'wont_delete')
+
+    def test_answered_by_you_waits_with_reminders(self):
+        self.request['due_at'] = clock.now() - clock.DAY
+        self.read(WORK)
+        self.assertEqual(tracker.chase(self.state)['reminders'], [])
+        tracker.message_read(self.state, self.ref, 'answered')
+        self.assertEqual((self.request['state'], self.request.get('asks')), ('sent', None))
+        self.request['due_at'] = clock.now() - clock.DAY
+        self.assertEqual(len(tracker.chase(self.state)['reminders']), 1)
+
+    def test_no_to_nothing_is_refused(self):
+        self.read(LOG_IN)
+        with self.assertRaises(errors.Oops):
+            tracker.message_read(self.state, self.ref, 'no')
+
+    def test_a_message_in_their_portal_takes_its_place(self):
+        self.read(WORK)
+        self.read('A comment has been added to your request. Please click the button below to access your request in the privacy portal.')
+        self.assertEqual((self.request['state'], self.request.get('asks')), ('message', None))
+
+    def test_those_paused_before_are_shown(self):
+        for flag, kind in (('ad_id', 'wants_ad_id'), ('work_detail', 'wants_work')):
+            self.request.update({'state': 'acknowledged', flag: True})
+            self.assertEqual(inbound.show_what_they_ask(self.state), [{'broker': 'Moment Data', 'kind': kind}])
+            self.assertEqual((self.request['state'], self.request['asks'], self.request.get(flag)), ('message', kind, None))
+            self.assertIn(kind, formwatch.LEFT_ALONE)
+            self.assertEqual(inbound.show_what_they_ask(self.state), [])
+        self.request.update(state='done', ad_id=True)
+        self.assertEqual((inbound.show_what_they_ask(self.state), self.request['state']), ([], 'done'))
+
+    def test_put_right_a_lost_confirmation(self):
+        self.saved(CONFIRM, 'click_link', '<c1@x>', self.now)
+        self.saved(IN_EFFECT, 'received', '<c2@x>', self.now)
+        self.request['state'] = 'acknowledged'
+        self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': 'click_link'}])
+        self.assertEqual(self.request['state'], 'verify_email')
+        self.assertEqual(inbound.put_right(self.state), [], 'once only')
+
+    def test_a_confirmation_you_dealt_with_is_left(self):
+        self.saved(CONFIRM, 'click_link', '<c1@x>', self.now)
+        self.saved(IN_EFFECT, 'received', '<c2@x>', self.now)
+        self.request['state'] = 'acknowledged'
+        records.log(self.request, 'You confirmed your email with them.')
+        self.assertEqual((inbound.put_right(self.state), self.request['state']), ([], 'acknowledged'))
+        self.request.pop('put_right')
+        self.request['log'].pop()
+        self.request['replies'][-1]['at'] = self.now + 300  # a receipt after you clicked
+        self.assertEqual((inbound.put_right(self.state), self.request['state']), ([], 'acknowledged'))
+
+    def test_put_right_a_deletion_still_to_come(self):
+        self.saved(REST_LATER, 'done', '<d1@x>', self.now)
+        self.request.update(state='done', set_at=clock.now())
+        self.assertEqual(inbound.put_right(self.state), [], 'you set it yourself')
+        self.request.pop('put_right')
+        self.request.pop('set_at')
+        self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': 'received'}])
+        self.assertEqual(self.request['state'], 'acknowledged')
+        self.assertIn('received', formwatch.LEFT_ALONE)
+
+    def test_put_right_a_refusal_they_never_gave(self):
+        self.saved(ONLY_WORK_MAIL, 'refused', '<r1@x>', self.now)
+        self.request.update(state='refused', answers=['wants_details', 'refused', 'final_notice'], notice_due=clock.now())
+        self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': 'wants_work'}])
+        self.assertEqual((self.request['state'], self.request['answers'], self.request.get('notice_due')), ('message', ['wants_details'], None))

@@ -169,7 +169,10 @@ def out_of_reach(state):
 LEFT_ALONE = {
     'no_record': 'they say they hold nothing on you, so it is marked "No Data".',
     'use_form': 'they take requests only through their form. It is under "Forms" in the dashboard.',
-    'wants_ad_id': 'they can only look you up by the advertising ID of your phone. Nothing was sent, and they get no reminders.',
+    'wants_ad_id': 'they ask for the advertising ID of your phone. Nothing was sent: decide under "Messages to Read" in the dashboard.',
+    'wants_work': 'they ask where you work. Nothing was sent: decide under "Messages to Read" in the dashboard.',
+    'log_in': 'they only delete it when you ask from inside your account with them. It is under "Messages to Read" in the dashboard.',
+    'received': 'they have your request but have not deleted anything yet, so it is waiting again.',
     'turned_away': 'they refuse to delete you because of the state you live in. It is marked "Refused to Delete", and nothing more is sent to them.',
     'new_message': 'they left a message in their portal. It is under "Messages to Read" in the dashboard.',
     'wants_details': 'they want more details about you. An answer that says no is written, and waits to be sent.',
@@ -190,7 +193,7 @@ def look_ahead(state):
         lines.append(name + ': their mail sends you to their form, not to a link to confirm. It is ' + pages.forms_place() + '.')
     for name in inbound.read_opt_outs_again(state):
         lines.append(name + ': their mail has a link to click to finish your opt-out. It is under "Confirmations" in the dashboard.')
-    for item in inbound.read_left_alone_again(state):
+    for item in inbound.show_what_they_ask(state) + inbound.read_left_alone_again(state) + inbound.put_right(state):
         said = LEFT_ALONE.get(item['kind'])
         lines += [item['broker'] + ': ' + said] if said else []
     for item in inbound.read_details_again(state):

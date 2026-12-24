@@ -64,8 +64,8 @@ SISTER_DOMAINS = ({'gmail.com', 'googlemail.com'}, {'icloud.com', 'me.com', 'mac
 DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
-FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email')
-LEFT_RULES = 7  # counts up when read_left_alone_again learns more
+FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email', 'log_in', 'wants_work')
+LEFT_RULES = 8  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -625,7 +625,7 @@ def read_confirms_again(state):
             continue
         if replies.form_not_confirm(state, request, replies.without_our_words(text, replies.our_letters(state, request)), text, links):
             records.log(request, 'Their "confirm your email" mail, read again, sends you to their form.')
-            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links, to=came_to(state, message))['kind']
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links, to=came_to(state, message), at=came_at(message))['kind']
             moved.append(state['brokers'][request['broker']]['name'])
     return moved
 
@@ -649,7 +649,7 @@ def read_opt_outs_again(state):
             continue
         if replies.finishes_opt_out(replies.without_our_words(text, replies.our_letters(state, request))):
             records.log(request, 'Their last mail, read again, asks you to click a link to finish your opt-out.')
-            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links, to=came_to(state, message))['kind']
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links, to=came_to(state, message), at=came_at(message))['kind']
             if saved['kind'] == 'click_link':
                 moved.append(state['brokers'][request['broker']]['name'])
     return moved
@@ -685,12 +685,12 @@ def read_left_alone_again(state):
                 continue  # you have their message to read as it is
             if not each and saved['kind'] not in ('received', 'unclear', 'unconfirmed', 'moved') and (looked or 0) >= 3 or any(re.search(r'\bAnswer written|Form submitted|You (?:confirmed|marked|searched)', line) and line[:10] > clock.day(saved['at']) for line in request['log']):
                 break  # they, or you, moved on since
-            knows = (saved['kind'] == 'unclear' and kind in ('use_form', 'no_record', 'wants_details')
+            knows = (saved['kind'] == 'unclear' and kind in ('use_form', 'no_record', 'wants_details', 'wants_work', 'log_in')
                      or saved['kind'] == 'unconfirmed' and not by_form(request) and kind == 'use_form' and bool(re.search(replies.NOT_BY_EMAIL, words, re.I))
                      or saved['kind'] == 'unconfirmed' and by_form(request) and kind in ('no_record', 'done'))
             asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE + '|' + replies.ACTION_VERIFY, words, re.I) or replies.reply_word(words)[0] or by_form(request) and replies.verify_code(words)[0])
             # A receipt, or a new address, that says something plainer further on. Only while nothing but receipts came after it.
-            plainer = (saved['kind'] in ('received', 'moved') and (kind in ('no_record', 'use_form', 'wants_ad_id') or kind == 'click_link' and bool(re.search(replies.CONFIRM_HERE, words, re.I)))
+            plainer = (saved['kind'] in ('received', 'moved') and (kind in ('no_record', 'use_form', 'wants_ad_id', 'wants_work', 'log_in') or kind == 'click_link' and bool(re.search(replies.CONFIRM_HERE, words, re.I)))
                        and all(r.get('kind') in ('received', 'unclear', 'unconfirmed') for r in request['replies'][request['replies'].index(saved) + 1:]))
             theirs = theirs or plainer and saved.get('how') in ('replied', 'subject')  # it answered your own letter
             asks = asks or plainer and kind == 'click_link'
@@ -701,9 +701,65 @@ def read_left_alone_again(state):
             if not theirs or fails_sender_checks(message) or not (asks or knows or plainer or each or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
                 continue
             records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again.')
-            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message), to=came_to(state, message))['kind']
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message), to=came_to(state, message), at=came_at(message))['kind']
             found.append({'broker': broker['name'], 'kind': saved['kind']})
             break
+    return found
+
+
+def show_what_they_ask(state):
+    """Brokers that ask for your phone's advertising ID or where you work once waited as "received", where nobody saw it:
+    they go under Messages to Read. Returns them, as {broker, kind}."""
+    found = []
+    for request in state['requests'].values():
+        kind = 'wants_ad_id' if request.get('ad_id') else 'wants_work' if request.get('work_detail') else ''
+        if not kind or request['broker'] in state.get('skip', []):
+            continue
+        request.pop('ad_id', None)
+        request.pop('work_detail', None)
+        if request['state'] == 'acknowledged':
+            records.asks_you(request, kind)
+            found.append({'broker': state['brokers'][request['broker']]['name'], 'kind': kind})
+    return found
+
+
+def put_right(state):
+    """Requests moved on by a reply that did not say so, looked at once: a receipt that came along with their mail to
+    confirm took it off your list; an opt-out that leaves the deletion for later closed the request; a question about where
+    you work was answered as a refusal. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
+    found = []
+    for request in state['requests'].values():
+        kept = [r for r in request.get('replies') or [] if r.get('kind') not in ('unconfirmed', 'unclear')]
+        if request.get('put_right') or request['state'] not in ('acknowledged', 'done', 'answered', 'refused') or not kept or request['broker'] in state.get('skip', []) or request.get('rounds'):
+            continue
+        request['put_right'] = True
+        now, last = request['state'], max(kept, key=lambda r: r.get('at', 0))
+        if now == 'acknowledged':  # their mail to confirm, with nothing after it but receipts of the same moment
+            asked = [r for r in kept if r['kind'] == 'click_link']
+            saved = max(asked, key=lambda r: r.get('at', 0)) if asked and last['at'] <= max(r.get('at', 0) for r in asked) + replies.SAME_MOMENT else None
+            if saved and (not any(r['kind'] == 'received' and abs(r.get('at', 0) - saved['at']) <= replies.SAME_MOMENT for r in kept) or any('You confirmed your email' in line and line[:10] >= clock.day(saved['at']) for line in request['log'])):
+                saved = None
+            wanted = 'click_link'
+        else:
+            saved, wanted = last if last['kind'] == ('done' if now == 'done' else 'refused') else None, 'received' if now == 'done' else 'wants_work'
+        if not saved or saved.get('at', 0) <= request.get('set_at', 0) or saved.get('at', 0) < clock.now() - 30 * clock.DAY or now == 'done' and sum(r['kind'] == 'done' for r in kept) > 1:
+            continue
+        try:
+            message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+            part = message.get_body(('plain', 'html'))
+            text = words_of(message, part, part.get_content() if part else '')
+        except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
+            continue
+        if replies.classify(replies.without_our_words(text, replies.our_letters(state, request)), state.get('learned', ())) != wanted:
+            continue
+        records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again.')
+        if now == 'done':
+            request['state'] = 'sent'
+        elif now != 'acknowledged':  # what was answered to a refusal they never gave counts for nothing
+            request['state'], request['answers'] = 'answered', [kind for kind in request['answers'] if kind not in ('refused', 'final_notice')]
+            request.pop('notice_due', None)
+        saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message), to=came_to(state, message), at=came_at(message))['kind']
+        found.append({'broker': state['brokers'][request['broker']]['name'], 'kind': saved['kind']})
     return found
 
 
@@ -738,7 +794,7 @@ def read_details_again(state):
             request.pop('notice_due', None)
             request['state'] = 'sent'
             records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again, sends you to their form.')
-            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links, to=came_to(state, message))['kind']
+            saved['kind'] = replies.read_reply(state, request['ref'], text, links=links, to=came_to(state, message), at=came_at(message))['kind']
             found.append({'broker': broker['name'], 'form': formcheck.request_form(state, request)})
             break
     return found
@@ -890,12 +946,12 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     theirs = theirs or any(sender == said if '@' in said else under(addresses.plain_domain(sender), said)
                            for said in (state.get('also_from') or {}).get(sent[ref]['broker'], ()))
     if bounce or addresses.plain_domain(sender) and theirs:
-        return replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message))
+        return replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message), at=came_at(message))
     if how == 'form':
         if plainly == 'click_link' and addresses.plain_domain(sender):
             # You just sent this broker's form, and the mail names them and asks you to confirm: shown to you as that. It
             # settles nothing, and its link is offered only when it goes to their site or a privacy-form service.
-            result = replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message))
+            result = replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message), at=came_at(message))
             result['meaning'] += ' It came from ' + sender + ', which I do not know, but it names them and came just after you filled in their form.'
             return result
         if not re.search(ABOUT_PRIVACY, text, re.I):

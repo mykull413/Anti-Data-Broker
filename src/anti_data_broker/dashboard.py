@@ -436,12 +436,15 @@ STATUS_WORDS = {'verify_email': 'Confirmation', 'message': 'Message to Read', 's
                 'done': 'Answered; "Data Deleted"', 'no_record': 'Answered; "No Data"', 'refused': 'Refused Twice', 'wont_delete': 'Refused to Delete', 'bounced': 'Dead Address', 'unreachable': "Can't Be Reached", 'ignored': 'Ignored'}
 
 
+ASK_WORDS = {'wants_ad_id': ' (wants your ad ID)', 'wants_work': ' (wants your work details)'}
+
+
 def status_words(row):
     """The Status column's words for a request row."""
     key = 'late' if row['overdue'] else 'form_waiting' if row['form_waiting'] else row['state']
     over, count = row.get('emails_done') or (0, 0)
     more = '' if count < 2 else ' (' + row['place'] + ')' if row['place'] and row['state'] in ('form', 'verify_email', 'message') else ' (' + str(over) + ' of ' + str(count) + ' emails done)' if row['state'] in ('sent', 'acknowledged', 'answered') else ''
-    return STATUS_WORDS.get(key, row['words']) + (' (wants your ad ID)' if row.get('ad_id') else '') + more
+    return STATUS_WORDS.get(key, row['words']) + (ASK_WORDS.get(row.get('asks')) or (' (log in to delete)' if row.get('log_in') else '')) + more
 
 
 def state_note(row):
@@ -453,9 +456,10 @@ def state_note(row):
         return (('You said they cannot be reached. ' if row.get('by_you') else 'There is no known way to reach them. ') + ('Tried: ' + ', '.join(tried) + '. ' if tried else '')
                 + ('You said their form cannot be used. ' if row.get('no_form') else '') + 'Nothing is left for you to do. Their website is looked at again each month, and they come back to your list if it '
                 'gives another address or form. If you find an address yourself, press Manage, then Write Again.')
-    if row.get('ad_id'):
-        return ('They can only look you up by the advertising ID of your phone, not by name or email address. The program does not send it: it would tell them something new about you. '
-                'They get no reminders. If you want them to look, send them the ID yourself, the way their reply says, then press Manage and pick what they answer.')
+    if row.get('asks'):
+        return 'They ask for ' + records.ASKS[row['asks']] + '. The program does not send it: it would tell them something new about you. Decide in the Message Tool: answer them yourself, or say no.'
+    if row.get('log_in'):
+        return 'They only delete it when you ask from inside your account with them. The Message Tool opens their website: log in, ask there, then press what they said.'
     return STATE_NOTES['late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
 
 
@@ -542,9 +546,9 @@ def message_queue(state, rows):
         if row['state'] != 'message':
             continue
         request = state['requests'][row['ref']]
-        mails = [r for r in request.get('replies') or [] if r.get('kind') == 'new_message']
+        mails = [r for r in request.get('replies') or [] if r.get('kind') == (request.get('asks') or ('log_in' if request.get('log_in') else 'new_message'))]
         mail = mails[-1] if mails else {}
-        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': request.get('message_link', ''), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
+        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': request.get('message_link', ''), 'log_in': bool(request.get('log_in')), 'asks': records.ASKS.get(request.get('asks'), ''), 'can_say_no': tracker.can_say_no(state, request), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', '')})
     out.sort(key=lambda e: (e['at'], e['company'].lower()))
     return out
@@ -598,7 +602,8 @@ def snapshot():
                      'place': rounds.place(request), 'emails_done': rounds.closed(request),
                      'emails': [[r['email'], tracker.STATE_WORDS.get(r['state'], r['state'])] for r in request.get('rounds') or [] if not r.get('extra')],
                      'sent': clock.day(request['sent_at']) if request.get('sent_at') else '', 'due': clock.day(request['due_at']) if request.get('due_at') else '',
-                     'overdue': bool(request['state'] in ('sent', 'acknowledged', 'answered') and request.get('due_at') and request['due_at'] < now and not records.wants_ad_id(request)), 'ad_id': records.wants_ad_id(request),
+                     'overdue': bool(request['state'] in ('sent', 'acknowledged', 'answered') and request.get('due_at') and request['due_at'] < now),
+                     'asks': request.get('asks', '') if request['state'] == 'message' else '', 'log_in': bool(request.get('log_in')) and request['state'] == 'message',
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
                      'verify_link': request.get('verify_link', '') if str(request.get('verify_link', '')).lower().startswith('https://') else '',
@@ -956,6 +961,7 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
   <div class="card" id="messagebox" hidden>
     <h2 style="margin:0">Message Tool <span class="muted" id="mcount"></span></h2>
     <div class="small" style="margin-top:6px">Directions: 1. Press Open Their Portal 2. Read their message, and answer it there if they ask you something 3. Return here and press what it said.</div>
+    <div class="small">If they ask for something new about you instead, such as where you work, it says so here and you decide.</div>
     <div class="small">If their portal emails you an access code, press Check inbox: the code shows under Confirmations. These codes run out quickly, often in 15 minutes.</div>
     <div id="mcur" style="margin-top:12px"></div>
   </div>
@@ -1288,6 +1294,8 @@ function queue(){
 }
 const SAID=[['done','They deleted my data','their message says your data is deleted? This closes the request.'],['no_record','They have nothing on me','their message says they hold nothing on you? This closes the request.'],
   ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it',''],['each','They want one form per email','fill in their form once for each of your email addresses? They come up in Forms, one at a time.'],['closed','They closed it, ask again','start over? Their form goes back in Forms, or your letter is written again if you wrote to them by email.']];
+const ASKED=[['no','Tell Them No','write a letter that says no? It asks them to search with the details they already have, or to say they hold nothing on you.'],['answered','I Answered Them',''],
+  ['no_record','They Have Nothing on Me','close this as holding nothing on you?'],['refuses','They Refuse','they will not go on without it? This marks them as Refused to Delete, and nothing more is sent to them.']];
 function messages(){
   $('messagebox').hidden=filter!=='message';
   const todo=data.messages.filter(e=>!skipped.has(e.ref)),box=$('mcur');box.innerHTML='';
@@ -1302,13 +1310,15 @@ function messages(){
   const about=(label,text)=>{if(text)box.append(el('div',{className:'small',style:'overflow-wrap:anywhere'},el('span',{className:'muted',textContent:label+': '}),text))};
   about('Sent to',e.mailbox);about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
   if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
-  else box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
+  else if(!e.asks)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
+  if(e.asks)box.append(el('div',{style:'margin:8px 0'},el('b',{textContent:'They ask for '+e.asks+'.'})),el('div',{className:'small',textContent:'That tells them something new about you, so nothing was sent. View their email first, then pick one. If you want them to have it, reply to their email yourself, then press I Answered Them.'}));
   const row=el('div',{className:'row'});
-  if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Portal'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
+  if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:e.log_in?'Open Their Website':'Open Their Portal'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
   if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);messages()};row.append(skip);
-  const said=el('div',{className:'row'},el('span',{className:'muted small',textContent:'What did it say?'}));
-  for(const [k,label,ask] of SAID){const b=el('button',{textContent:label});b.onclick=()=>{move();go('message',{ref:e.ref,said:k},ask&&e.company+': '+ask)};said.append(b)}
+  if(e.log_in)box.append(el('div',{className:'small',style:'margin:4px 0',textContent:'They only delete it when you ask from inside your account with them. Open their website, log in and ask there; their email says where. Then press "They asked me something, and I answered".'}));
+  const said=el('div',{className:'row'},el('span',{className:'muted small',textContent:e.asks?'What do you want to do?':'What did it say?'}));
+  for(const [k,label,ask] of e.asks?ASKED.filter(([k])=>k==='no'?e.can_say_no:k==='refuses'?!e.can_say_no:true):SAID){const b=el('button',{textContent:label});b.onclick=()=>{move();go('message',{ref:e.ref,said:k},ask&&e.company+': '+ask)};said.append(b)}
   box.append(row,said);
 }
 function confirms(){

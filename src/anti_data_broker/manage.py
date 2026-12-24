@@ -61,7 +61,7 @@ def take_back(request):
 def forget_steps(request):
     """A link to confirm with, or a message to read, belonged to the status it had."""
     records.drop_confirm(request)
-    for old in ('before_verify', 'message_link', 'before_message', 'ad_id'):
+    for old in ('before_verify', 'message_link', 'before_message', 'log_in', 'asks', 'ad_id', 'work_detail'):
         request.pop(old, None)
 
 

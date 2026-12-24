@@ -283,6 +283,7 @@ REPLY_RULES = [
     ('no_record', r'\b(?:(?:have|has) not (?:found|located|identified|been able to (?:find|locate|identify))|(?:were|was|are|is) not able to (?:find|locate|identify)|(?:did|could) not identify)'
                   r' (?:any |a |your )?(?:personal |matching )?(?:records?|information|data|details|match(?:es)?|profiles?|listings?|entries)\b'
                   r'(?![^.!?;]{0,200}\b(?:yet|so far|still|continu\w*|ongoing|further|more time|remain\w*|at this (?:stage|time|point))\b)'),
+    ('received', r'\b(?:begun|started) (?:processing|work on|working on) your request\b'),
 ]
 
 # Your phone company was asked for the opt-out and to keep your account, so an opt-out answers it in full.
@@ -313,7 +314,9 @@ MEANING = {
     'click_link': 'They want you to click a link to confirm. This tool never clicks links for you. Look at where the link goes: if it is on the broker\'s own website, click it yourself. If it goes anywhere else, ignore it. Decide soon: these links expire, some within the hour, and a request nobody confirms is usually cancelled.',
     'wants_id': 'They want your ID. A company that sells personal data wants more personal data. No.',
     'use_form': 'They want you to use a form or portal. Check what it asks for before you share anything else.',
-    'wants_ad_id': 'They can only look you up by the advertising ID of your phone, not by name or email address. That ID is something new about you, so nothing was sent, and they get no reminders. Leave it, or send it to them yourself if you want them to look.',
+    'wants_ad_id': 'They can only look you up by the advertising ID of your phone, not by name or email address. That is something new about you, so nothing was sent. It is under "Messages to Read" in the dashboard: answer them yourself, or say no.',
+    'wants_work': 'They can only look you up by where you work: a company name or a work email address. That is something new about you, so nothing was sent. It is under "Messages to Read" in the dashboard: answer them yourself, or say no.',
+    'log_in': 'They only delete it when you ask from inside your account with them. It is under "Messages to Read" in the dashboard: log in on their website, ask there, then press what they said.',
     'wants_details': 'They want more details about you before they will delete the details they have about you.',
     'refused': 'They refused. Answer once; if they refuse again, send the final notice.',
     'received': 'An automatic "we got it". Means nothing yet. The clock keeps running.',
@@ -478,6 +481,8 @@ IF_WE_NEED += (r'|\b(?:if|should) you (?:nevertheless |still |do )?(?:have (?:an
                + r'|\bif you (?:have |had )?(?:made|submitted|sent|are making) (?:a |an )?requests? (?:to (?:disclose|know|access|receive|obtain)|for (?:access|disclosure|a copy))\b' + TO_THE_END
                + r'|\b(?:in (?:some|certain|rare|limited) (?:cases|circumstances|instances)|where (?:necessary|needed|appropriate|required)|if (?:necessary|needed)|when (?:necessary|needed)|occasionally|sometimes),? '
                r'(?:[\w-]+ ){0,2}?(?:may|might|could) (?:also )?(?:need|require|request|ask(?: you)? for)\b' + TO_THE_END)
+# "We may request additional information to verify your request" asks for nothing yet.
+IF_WE_NEED += r'|\bwe may (?:also |still )?(?:need|require|request|ask(?: you)? for) ' + MORE + r'\b' + TO_THE_END
 # An optional marketing unsubscribe link is separate from the privacy request. Leave any actual confirmation intact.
 UNSUBSCRIBE_OPTION = (r'\bif you (?:only )?(?:wish|want) to unsubscribe from (?:our )?marketing e-?mails?,? '
                       r'you (?:may|can) (?:also )?use (?:this|the) (?:following )?link\b')
@@ -584,7 +589,7 @@ def set_aside(kind, flat):
 # The tool rewrites its own rules. A reply it cannot read costs you one line: a few words from it and what they meant.
 # From then on it reads that reply by itself. learned.json holds the rules people sent in, so everyone's copy gets smarter.
 # Replies that still want something from the person, or say the letter did not arrive: a taught rule never closes one.
-HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused', 'turned_away', 'new_message', 'each_email', 'wants_ad_id')
+HOLDS_OPEN = ('bounced', 'click_link', 'wants_id', 'wants_details', 'moved', 'use_form', 'refused', 'turned_away', 'new_message', 'each_email', 'wants_ad_id', 'wants_work', 'log_in')
 # Words found in nearly every reply, receipts and refusals alike. A rule that closes a request needs at least one other word.
 EVERYDAY_WORDS = set('''a an the and or but of to in on at for from by with as is are was were be been being has have had do does did will would can could
     shall should may might must this that these those it its we us our ours you your yours i me my they them their he she his her
@@ -761,6 +766,7 @@ A_RECORD = r'(?:records?|(?:personal )?(?:information|data)|match(?:es)?|profile
 FOUND_NOTHING = (r"\bwe(?: (?:have |had )?(?:searched|checked|reviewed)\b[^.!?;]{0,120}?\b(?:and|but))?(?: (?:have|were|are|did|could)|[\'’](?:re|ve))?(?: not| been|n[\'’]?t| unable to| able to){0,3} (?:found|find|locate|located|identify|identified) (?:no|any) (?:[\w-]+ ){0,2}?" + A_RECORD
                  + r" (?:(?:that (?:is|are) )?(?:associated|connected|linked|relat(?:ed|ing)) (?:with|to)|matching|for|about|on|based on)\b"
                  r"|\bdid not (?:identify|find|locate) any (?:[\w-]+ ){0,2}?" + A_RECORD + r" (?:associated|connected|linked|relat(?:ed|ing)) (?:with|to)\b"
+                 r"|\bno (?:(?:matching|such|personal|customer|consumer|relevant) ){0,2}(?:accounts?,? (?:or|and) )?(?:(?:matching|personal|customer|consumer) )?(?:data|records?|information) (?:was|were|has been|have been) (?:found|located|identified)\b"
                  r"|\b(?:we have (?:checked|confirmed|verified) that|we can confirm that) (?:[^.!?;]|\.(?=\w)){0,160}?\b(?:is|are) not (?:stored|held|present) in our (?:database|systems?|records)\b")
 A_DENIAL_OF_IT = r"\b(?:not|n[\'’]t|unable to|no|nothing)\b"
 STILL_LOOKING = (r"\b(?:yet|so far|still|continu\w*|ongoing|preliminary|other (?:systems?|databases?)|(?:some|all) of (?:the|your)|before we (?:can|could)|(?:in order )?to (?:proceed|continue|complete your request))\b"
@@ -781,18 +787,34 @@ def wants_ad_id(flat):
     return any(re.search(AD_ID, said) and re.search(NEEDS_IT, said) for said in re.split(r'(?<=[.!?;]) ', flat)) and not re.search(DONE_WITHOUT_IT, flat)
 
 
+# "Is there a company you work for?", "we ask you for a business email address": only where you work finds you there.
+WORK_DETAIL = (r"\b(?:is there|do you have) (?:a |an )?(?:company|employer|(?:work|business|corporate|professional) e-?mail(?: address)?)\b[^.!;]{0,60}\?"
+               r"|\b(?:what|which) (?:company|employer|organi[sz]ation) (?:do|did|are) you (?:currently )?(?:work|employed)\b"
+               r"|\b(?:let us know|tell us) (?:if|whether) you have (?:a |an )?(?:work|business|corporate|professional) e-?mail\b"
+               r"|\bwe (?:ask you for|need|require) (?:a|an|your) (?:work|business|corporate|professional) e-?mail(?: address)?\b")
+# "This request must be resubmitted while logged in": a letter does nothing there, only asking from inside your account.
+LOG_IN_FIRST = (r"\brequests? (?:must|needs? to|has to|have to|can only|may only) be (?:re-?)?(?:submitted|made|sent|completed) (?:while|when|once|after|by) (?:you are |you have |being )?(?:logged|signed|logging|signing)[ -]?in\b"
+                r"|\b(?:must|need to|have to|please|can only) (?:first )?(?:log|sign) ?in to (?:your|the) (?:[\w.-]+ ){0,2}?account (?:here )?(?:to|and|in order to) (?:exercise your right to |submit (?:a|your) request to |request )?(?:delet|eras|remov)")
+# "Your opt-out is done. A deletion is reviewed and processed separately": the deletion is still to come.
+REST_LATER = r"\b(?:delet\w*|eras\w*)\b(?:[^.!?]|\.(?=\w)){0,300}?\b(?:will be|is being|are being) (?:[\w-]+ (?:and|or) )?(?:reviewed|processed|handled|addressed) separately\b"
+# Another mail is on its way that asks you to confirm.
+CONFIRM_TO_COME = r"\b(?:receive|get|send you|sent you) (?:a |another )?(?:separate |second |follow-?up )?(?:e-?mail|message|link)\b[^.!?;]{0,40}\b(?:asking|to|that asks) (?:you )?(?:to )?(?:confirm|verify)\b"
+
+
 def plainly(found, flat, holds_nothing):
     """What a mail read as `found` says outright further on, or `found`. `holds_nothing`: the reply as the rule for "no
     record" reads it, None where something in it rules that out."""
     if found in ('unclear', 'received') and wants_ad_id(flat):
         return 'wants_ad_id'
-    if found == 'received' and holds_nothing is not None:
+    if found in ('unclear', 'received') and holds_nothing is not None:
         nothing = next((m for m in re.finditer(FOUND_NOTHING, holds_nothing) if re.search(A_DENIAL_OF_IT, m.group(0))), None)
         if nothing:
             start = max(holds_nothing.rfind(end, 0, nothing.start()) for end in '.!?;') + 1
             rest = re.split(r'[.!?;]', holds_nothing[nothing.end():], maxsplit=1)
             if not re.search(STILL_LOOKING, holds_nothing[start:nothing.end()] + rest[0]) and not re.search(r'\bif\b', holds_nothing[start:nothing.start()]):
                 return 'no_record'
+    if found in ('done', 'unclear') and re.search(REST_LATER, flat):
+        return 'received'
     if found in ('unclear', 'received', 'moved') and re.search(ONLY_BY_FORM, set_aside('use_form', flat)) and not (found == 'moved' and re.search(r'\b' + PRIVACY_INBOX, flat)):
         return 'use_form'
     return found
@@ -821,6 +843,10 @@ def classify(text, learned=(), *, letter='', company=''):
             return 'new_message'
         if found in ('unclear', 'received', 'refused', 'use_form', 'moved', 'wants_id', 'wants_details') and each_email(flat):
             return 'each_email'
+        if found in ('unclear', 'received') and re.search(LOG_IN_FIRST, flat):
+            return 'log_in'
+        if found in ('unclear', 'received', 'refused') and re.search(WORK_DETAIL, flat):
+            return 'wants_work'
         return 'click_link' if found in ('unclear', 'received') and re.search(IDENTITY_LINK + '|' + CONFIRM_HERE, flat) else found
     def first_rule():
         fallback = 'unclear'
@@ -1096,6 +1122,7 @@ def verify_link(broker, links, opt_out=False):
         for d in theirs:  # a company called "Verified Records" says nothing about where its links go
             said = said.replace(d, ' ')
         finishes = opt_out and re.search(r'\bopt[- ]?out\b|\b(?:complete|finish|finali[sz]e)\b', words.lower()) and not re.search(r'https?://|\bwww\.', words.lower())
+        said = re.sub(r'/privacy[- ]?(?:policy|notice|statement)(?=/(?:verif|confirm|validat|activat))', '/', said)  # .../privacy-policy/confirm?token=... is no policy
         if not host or not (finishes or re.search(VERIFY_WORDS, said)) or re.search(NOT_VERIFY, said):
             continue
         if any(inbound.under(host, d) for d in theirs):
@@ -1132,15 +1159,18 @@ def portal_link(broker, links):
     return '', elsewhere
 
 
-def read_reply(state, ref, text, links=None, to=''):
+def read_reply(state, ref, text, links=None, to='', at=0):
     """Record a broker's reply and say what to do. Returns the answer to send, if there is one. `to` is the address of
-    yours it came to, which says which one it is about where a broker wants a form for each."""
-    result = take_reply(state, ref, text, links, to)
+    yours it came to, which says which one it is about where a broker wants a form for each. `at`: when it was sent."""
+    result = take_reply(state, ref, text, links, to, at or 0)
     rounds.settle(state['requests'][result['ref']])
     return result
 
 
-def take_reply(state, ref, text, links, to):
+SAME_MOMENT = 120  # seconds: two mails this close were sent together, so neither answers the other
+
+
+def take_reply(state, ref, text, links, to, at):
     profile = person.need_profile(state)
     if not str(text).strip():
         raise errors.Oops('That reply is empty. Paste what the broker wrote.')
@@ -1208,7 +1238,7 @@ def take_reply(state, ref, text, links, to):
     # Their newer word makes what waits to go to them out of date (issues 49 and 50): a new excuse gets its own answer, and
     # "done", "nothing held", a bounce or a new address leaves nothing to send. "Received", a link to click or a reply
     # nobody can read changes nothing, so the mail waiting for them stays.
-    out_of_date = bool(moved) or kind in ('done', 'no_record', 'bounced', 'wants_ad_id') or kind in templates.ANSWERS
+    out_of_date = bool(moved) or kind in ('done', 'no_record', 'bounced', 'wants_ad_id', 'wants_work', 'log_in') or kind in templates.ANSWERS
     queued_partial = any(item['ref'] == ref and item['label'] == 'answer-partial' for item in state.get('mail', []))
     if out_of_date:  # what they say now replaces it; it is set aside, never counted as sent
         records.clear_mail(state, lambda item: item['ref'] == ref, sent=False)
@@ -1287,7 +1317,7 @@ def take_reply(state, ref, text, links, to):
         code, lasts = verify_code(theirs)
         request.pop('verify_access', None)
         request.pop('verify_reply', None)
-        request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [], verify_opt_out=opt_out)
+        request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [], verify_opt_out=opt_out, verify_at=at)
         records.log(request, 'They want you to ' + ('finish your opt-out' if opt_out else 'confirm your email') + (' (with a code to type into their page)' if code else ' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
         result['meaning'] = ('They want you to confirm your email before they act. ' + ('They sent a code, not a link: ' + code + (', good for ' + lasts if lasts else '') +
             '. Type it into the page where you filled in their form, then press "I confirmed it".' if code and not link else 'This tool never clicks links for you. ' + (
@@ -1304,12 +1334,25 @@ def take_reply(state, ref, text, links, to):
             link, elsewhere = portal_link(broker, links_of(text, links))
             if request.get('verify_access'):  # you got in to their portal, or can ask for a new code
                 records.leave_portal_code(request)
+            request.pop('asks', None)
+            if request.pop('log_in', None):  # this is a message of theirs, not the page to log in on
+                request.pop('message_link', None)
             if request['state'] != 'message':
                 request['before_message'] = request['state']
             if request['before_message'] == 'form':  # they answer it in their portal, so the form went in
                 request['via'] = 'form'
             request.update(state='message', message_link=link or request.get('message_link', ''))
             records.log(request, 'They left a message in their portal' + (' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (its link goes to ' + elsewhere + ', which is not their website)' if elsewhere else '') + '.')
+    elif kind == 'log_in':
+        if request['state'] not in SETTLED and request['state'] not in ('message', 'refused'):
+            if request.get('verify_access'):
+                records.leave_portal_code(request)
+            records.drop_confirm(request)
+            request.pop('before_verify', None)
+            before = 'sent' if request['state'] == 'verify_email' else request['state']
+            home = addresses.web_address(re.split(r'[;,\s]', str(broker.get('website') or '').strip())[0])  # some list many sites, their own first
+            request.update(state='message', before_message=before, log_in=True, message_link=home if home.startswith('https://') else '')
+            records.log(request, 'They want you to log in to your account with them and ask there.')
     elif kind == 'turned_away':
         if request['state'] not in SETTLED:
             tracker.refuses(state, ref)
@@ -1320,18 +1363,18 @@ def take_reply(state, ref, text, links, to):
         if result['answer']:
             result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
                                   ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
-        for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'before_verify', 'before_refusal', 'message_link', 'before_message'):
+        for old in ('verify_link', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'before_verify', 'before_refusal', 'message_link', 'before_message', 'log_in', 'asks'):
             request.pop(old, None)
     elif kind == 'received':
-        if request['state'] in ('sent', 'verify_email'):  # after "confirm your email", "received" says it went through
+        if request['state'] == 'verify_email' and (at and request.get('verify_at') and at <= request['verify_at'] + SAME_MOMENT or re.search(CONFIRM_TO_COME, theirs, re.I)):
+            result['meaning'] = 'A receipt that came with their mail to confirm. You still have to confirm: it is under "Confirmations" in the dashboard.'
+        elif request['state'] in ('sent', 'verify_email'):  # after "confirm your email", "received" says it went through
             request['state'] = 'acknowledged'
             records.drop_confirm(request)
             request.pop('before_verify', None)
-            request.pop('ad_id', None)  # a new letter or form of yours went in since they asked for it
-    elif kind == 'wants_ad_id':
+    elif kind in records.ASKS:
         if request['state'] in ('sent', 'acknowledged', 'answered'):
-            request.update(state='acknowledged', ad_id=True)
-            records.log(request, 'They can only look you up by the advertising ID of your phone. Nothing was sent, and they get no reminders.')
+            records.asks_you(request, kind)
     elif kind in templates.ANSWERS:
         if kind in request['answers'] or 'final_notice' in request['answers']:
             # They said it twice. One final notice, then the regulator.

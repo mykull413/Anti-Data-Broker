@@ -2,7 +2,7 @@
 
 from email.message import EmailMessage
 
-from anti_data_broker import clock, dashboard, formwatch, inbound, keep, manage, records, replies, storage, tracker
+from anti_data_broker import clock, dashboard, formwatch, inbound, keep, manage, replies, storage, tracker
 
 from .support import FdbCase
 
@@ -51,19 +51,19 @@ class PlainAnswerTests(FdbCase):
         self.means('received', THANKS + 'We only keep mobile advertising IDs and cookies.',
                    THANKS + 'We have opted out your email address. For the rest, you must submit your advertising ID on our page.')
 
-    def test_no_reminder_goes_to_one_that_wants_the_ad_id(self):
+    def test_the_ad_id_is_for_you_to_decide(self):
         self.assertIsNone(replies.read_reply(self.state, self.ref, AD_ID)['answer'])
-        self.assertEqual((self.request['state'], self.state.get('mail', [])), ('acknowledged', []))
+        self.assertEqual((self.request['state'], self.request['asks'], self.state.get('mail', [])), ('message', 'wants_ad_id', []))
         self.request['due_at'] = clock.now() - clock.DAY
         storage.save(self.state)
         row = next(r for r in dashboard.snapshot()['requests'] if r['ref'] == self.ref)
-        self.assertEqual((row['overdue'], row['status']), (False, 'Answered; "Received" (wants your ad ID)'))
+        self.assertEqual((row['overdue'], row['status']), (False, 'Message to Read (wants your ad ID)'))
         self.assertIn('advertising ID', row['note'])
         self.assertEqual(tracker.chase(self.state)['reminders'], [])
         replies.read_reply(self.state, self.ref, THANKS)
-        self.assertTrue(records.wants_ad_id(self.request), 'a receipt changes nothing')
+        self.assertEqual(self.request['state'], 'message', 'a receipt changes nothing')
         manage.set_status(self.state, self.ref, 'sent')
-        self.assertFalse(records.wants_ad_id(self.request))
+        self.assertNotIn('asks', self.request)
         self.assertEqual(len(tracker.chase(self.state)['reminders']), 1)
 
     def test_a_link_to_confirm_with_no_word_on_it(self):
@@ -80,7 +80,7 @@ class PlainAnswerTests(FdbCase):
         self.request['state'] = 'acknowledged'
 
     def test_misfiled_mail_is_read_again_once(self):
-        for text, kind, state in ((NOTHING, 'no_record', 'no_record'), (BY_FORM, 'use_form', 'form'), (AD_ID, 'wants_ad_id', 'acknowledged'), (CONFIRM, 'click_link', 'verify_email')):
+        for text, kind, state in ((NOTHING, 'no_record', 'no_record'), (BY_FORM, 'use_form', 'form'), (AD_ID, 'wants_ad_id', 'message'), (CONFIRM, 'click_link', 'verify_email')):
             self.request.update(replies=[])
             self.request.pop('left_read_again', None)
             self.saved(text, ident='<' + kind + '@x>')
