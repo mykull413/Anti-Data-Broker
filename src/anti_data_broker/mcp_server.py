@@ -41,7 +41,7 @@ TOOLS = [
      'Leave out "on" to see where things stand. Ask the person before turning it on or off; never decide it for them. Turned off, unsent first letters to them are thrown away.', {'on': '"yes" to write to them too, "no" to stop'}, []),
     ('fdb_registered', 'Write to every broker on the list, or only to the ones on a government registry of data brokers. All are written to unless the person chooses otherwise. '
      'Leave out "on" to see where things stand. Ask the person before turning it on or off; never decide it for them. Turned on, unsent first letters to brokers on no registry are thrown away. If the answer has a "warning", tell the person before turning it on.', {'on': '"yes" for registered brokers only, "no" for all'}, []),
-    ('fdb_chase','Write reminders for brokers past their deadline, and list where to complain about the ones that refused twice.', {}, []),
+    ('fdb_chase','Write reminders for brokers past their deadline, and list where to complain about the ones that refuse.', {}, []),
 ]
 
 

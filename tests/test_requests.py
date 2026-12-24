@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import addresses, cli, clock, commands, errors, mcp_server, pages, person, records, registry, replies, roster, storage, tracker
+from anti_data_broker import addresses, cli, clock, commands, errors, formwatch, mcp_server, pages, person, records, registry, replies, roster, storage, tracker
 
 from .support import FdbCase, hand_pages
 
@@ -58,6 +58,33 @@ class RequestTests(FdbCase):
         complaint = tracker.chase(self.state)['complaints'][0]
         self.assertEqual(complaint['regulator'], 'the California Privacy Protection Agency')
         self.assertIn('https://cppa.ca.gov/webapplications/complaint', complaint['how'])
+
+    def test_a_final_notice_that_runs_out_ends_in_refused_to_delete(self):
+        request, start = self.sent_request('california'), clock.now()
+        ref = request['ref']
+        at = lambda days: mock.patch.object(clock, 'now', return_value=start + days * clock.DAY)
+        for _ in range(2):
+            replies.read_reply(self.state, ref, 'We still require your photo ID.')
+            if _ == 0:
+                tracker.mark_sent(self.state, [ref])
+        with at(9):
+            self.assertEqual((tracker.notices_over(self.state), request['state']), ([], 'refused'), 'the notice has not gone yet')
+            tracker.mark_sent(self.state, [ref])
+        with at(15):
+            self.assertEqual((tracker.notices_over(self.state), request['state']), ([], 'refused'))
+        with at(17):
+            self.state['skip'] = [request['broker']]
+            self.assertEqual(tracker.notices_over(self.state), [], 'you ignore them')
+            self.state['skip'] = []
+            self.assertTrue(any('Refused to Delete' in line for line in formwatch.look_ahead(self.state)))
+            self.assertEqual((request['state'], request['due_at']), ('wont_delete', 0))
+            self.assertEqual([c['why'] for c in tracker.chase(self.state)['complaints']], ['refused twice and ignored the final notice'])
+            tracker.refuses(self.state, ref, undo=True)
+            self.assertEqual(request['state'], 'refused')
+            self.assertEqual((tracker.notices_over(self.state), request['state']), ([], 'refused'), 'you put it back')
+            tracker.refuses(self.state, ref)
+            replies.read_reply(self.state, ref, 'Your personal data has been deleted.')
+        self.assertEqual(request['state'], 'done', 'word that it is done still counts')
 
     def test_a_broker_that_insists_on_its_form_goes_to_the_forms_page_for_the_person_to_fill(self):
         request = self.sent_request()

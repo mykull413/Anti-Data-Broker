@@ -418,9 +418,9 @@ STATE_NOTES = {
     'acknowledged': 'They confirmed they got it, but have not said it is done. The deadline still runs.',
     'answered': 'They made an excuse, such as asking for ID, and the tool answered it. Waiting for them again.',
     'answer_waiting': 'The tool wrote an answer to their reply. It goes out with the next send.',
-    'refused': 'They refused even after the tool answered back. Next step: a complaint to the regulator.',
-    'wont_delete': 'They refuse to delete you, for example because of the state you live in. The program sends them nothing more and waits for nothing. To try them again, press Manage.',
-    'bounced': 'The email to them bounced, so the address no longer works. A form or another address is needed.',
+    'refused': 'They refused even after the tool answered back. A final notice gives them 7 days; after that they move to Refused to Delete.',
+    'wont_delete': 'They refuse to delete you: because of the state you live in, or by refusing twice and letting the final notice run out. You can complain about them: open Filing a Complaint, above the list, to see how. The program sends them nothing more and waits for nothing. To try them again, press Manage.',
+    'bounced': 'The email to them bounced, so the address no longer works. The next inbox check looks on their website for another address or a form, so there is nothing for you to do yet.',
     'unreachable': 'No known address or form of theirs works, so there is nothing for you to do. Their website is looked at again each month.',
     'done': 'They say your data is deleted. The tool asks again in a while, because brokers buy the same data again.',
     'no_record': 'They say they hold nothing on you. The tool asks again in a while, in case that changes.',
@@ -433,10 +433,23 @@ STATE_NOTES = {
 # The Status column says it the way the boxes at the top do, one at a time.
 STATUS_WORDS = {'verify_email': 'Confirmation', 'message': 'Message to Read', 'sent': 'Sent; Waiting', 'late': 'Overdue', 'draft': 'Letter to Send', 'answer_waiting': 'Reply to Send', 'form': 'Form',
                 'form_waiting': 'Form', 'id_wall': 'Form wants ID', 'acknowledged': 'Answered; "Received"', 'answered': 'Answered; Gave Excuse',
-                'done': 'Answered; "Data Deleted"', 'no_record': 'Answered; "No Data"', 'refused': 'Refused Twice', 'wont_delete': 'Refused to Delete', 'bounced': 'Dead Address', 'unreachable': "Can't Be Reached", 'ignored': 'Ignored'}
+                'done': 'Answered; "Data Deleted"', 'no_record': 'Answered; "No Data"', 'refused': 'Refused Twice', 'wont_delete': 'Refused to Delete', 'bounced': "Can't Be Reached", 'unreachable': "Can't Be Reached", 'ignored': 'Ignored'}
 
 
 ASK_WORDS = {'wants_ad_id': ' (wants your ad ID)', 'wants_work': ' (wants your work details)'}
+
+
+REACH_WORDS = {'new': ' (New Address Found)', 'look': ' (Checking Website)', 'end': ' (Dead End)'}
+
+
+def reach(row):
+    """How things stand with a broker that can't be reached: 'new' has another address to write to, 'look' waits for the
+    next inbox check to look on their website, 'end' has nothing left to try. '' for any other."""
+    if row['state'] == 'unreachable':
+        return 'end'
+    if row['state'] != 'bounced':
+        return ''
+    return 'new' if row.get('better') or row.get('to') and row.get('dead_all') and not row.get('dead') else 'look'
 
 
 def status_words(row):
@@ -444,13 +457,15 @@ def status_words(row):
     key = 'late' if row['overdue'] else 'form_waiting' if row['form_waiting'] else row['state']
     over, count = row.get('emails_done') or (0, 0)
     more = '' if count < 2 else ' (' + row['place'] + ')' if row['place'] and row['state'] in ('form', 'verify_email', 'message') else ' (' + str(over) + ' of ' + str(count) + ' emails done)' if row['state'] in ('sent', 'acknowledged', 'answered') else ''
-    return STATUS_WORDS.get(key, row['words']) + (ASK_WORDS.get(row.get('asks')) or (' (log in to delete)' if row.get('log_in') else '')) + more
+    return STATUS_WORDS.get(key, row['words']) + REACH_WORDS.get(reach(row), '') + (ASK_WORDS.get(row.get('asks')) or (' (log in to delete)' if row.get('log_in') else '')) + more
 
 
 def state_note(row):
     """The explanation for a request row's status."""
     if row['state'] == 'bounced' and row.get('better'):
         return 'The email to them bounced, so the address no longer works. Their website gives ' + row['better'] + ' for privacy matters: press Manage, then Write Again, to send your letter there.'
+    if reach(row) == 'new':  # you saved another address for them since
+        return 'The email to them bounced, but there is another address on record now, ' + row['to'] + ': press Manage, then Write Again, to send your letter there.'
     if row['state'] == 'unreachable':
         tried = [address + (' (bounced ' + day + ')' if day else ' (bounced)') for address, day in (row.get('dead_all') or {}).items()]
         return (('You said they cannot be reached. ' if row.get('by_you') else 'There is no known way to reach them. ') + ('Tried: ' + ', '.join(tried) + '. ' if tried else '')
@@ -494,7 +509,7 @@ def broker_statuses(state, latest):
         if key in skipped:
             status, kind, note = 'Ignored', 'ignored', STATE_NOTES['ignored']
         elif row:
-            status, kind = row['status'], 'late' if row['overdue'] else 'form' if row['form_waiting'] else row['state']
+            status, kind = row['status'], 'late' if row['overdue'] else 'form' if row['form_waiting'] else 'new_address' if row['reach'] == 'new' else row['state']
         elif broker.get('same_as'):
             status, kind, note = 'Covered by Another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
         elif roster.turned_off(state, broker) == 'business':
@@ -557,6 +572,14 @@ def message_queue(state, rows):
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', '')})
     out.sort(key=lambda e: (e['at'], e['company'].lower()))
     return out
+
+
+def complaint_list(state, rows):
+    """The brokers you can complain about, each with your letter, to go with the complaint. You file it yourself."""
+    states = {row['ref']: row['state'] for row in rows}
+    return [{'ref': c['ref'], 'state': states[c['ref']], 'company': c['broker'], 'why': c['why'], 'regulator': c['regulator'], 'how': c['how'], 'include': c['include'],
+             'letter': state['requests'][c['ref']].get('body', '') if state['requests'][c['ref']].get('sent_at') else ''}
+            for c in sorted(tracker.complaints(state), key=lambda c: c['broker'].lower()) if c['ref'] in states]
 
 
 def warned(state, ref):
@@ -624,7 +647,7 @@ def snapshot():
             rows[-1].update(state='answer_waiting', words=tracker.STATE_WORDS['answer_waiting'])
         if request['broker'] in ignored:
             rows[-1].update(state='ignored', overdue=False, form_waiting=False, form='')
-        rows[-1]['note'], rows[-1]['status'] = state_note(rows[-1]), status_words(rows[-1])
+        rows[-1]['note'], rows[-1]['status'], rows[-1]['reach'] = state_note(rows[-1]), status_words(rows[-1]), reach(rows[-1])
         latest[request['broker']] = rows[-1]
     rows.sort(key=lambda r: (r['company'].lower(), r['ref']))
     counts = {}
@@ -641,6 +664,7 @@ def snapshot():
         'queue': [dict({k: e[k] for k in ('ref', 'company', 'url', 'body', 'own_browser', 'email', 'place')}, unread=bool(e['email'] and mailboxes.reached(state, e['email']) == 'none'), **warned(state, e['ref'])) for e in formfill.own_browser_queue(state)] if profile else [],
         'confirms': confirm_queue(state, rows),
         'messages': message_queue(state, rows),
+        'complaints': complaint_list(state, rows),
         'bookmark': formfill.bookmarklet(state) if profile else '',
         'extension': {'ready': extension.ready(state), 'folder': str(extension.folder())},
         'copy': copy_values(profile),
@@ -912,7 +936,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;p
 th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
 tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
 .pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
-.pill.done,.pill.no_record{color:var(--good)}.pill.verify_email,.pill.message{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.wont_delete,.pill.bounced,.pill.unreachable,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
+.pill.done,.pill.no_record{color:var(--good)}.pill.verify_email,.pill.message{color:var(--warn);font-weight:600}.pill.new_address{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.wont_delete,.pill.bounced,.pill.unreachable,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
 .detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.log{margin:6px 0;font-size:13px}.logline{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:2px 6px;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.logline:hover,.logline:focus-within{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 3px 0 var(--accent)}.logline button.view{padding:1px 10px;font-size:12px;flex:none}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
 .row[hidden]{display:none}#infobox h3{font-size:15px;margin:18px 0 4px}#infobox h3:first-of-type{margin-top:12px}#info input:not([type=checkbox]),#info select{width:100%;box-sizing:border-box}.mailline{display:flex;gap:6px;margin-bottom:6px}#info .mailline input{flex:1;min-width:0}#info .changed{border-color:var(--accent)}
@@ -973,6 +997,10 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
     <div class="small">If their portal emails you an access code, press Check inbox: the code shows under Confirmations. These codes run out quickly, often in 15 minutes.</div>
     <div id="mcur" style="margin-top:12px"></div>
   </div>
+  <details class="card" id="complainbox" hidden><summary style="cursor:pointer"><h2 style="margin:0;display:inline">Filing a Complaint <span class="muted" id="pcount"></span></h2> <span class="muted small hint">(click to show)</span></summary>
+    <div class="small" style="margin-top:6px">The program can do nothing more with these brokers, but you can complain about them. You file each complaint yourself: the program never files one or sends anything for you.</div>
+    <div id="pcur" style="margin-top:12px"></div>
+  </details>
   <div class="card">
     <div class="bar"><h2 style="margin:0;flex:1" id="listname">Requests</h2>
       <input id="q" placeholder="Search company or reference" style="min-width:220px">
@@ -1029,8 +1057,8 @@ try{sessionStorage.setItem('adbKey',KEY)}catch(x){}  // this tab only: a reload 
 let data=null,filter='',open=null,managing=null,typed={},formAt=0,confirmRef='',messageRef='';
 let seenSaid='';function sayButton(){const v=document.documentElement.dataset.adbButton;if(v&&v!==seenSaid){seenSaid=v;api('/api/run',{do:'seen',args:{version:v}}).catch(()=>{})}}
 document.addEventListener('adb-button',()=>{sayButton();if(data)queue()});setTimeout(sayButton,1500);  // the browser button said hello after the page was drawn
-const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms','warn'],['verify_email','Confirmations','warn'],['message','Messages to Read','warn'],['id_wall','Form wants ID','bad'],
-  ['acknowledged','Answered; "Received"',''],['answered','Answered; Gave Excuse',''],['done','Answered; "Data Deleted"','good'],['no_record','Answered; "No Data"','good'],['refused','Refused Twice','bad'],['wont_delete','Refused to Delete','bad'],['bounced','Dead Address','bad'],['unreachable',"Can't Be Reached",'bad'],['ignored','Ignored',''],['others','Non-Data Brokers','']];
+const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms','warn'],['verify_email','Confirmations','warn'],['message','Messages to Read','warn'],['ignored','Ignored',''],
+  ['acknowledged','Answered; "Received"',''],['answered','Answered; Gave Excuse',''],['done','Answered; "Data Deleted"','good'],['no_record','Answered; "No Data"','good'],['refused','Refused Twice','bad'],['wont_delete','Refused to Delete','bad'],['unreachable',"Can't Be Reached",'bad'],['id_wall','Form wants ID','bad'],['others','Non-Data Brokers','']];
 const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
 const el=(tag,props,...kids)=>{const e=document.createElement(tag);Object.assign(e,props||{});for(const k of kids)e.append(k);return e};
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:Object.assign({'X-Key':KEY},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});return r.json()}
@@ -1047,9 +1075,10 @@ async function load(){
   const t=$('tiles');t.innerHTML='';
   const tile=(key,label,cls,n)=>{const d=el('div',{className:'tile '+cls+(filter===key?' on':'')},el('div',{className:'n',textContent:n}),el('div',{className:'l',textContent:label}));d.onclick=()=>{filter=filter===key?'':key;$('f').value=filter;load()};t.append(d)};
   const total={brokers:data.all_brokers.length,others:data.others.length,'':data.requests.length,late:data.overdue,ignored:data.ignored.length};
-  for(const [k,l,c] of TILES)tile(k,l,k==='late'&&!data.overdue?'':c,k in total?total[k]:data.counts[k]||0);
+  total.unreachable=(data.counts.bounced||0)+(data.counts.unreachable||0);const rewrite=data.requests.filter(r=>r.reach==='new').length;
+  for(const [k,l,c] of TILES)tile(k,k==='unreachable'&&rewrite?l+' ('+rewrite+' to rewrite)':l,k==='late'&&!data.overdue?'':c,k in total?total[k]:data.counts[k]||0);
   const f=$('f');if(f.options.length<2){for(const [k,l] of TILES)if(k)f.append(el('option',{value:k,textContent:l}))}
-  f.value=filter;rows();queue();confirms();messages();readersPanel();ignoredPanel();changesPanel();strangersPanel();linkedPanel();
+  f.value=filter;rows();queue();confirms();messages();complaints();readersPanel();ignoredPanel();changesPanel();strangersPanel();linkedPanel();
   $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
 }
 const REQUEST_HEADS=['Company','Status','Sent','Due','Their no.','Ref',''],OTHER_LINKS=['Opt out','Privacy requests','Delete your account','Download your data','Privacy policy'];
@@ -1153,12 +1182,14 @@ function drawRows(){
         if(req)td.append(el('div',{className:'loghead',textContent:'Log'}),logLines(req));body.append(el('tr',{className:'detail'},td))}
     }
     $('shown').textContent=n+' of '+data.all_brokers.length+' brokers shown';return}
-  for(const r of data.requests){
-    const key=r.form_waiting?'form':r.state;
+  // Can't Be Reached: the ones you can write to again come first.
+  const order={new:0,look:1,end:2},list=filter==='unreachable'?[...data.requests].sort((a,b)=>(order[a.reach]||0)-(order[b.reach]||0)):data.requests;
+  for(const r of list){
+    const key=r.form_waiting?'form':r.state==='bounced'?'unreachable':r.state;
     if(filter==='late'?!r.overdue:filter&&key!==filter)continue;
     if(q&&!(r.company.toLowerCase().includes(q)||r.ref.includes(q)))continue;
     n++;
-    const tr=el('tr',{className:'req'},el('td',{textContent:r.company}),el('td',{},el('span',{className:'pill '+(r.overdue?'late':key),textContent:r.status})),
+    const tr=el('tr',{className:'req'},el('td',{textContent:r.company}),el('td',{},el('span',{className:'pill '+(r.overdue?'late':r.reach==='new'?'new_address':key),textContent:r.status})),
       el('td',{textContent:r.sent||'—'}),el('td',{textContent:r.due||'—'}),el('td',{textContent:r.theirs||''}),el('td',{className:'ref',textContent:r.ref}),manageCell(r.ref));
     tr.onclick=e=>{if(dragged(e))return;open=open===r.ref?null:r.ref;managing=null;rows();
       if(filter==='verify_email'){skipped.delete(r.ref);confirmRef=r.ref;confirms()}  // and that one comes up in the tool
@@ -1335,6 +1366,23 @@ function messages(){
   const said=el('div',{className:'row'},el('span',{className:'muted small',textContent:e.asks?'What do you want to do?':'What did it say?'}));
   for(const [k,label,ask] of e.asks?ASKED.filter(([k])=>k==='no'?e.can_say_no:k==='refuses'?!e.can_say_no:true):SAID){const b=el('button',{textContent:label});b.onclick=()=>{move();go('message',{ref:e.ref,said:k},ask&&e.company+': '+ask)};said.append(b)}
   box.append(row,said);
+}
+// The addresses in a text of our own, as links.
+const linkUp=text=>text.split(/(https:\/\/[^\s]*[^\s.,;:)])/).map((t,i)=>i%2?el('a',{href:t,target:'_blank',rel:'noopener noreferrer',textContent:t}):t);
+function complaints(){
+  // Only where a request has come to a dead end: they refuse, or their form wants your ID.
+  const box=$('pcur'),all=['wont_delete','id_wall'].includes(filter)?data.complaints.filter(c=>c.state===filter):[],places=[...new Set(all.map(c=>c.regulator+'\n'+c.how))];box.innerHTML='';
+  $('complainbox').hidden=!all.length;$('pcount').textContent='('+all.length+')';
+  for(const place of places){
+    const [regulator,how]=place.split('\n');
+    box.append(el('div',{style:'overflow-wrap:anywhere;margin-bottom:8px'},el('b',{textContent:'Complain to '+regulator}),el('div',{className:'small'},...linkUp(how))));
+    for(const c of all.filter(c=>c.regulator+'\n'+c.how===place)){
+      const row=el('div',{className:'row small'}),name=el('button',{textContent:'Show Request',title:'Its emails and log, in the list below'});
+      name.onclick=()=>{open=c.ref;rows();const at=document.querySelector('#rows .detail');if(at)at.scrollIntoView({block:'center'})};row.append(name);
+      if(c.letter){const b=el('button',{textContent:'Copy Your Request',title:'The letter you sent them, to go with your complaint'});
+        b.onclick=async()=>{try{await navigator.clipboard.writeText(c.letter);b.textContent='Copied';setTimeout(()=>b.textContent='Copy Your Request',1200)}catch(x){$('out').textContent=c.letter}};row.append(b)}
+      box.append(el('div',{className:'complaint',style:'border-top:1px solid var(--line);padding:8px 0'},el('b',{textContent:c.company}),' '+c.why+'.',el('div',{className:'small muted',textContent:'Include: '+c.include}),row))}
+  }
 }
 function confirms(){
   $('confirmbox').hidden=filter!=='verify_email';

@@ -189,6 +189,7 @@ def look_ahead(state):
     for name in out_of_reach(state):
         lines.append(name + ': no known address or form of theirs works, so it is marked as can\'t be reached. Its website is looked at again each month.')
     lines += tracker.portal_codes_over(state)
+    lines += [name + ': they refused twice and their 7 days are over, so it is marked "Refused to Delete".' for name in tracker.notices_over(state)]
     for name in inbound.read_confirms_again(state):
         lines.append(name + ': their mail sends you to their form, not to a link to confirm. It is ' + pages.forms_place() + '.')
     for name in inbound.read_opt_outs_again(state):

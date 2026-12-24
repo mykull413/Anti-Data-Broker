@@ -43,6 +43,15 @@ class ProblemsTest(FdbCase):
         self.assertNotIn('better_address', request)
         self.assertEqual(dashboard.warned(self.state, request['ref'])['better'], '')
 
+    def test_how_things_stand_with_one_that_cannot_be_reached(self):
+        old, new = 'privacy@' + 'x.example.org', 'dsr@' + 'x.example.org'
+        for want, row in (('look', {'state': 'bounced', 'to': old, 'dead': old, 'dead_all': {old: ''}}),
+                          ('new', {'state': 'bounced', 'to': old, 'dead': old, 'dead_all': {old: ''}, 'better': new}),
+                          ('new', {'state': 'bounced', 'to': new, 'dead': '', 'dead_all': {old: ''}}),  # you saved another address
+                          ('look', {'state': 'bounced', 'to': '', 'dead': '', 'dead_all': {old: ''}}),
+                          ('end', {'state': 'unreachable', 'to': old, 'dead_all': {}}), ('', {'state': 'sent', 'to': old}), ('', {'state': 'ignored', 'to': old})):
+            self.assertEqual(dashboard.reach(row), want, row)
+
     def test_a_bounce_is_a_dead_address_unless_they_have_a_real_form(self):
         self.assertEqual(self.bounced()['state'], 'form', 'a form is known')
 
@@ -56,7 +65,8 @@ class ProblemsTest(FdbCase):
         self.assertEqual(request['state'], 'bounced')
         storage.save(self.state)
         row = next(r for r in dashboard.snapshot()['requests'] if r['ref'] == request['ref'])
-        self.assertEqual((row['status'], row['form_waiting']), ('Dead Address', False))
+        self.assertEqual((row['status'], row['form_waiting']), ("Can't Be Reached (New Address Found)", False))
+        self.assertEqual(next(b['kind'] for b in dashboard.snapshot()['all_brokers'] if b['ref'] == request['ref']), 'new_address')
         self.assertIn('dsr@broker1.example.com', row['note'])
         self.assertIn('again', row['can'])
         # One an older version put among the forms is put right, once its policy was read and named none.
@@ -303,7 +313,7 @@ class ProblemsTest(FdbCase):
         row = next(r for r in dashboard.snapshot()['requests'] if r['ref'] == ref)
         self.assertIn('no known way to reach them', row['note'])
         self.assertIn(first + ' (bounced ', row['note'])
-        self.assertEqual(row['status'], "Can't Be Reached")
+        self.assertEqual((row['status'], row['reach']), ("Can't Be Reached (Dead End)", 'end'))
         self.assertEqual((sorted(row['dead_all']), 'again' in row['can']), (sorted([first, second]), True))
         # A third address: the letter says again why their form cannot be used, as nothing told them so.
         third = copy.deepcopy(self.state)
@@ -462,9 +472,16 @@ class ProblemsTest(FdbCase):
         self.assertEqual((row['status'], row['due'], row['overdue'], row['form_waiting']), ('Refused to Delete', '', False, False))
         self.assertEqual(row['can'], ['notlisted', 'retry', 'toform', 'again', 'theirs'])
         self.assertEqual(history.recent(state)[0]['what'], 'marked it as refusing to delete you')
-        # Long after, nothing is written: no reminder, no new letter, no complaint, no form.
+        # Long after, nothing is written: no reminder, no new letter, no form. It is listed for a complaint.
         request['sent_at'] -= 400 * clock.DAY
-        self.assertEqual(tracker.chase(state), {'reminders': [], 'complaints': []})
+        chased = tracker.chase(state)
+        self.assertEqual((chased['reminders'], [(c['ref'], c['why']) for c in chased['complaints']]), ([], [(ref, 'refuses to delete you')]))
+        storage.save(state)
+        shown = dashboard.snapshot()['complaints']  # the dashboard lists it, with your letter, and changes nothing
+        self.assertEqual([(c['ref'], c['why'], bool(c['how']), c['letter']) for c in shown], [(ref, 'refuses to delete you', True, request['body'])])
+        state['skip'] = [request['broker']]
+        self.assertEqual(tracker.complaints(state), [], 'you ignore them')
+        state['skip'] = []
         self.assertNotIn(request['broker'], [r['broker'] for forms in (False, True) for r in tracker.prepare(state, 500, forms=forms)])
         # Their automatic replies change nothing; word that it is deleted does, and no letter asks about the rest.
         for text in ('Please submit your request through our web form at https://www.broker1.example.com/privacy-request',

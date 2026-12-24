@@ -341,6 +341,21 @@ def refuses(state, ref, undo=False):
     return name + ': marked as refusing to delete you. Nothing more goes to them, and nothing waits for them. To try them again later, press Manage.'
 
 
+def notices_over(state):
+    """Brokers that refused twice and let the days of the final notice run out: they are marked as refusing to delete you.
+    Once for each notice: one you try again stays where you put it. Returns their names."""
+    moved, waiting = [], {item['ref'] for item in state.get('mail', [])}
+    for request in state['requests'].values():
+        if (request['state'] != 'refused' or not request.get('notice_due') or request['notice_due'] >= clock.now() or request.get('notice_over') == request['notice_due']
+                or request['ref'] in waiting or request['broker'] in state.get('skip', [])):  # a notice still waiting to go was not ignored
+            continue
+        request.update(before_refusal={'state': 'refused', 'due_at': request['due_at']}, notice_over=request['notice_due'], state='wont_delete', due_at=0)
+        records.log(request, 'They refused twice' + (' and the days of the final notice are over' if 'final_notice' in request['answers'] else '') + ': marked as refusing to delete you.')
+        rounds.settle(request)
+        moved.append(state['brokers'][request['broker']]['name'])
+    return moved
+
+
 def unreachable(state, ref, undo=False, by_you=True):
     """No known address or form of theirs works: nothing waits for you here any more, and their website is looked at again
     each month (see formwatch.look_again). `by_you`: you said so, else the inbox check found it. With `undo`, a request you
@@ -371,10 +386,10 @@ SILENCE_DAYS, AGAIN_DAYS = 14, 180
 
 
 def chase(state):
-    """Reminders for brokers that went quiet, and where to complain about the ones that refused twice or never answered."""
+    """Reminders for brokers that went quiet, and where to complain about the ones that refuse or never answered."""
+    notices_over(state)
     profile, out, skipped = person.need_profile(state), {'reminders': [], 'complaints': []}, set(state.get('skip', []))
-    queued = {item['ref'] for item in state.get('mail', [])}
-    for request in [r for r in state['requests'].values() if r['broker'] not in skipped and r['state'] != 'wont_delete']:  # a broker you skip is never written to
+    for request in [r for r in state['requests'].values() if r['broker'] not in skipped]:  # a broker you skip is never written to
         broker, waiting = state['brokers'][request['broker']], request['state'] in ('sent', 'acknowledged', 'answered')
         if waiting and request['due_at'] and request['due_at'] < clock.now() and not request.get('reminded'):
             subject, body = templates.reminder_letter(profile, broker, request['law'], request)
@@ -387,15 +402,24 @@ def chase(state):
                 request.update(state='form', via='form', body=body, reminded=clock.now())
                 records.log(request, 'Reminder placed ' + pages.forms_place() + '.')
                 out['reminders'].append({'ref': request['ref'], 'broker': broker['name'], 'form': formcheck.request_form(state, request), 'body': body})
-            continue
+    out['complaints'] = complaints(state)
+    return out
+
+
+def complaints(state):
+    """The brokers you can complain about, with why, where and what to include. Reading only: nothing is written or filed."""
+    out, skipped, queued = [], set(state.get('skip', [])), {item['ref'] for item in state.get('mail', [])}
+    for request in [r for r in state['requests'].values() if r['broker'] not in skipped]:
+        broker, waiting = state['brokers'][request['broker']], request['state'] in ('sent', 'acknowledged', 'answered')
         if request['ref'] in queued:  # a reminder or notice still waiting to go has not been ignored: nobody has it yet (issue 113)
             continue
         regulator, how = laws.REGULATOR[request['law']]
-        why = ('refused twice and ignored the final notice' if 'final_notice' in request['answers'] and request.get('notice_due', 0) < clock.now() and request['state'] not in ('done', 'no_record') else
+        why = ('refused twice and ignored the final notice' if 'final_notice' in request['answers'] and request.get('notice_due', 0) < clock.now() and request['state'] not in ('done', 'no_record') else 'refuses to delete you' if request['state'] == 'wont_delete' else
                ('never answered' if request['state'] == 'sent' else 'did not carry it out') + ', even after a reminder' if waiting and request.get('reminded') and request['reminded'] + SILENCE_DAYS * clock.DAY < clock.now() else WALL_WHY if request['state'] == 'id_wall' else '')
         if why and regulator:
-            out['complaints'].append({'ref': request['ref'], 'broker': broker['name'], 'why': why, 'regulator': regulator, 'how': how,
+            out.append({'ref': request['ref'], 'broker': broker['name'], 'why': why, 'regulator': regulator, 'how': how,
                                       'include': 'A screenshot of the form demanding the document, and the address of that page.' if why == WALL_WHY else
+                                      'What they told you, such as a screenshot of the page or their email.' if not request.get('sent_at') else
                                       'Your original request (' + clock.day(request['sent_at']) + '), anything the broker wrote back, and your reminder or final notice.'})
     return out
 

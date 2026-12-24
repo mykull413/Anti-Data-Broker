@@ -1454,6 +1454,7 @@ def take_reply(state, ref, text, links, to, at):
                 result['answer'] = {'to': broker.get('email', ''), 'subject': subject, 'body': body, 'draft': draft, 'kind': 'final_notice'}
                 records.log(request, 'Final notice written. They have ' + str(laws.NOTICE_DAYS) + ' days.')
             else:
+                request['notice_due'] = clock.now() + laws.NOTICE_DAYS * clock.DAY  # no notice to write there, but the same days pass
                 result['meaning'] += ' ' + laws.REGULATOR[request['law']][1]
         else:
             where = kind == 'wants_details' and re.search(ASKS_ADDRESS, theirs, re.I) and not re.search(ASKS_ELSE, theirs, re.I) and not person.used_in(profile, 'letters').get('street')
