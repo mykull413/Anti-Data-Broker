@@ -232,7 +232,7 @@ def thunderbird_steps(state, address):
               '  1. In Thunderbird (free, from https://www.thunderbird.net), add ' + address + ': Account Settings, then\n'
               '     Add Mail Account. It signs in with ' + ('Google\'s' if known == mailboxes.GOOGLE else 'your provider\'s') + ' own window.\n'
               '  2. Install the add-on if it is not there yet (or to update it): Add-ons Manager, the gear, Install Add-on From File:\n     ' + str(xpi) + '\n'
-              '  3. Restart Thunderbird. The dashboard, in "Your info and data", then says the add-on is connected.')
+              '  3. Restart Thunderbird. The dashboard, in "Your info and Settings", then says the add-on is connected.')
     if known == mailboxes.PROTON:
         print(mailboxes.PROTON[1])
     if main:

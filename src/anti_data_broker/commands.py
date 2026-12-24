@@ -65,7 +65,7 @@ def region_prompt(country):
 def uses_line(profile):
     """Which of your optional details go into letters and which into forms, in one line."""
     saved = [(key, label) for key, label in person.DETAILS if profile.get(key)]
-    letters = [label.lower() for key, label in saved if person.uses(profile, key, 'letters')]
+    letters = [label.lower() for key, label in saved if person.uses(profile, key, 'letters') and key != 'ad_id']
     kept = [label.lower() for key, label in saved if not person.uses(profile, key, 'letters') and person.uses(profile, key, 'forms')]
     return (('Letters give your name, email' + ''.join(', ' + w for w in letters) + '.') + (' Forms also get your ' + ', '.join(kept) + '.' if kept else ''))
 
@@ -141,7 +141,7 @@ def do_setup(state):
             print('\n' + str(problem) + ' Try again; press Enter to keep an answer.\n')
     mailsetup.NEW[:] = mailboxes.start_new(state, before)
     saved, known = state['profile'], person.lookup_emails(state['profile'])
-    print('Saved. No ID, ever. ' + uses_line(state['profile']) + ' Change what goes where in the dashboard, under Your info and data.'
+    print('Saved. No ID, ever. ' + uses_line(state['profile']) + ' Change what goes where in the dashboard, under Your info and Settings.'
           + ('\nEach broker is written from an address of its own at ' + saved['alias_domain'] + ', which it is asked not to add to your records. Letters give brokers '
              + ', '.join(known) + ' to find you by.' if saved.get('alias_domain')
              else '\nLetters give brokers only ' + ', '.join(known) + ' to find you by, and are sent from ' + saved['email'] + ', which they are asked not to add to your records.' if saved.get('reply_only')
@@ -153,8 +153,8 @@ def do_setup(state):
         print('\n' + person.DROP_TIP)
 
 
-# What the dashboard's Your info and data can change, besides the ticks of "use".
-EDITABLE = ('name', 'email', 'email2', 'alias_domain', 'street', 'city', 'region', 'postcode', 'country', 'phone', 'birthday', 'place', 'reply_only')
+# What the dashboard's Your info and Settings can change, besides the ticks of "use".
+EDITABLE = ('name', 'email', 'email2', 'alias_domain', 'street', 'city', 'region', 'postcode', 'country', 'phone', 'birthday', 'ad_id', 'place', 'reply_only')
 
 
 def do_details(state, given):
@@ -170,7 +170,7 @@ def do_details(state, given):
     if not place:
         raise errors.Oops('Choose where you live under "Law for your letters".')
     saved = person.set_profile(state, text('name'), text('email'), text('city'), text('region'), text('country'), place, text('email2'), new.get('reply_only') is True,
-                               text('alias_domain'), text('street'), text('postcode'), text('phone'), text('birthday'))
+                               text('alias_domain'), text('street'), text('postcode'), text('phone'), text('birthday'), text('ad_id'))
     said, main, own = ['Saved.'], mailboxes.main_address(state), mailboxes.own_addresses(state)
     added, had = mailboxes.start_new(state, before), mailboxes.own_addresses({'profile': before})
     if place != before.get('place'):
@@ -196,16 +196,25 @@ def do_details(state, given):
     print('\n'.join(said + [uses_line(saved)]))
 
 
-def do_schedule(at, limit):
-    """Change when the daily run starts and how many new letters it writes. Setup makes the task; this only changes it."""
-    if not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', str(at)):
-        raise errors.Oops('Give the time like 09:00 or 17:30.')
-    if not 1 <= int(limit) <= 500:
-        raise errors.Oops('The most new letters a day is a number from 1 to 500.')
-    if not winsys.daily_run():
+def do_schedule(at, limit=None):
+    """Change the daily run: `at` is its times ("09:00", or "09:00,13:00,18:00"), or on or off, which keeps them. `limit`
+    is the most new letters each run writes; None keeps it. Setup makes the task; this only changes it."""
+    now, words = winsys.daily_run(), str(at).strip().lower()
+    times = sorted({time.strip() for time in words.split(',') if time.strip()}) if words not in ('on', 'off') else None
+    if times is not None and not (times and all(re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', time) for time in times)):
+        raise errors.Oops('Give the time like 09:00 or 17:30, with a comma between two: 09:00,17:30.')
+    if times and len(times) > winsys.MOST_TIMES:
+        raise errors.Oops('The daily run can start at most ' + str(winsys.MOST_TIMES) + ' times a day.')
+    if limit is not None and not 1 <= int(limit) <= 500:
+        raise errors.Oops('The most new letters per run is a number from 1 to 500.')
+    if not now:
         raise errors.Oops('There is no daily run to change. Run Setup.cmd to create one.')
-    winsys.make_task(int(limit), at)
-    print('The daily run starts at ' + at + ' and writes up to ' + str(int(limit)) + ' new letters.')
+    times, limit, on = times or now['times'], int(limit or now['limit']), words == 'on' or words != 'off' and now['on']
+    winsys.make_task(limit, times, on)
+    when = 'every day at ' + ', '.join(times)
+    each = 'writes up to ' + str(limit) + ' new letters' + (' each time: up to ' + str(limit * len(times)) + ' a day.' if len(times) > 1 else '.')
+    print('The daily run is on. It starts ' + when + ' and ' + each if on else
+          'The daily run is off. No letters, reminders or answers go out and no replies are read until you turn it on again, or press Run daily task now. Its times are kept: ' + when + '.')
 
 
 def do_import(state):

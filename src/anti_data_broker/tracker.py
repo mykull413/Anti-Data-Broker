@@ -532,7 +532,8 @@ def page_deleted(state, ref):
 
 MESSAGE_SAID = {'done': 'your data is deleted', 'no_record': 'they hold nothing on you', 'refuses': 'they refuse to delete you',
                 'answered': 'they asked you something, and you answered', 'waiting': 'they are still working on it', 'closed': 'they closed the request, and you ask again',
-                'each': 'they want one form for each email address', 'no': 'they ask for something you will not give them'}
+                'each': 'they want one form for each email address', 'no': 'they ask for something you will not give them',
+                'ad_id': 'they ask for your advertising ID, and you send it'}
 SAY_NO = {'wants_work': 'no_work', 'wants_ad_id': 'no_ad_id'}  # what they ask for, and the letter that says no
 
 
@@ -574,6 +575,8 @@ def message_read(state, ref, said):
     name = state['brokers'][request['broker']]['name']
     if said == 'no':
         return say_no(state, request)
+    if said == 'ad_id':
+        return send_ad_id(state, request)
     if said == 'closed':
         done = ask_again(state, ref)
         records.log(request, 'They closed the request before.')
@@ -604,7 +607,21 @@ def message_read(state, ref, said):
 
 def can_say_no(state, request):
     """Whether a letter can say no to what they ask: once, and only where they have an email address."""
-    return bool(SAY_NO.get(request.get('asks'))) and SAY_NO[request['asks']] not in request['answers'] and bool(state['brokers'][request['broker']].get('email'))
+    return bool(SAY_NO.get(request.get('asks'))) and not {SAY_NO[request['asks']], 'gives_ad_id'} & set(request['answers']) and bool(state['brokers'][request['broker']].get('email'))
+
+
+def can_send_ad_id(state, request):
+    """Whether you can give them the advertising ID they ask for: you saved it, ticked it for emails, and did not send it yet."""
+    return (request.get('asks') == 'wants_ad_id' and 'gives_ad_id' not in request['answers'] and bool(state['brokers'][request['broker']].get('email'))
+            and bool(person.used_in(state.get('profile') or {}, 'letters').get('ad_id')))
+
+
+def send_ad_id(state, request):
+    """They ask for your phone's advertising ID, and you chose to give it to this one."""
+    if not can_send_ad_id(state, request):
+        raise errors.Oops('Your advertising ID goes only to a broker that asked for it by email, once, and only when you saved it and ticked it for letters in Your info and Settings. Nothing changed.')
+    answer_asked(state, request, 'gives_ad_id', 'You chose to send them your advertising ID.')
+    return state['brokers'][request['broker']]['name'] + ': your answer is written. It gives them your advertising ID, and asks them to delete what they hold under it. ' + pages.letter_waits()
 
 
 def say_no(state, request):
@@ -616,8 +633,15 @@ def say_no(state, request):
     if not can_say_no(state, request):
         raise errors.Oops(('You already told ' + broker['name'] + ' no. If they will not go on without it, press "They refuse".' if SAY_NO[asked] in request['answers'] else
                            broker['name'] + ' has no email address on record to write to.') + ' Nothing changed.')
-    kind, profile = SAY_NO[asked], person.for_broker(person.need_profile(state), broker)
-    records.log(request, 'You said no to what they ask for: ' + records.ASKS[asked] + '.')
+    answer_asked(state, request, SAY_NO[asked], 'You said no to what they ask for: ' + records.ASKS[asked] + '.')
+    return broker['name'] + ': your answer is written. It says no, and asks them to search with the details they have. ' + pages.letter_waits()
+
+
+def answer_asked(state, request, kind, said):
+    """Write your answer to what they asked for. Then the request waits on them like any other."""
+    broker = state['brokers'][request['broker']]
+    profile = person.for_broker(person.need_profile(state), broker)
+    records.log(request, said)
     for old in ('asks', 'before_message', 'message_link', 'reminded'):
         request.pop(old, None)
     subject, body = templates.answer_letter(profile, broker, request['law'], request, kind)
@@ -626,7 +650,6 @@ def say_no(state, request):
     records.queue(state, profile, broker, request['ref'], 'answer-' + kind, subject, body)
     records.log(request, 'Answer written (' + kind + ').')
     rounds.settle(request)
-    return broker['name'] + ': your answer is written. It says no, and asks them to search with the details they have. ' + pages.letter_waits()
 
 
 def after_round(request, said):

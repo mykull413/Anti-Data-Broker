@@ -6,15 +6,16 @@ import re
 from . import clock, errors, laws
 
 
-def set_profile(state, name, email, city, region, country, place, email2='', reply_only=False, alias_domain='', street=None, postcode=None, phone=None, birthday=None):
+def set_profile(state, name, email, city, region, country, place, email2='', reply_only=False, alias_domain='', street=None, postcode=None, phone=None, birthday=None, ad_id=None):
     """reply_only: `email` is a mailbox made only for these requests, so no broker can hold it. Letters then give
     brokers only the addresses in `email2` to find you by, and ask them not to add the new address to your records.
     alias_domain: your own catch-all domain; each broker is then written from an address of its own there.
-    street, postcode, phone, birthday: optional; None keeps what was saved. Which details go into letters and which into forms
+    street, postcode, phone, birthday, ad_id: optional; None keeps what was saved. Which details go into letters and which into forms
     is your choice (set_use), kept across setups."""
     old = state.get('profile') or {}
-    extra = {key: ' '.join(str(old.get(key, '') if value is None else value).split()) for key, value in (('street', street), ('postcode', postcode), ('phone', phone), ('birthday', birthday))}
+    extra = {key: ' '.join(str(old.get(key, '') if value is None else value).split()) for key, value in (('street', street), ('postcode', postcode), ('phone', phone), ('birthday', birthday), ('ad_id', ad_id))}
     extra['birthday'] = read_birthday(extra['birthday']) if extra['birthday'] else ''
+    extra['ad_id'] = read_ad_id(extra['ad_id']) if extra['ad_id'] else ''
     name = ' '.join(name.split()) if isinstance(name, str) else ''
     email, reply_only, alias_domain = str(email).strip(), reply_only is True, str(alias_domain or '').strip().lower().lstrip('@')
     others = [address.strip() for address in str(email2 or '').split(',') if address.strip()]  # brokers may hold several
@@ -40,18 +41,21 @@ POSTCODE = r'[A-Za-z0-9][A-Za-z0-9 -]{1,10}'
 # The details you can choose where to use. Your name and the address that sends the letters are always given: a
 # broker cannot find you or answer you without them.
 DETAILS = [('email2', 'Other email addresses'), ('street', 'Street address'), ('city', 'City'), ('region', 'State or region'),
-           ('postcode', 'ZIP or postal code'), ('country', 'Country'), ('phone', 'Phone number'), ('birthday', 'Date of birth')]
+           ('postcode', 'ZIP or postal code'), ('country', 'Country'), ('phone', 'Phone number'), ('birthday', 'Date of birth'),
+           ('ad_id', 'Advertising ID')]
 IN_LETTERS = {'email2', 'city', 'region', 'country'}  # the rest is left out of letters unless you choose: a broker may not hold it yet
+ONLY_IF_YOU_SAY = {'ad_id'}  # out of letters and forms alike until you tick it: it ties your phone to your name
 PLACES_USED = ('letters', 'forms')
 
 
 def uses(profile, key, where):
     """Whether one of your details goes into letters, or is filled into forms. Letters by default carry only what finds
-    you (emails and the place you live); forms get everything you saved."""
+    you (emails and the place you live); forms get everything you saved but your advertising ID. No first letter ever
+    carries that one: 'letters' lets you send it to a broker that asks for it (tracker.send_ad_id)."""
     if key == 'email2' and where == 'letters' and profile.get('reply_only'):
         return True  # a mailbox made only for these requests: brokers find you by the other addresses alone
     chosen = (profile.get('uses') or {}).get(key) or {}
-    return chosen[where] if where in chosen else (key in IN_LETTERS if where == 'letters' else True)
+    return chosen[where] if where in chosen else (key in IN_LETTERS if where == 'letters' else key not in ONLY_IF_YOU_SAY)
 
 
 def used_in(profile, where):
@@ -66,7 +70,20 @@ def set_use(state, key, where, on):
     if key == 'email2' and where == 'letters' and profile.get('reply_only') and not on:
         raise errors.Oops('Your sending address is used only for these requests, so letters must give your other addresses for brokers to find you by.')
     profile.setdefault('uses', {}).setdefault(key, {})[where] = bool(on)
+    if key == 'ad_id' and where == 'letters':
+        return ('When a broker asks for your advertising ID, the Message Tool now has a Send My Ad ID button. Nothing sends it by itself.' if on else
+                'Your advertising ID is kept out of your emails.')
     return dict(DETAILS)[key] + (' goes into ' if on else ' is kept out of ') + ('your letters' if where == 'letters' else 'the forms the browser button fills in') + '.'
+
+
+def read_ad_id(text):
+    """A phone's advertising ID, like 38400000-8cf0-11bd-b23e-10b96e40000d, typed with or without its dashes."""
+    plain = re.sub(r'[\s{}-]', '', str(text)).lower()
+    if not re.fullmatch(r'[0-9a-f]{32}', plain):
+        raise errors.Oops('That does not look like an advertising ID. It has 32 letters (a to f) and numbers, like 38400000-8cf0-11bd-b23e-10b96e40000d.')
+    if not plain.strip('0'):
+        raise errors.Oops('An advertising ID of only zeros means your phone has none: ad tracking is off, or the ID was deleted. Leave this box empty.')
+    return '-'.join((plain[:8], plain[8:12], plain[12:16], plain[16:20], plain[20:]))
 
 
 MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']

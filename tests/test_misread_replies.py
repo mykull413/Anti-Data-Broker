@@ -3,7 +3,7 @@ about where you work, a deletion still to come."""
 
 from email.message import EmailMessage
 
-from anti_data_broker import clock, dashboard, errors, formwatch, inbound, keep, records, replies, storage, tracker
+from anti_data_broker import clock, dashboard, errors, formwatch, inbound, keep, person, records, replies, storage, tracker
 
 from .support import FdbCase
 
@@ -158,6 +158,28 @@ class MisreadReplyTests(FdbCase):
         self.assertTrue(self.shown()['can_say_no'])
         row = next(r for r in dashboard.snapshot()['requests'] if r['ref'] == self.ref)
         self.assertEqual(row['status'], 'Message to Read (wants your work details)')
+
+    def test_your_ad_id_goes_only_where_it_is_asked_for_and_you_press_the_button(self):
+        self.read(NEEDS_AD_ID)
+        self.assertFalse(self.shown()['can_send_ad_id'], 'none is saved')
+        self.state['profile']['ad_id'] = '38400000-8cf0-11bd-b23e-10b96e40000d'
+        self.assertFalse(self.shown()['can_send_ad_id'], 'saved, but not ticked')
+        with self.assertRaises(errors.Oops):
+            tracker.message_read(self.state, self.ref, 'ad_id')
+        self.assertEqual((self.request['state'], self.state.get('mail', [])), ('message', []))
+        person.set_use(self.state, 'ad_id', 'letters', True)
+        self.assertTrue(self.shown()['can_send_ad_id'])
+        tracker.message_read(self.state, self.ref, 'ad_id')
+        self.assertEqual([m['label'] for m in self.state['mail']], ['answer-gives_ad_id'])
+        self.assertIn('It is 38400000-8cf0-11bd-b23e-10b96e40000d.', self.state['mail'][0]['body'])
+        self.assertIn('follow your own privacy policy', self.state['mail'][0]['body'])
+        self.assertEqual((self.request['state'], self.request.get('asks')), ('answered', None))
+        self.assertNotIn('38400000', str(self.request['log']))
+        self.state['mail'] = []  # it went out
+        self.read(NEEDS_AD_ID)  # they ask again: not sent twice, and too late to say no
+        self.assertEqual((self.shown()['can_send_ad_id'], self.shown()['can_say_no']), (False, False))
+        self.read(WORK)  # something else they ask for
+        self.assertFalse(self.shown()['can_send_ad_id'])
 
     def test_say_no_once(self):
         for text, kind, words in ((WORK, 'no_work', 'where I work'), (NEEDS_AD_ID, 'no_ad_id', 'advertising ID')):

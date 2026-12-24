@@ -33,7 +33,7 @@ Everything it saves (your details, letters, replies, logs and the encrypted app 
 
 Records from an earlier version in `%USERPROFILE%\.fuck_data_brokers` are offered for copying the first time; the old folder is kept as a backup.
 
-Options, from a command prompt in this folder: `Setup.cmd --limit 40` sets how many new letters go out per day. `Setup.cmd --at 09:00` sets the time of the daily run.
+Options, from a command prompt in this folder: `Setup.cmd --limit 40` sets how many new letters go out per run. `Setup.cmd --at 09:00` sets the time of the daily run. Without them, running Setup again keeps the times and number you chose.
 
 Your own catch-all domain (a different sending address for each broker) is still supported for those who run one. Setup asks about it only when you start it with `FDB_ADVANCED=1` set.
 
@@ -52,21 +52,28 @@ Double-click **Anti Data Broker** on your desktop. A page opens in your browser.
 
 It has a button for every command. An app password is typed in a console window of its own.
 
-### Your info and data
+### Your info and Settings
 
-The box at the top holds everything about you and how the program works. It stays closed so your details are not on screen; click it to show them. It has three parts.
+The box at the top holds everything about you and how the program works. It stays closed so your details are not on screen; click it to show them. It has four parts.
 
-**Your details**: your name, the address that sends your letters, your other email addresses, where you live, your phone number and your date of birth. Change any of them on the page, then press **Save my details**. Nothing is saved before that; **Cancel changes** puts back what was there.
+**Your details**: your name, the address that sends your letters, your other email addresses, where you live, your phone number, your date of birth and your phone's advertising ID. Change any of them on the page, then press **Save my details**. Nothing is saved before that; **Cancel changes** puts back what was there.
 
 - Where you live can be as much or as little as you like: a full street address, or just a city and state, or only your state. The street address, ZIP, phone number and date of birth are optional.
 - Tick **In letters** and **In forms** for each detail. By default, letters give only your emails and your city, state and country; forms get everything you saved. A broker may not hold your street address, phone or birthday yet, so leave them out of letters unless you want them there.
+- **Advertising ID** is optional and off for both letters and forms until you tick it. It is the code advertisers know your phone by, and some brokers of ad data can't find you without it. On Android it is in Settings, under Google, then Ads; iPhones don't show theirs. Giving it out ties that code to your name, so no first letter ever has it. With **In letters** ticked, a broker that asks for it gets a **Send My Ad ID** button in the Message Tool, and nothing goes out until you press it. With **In forms** ticked, the browser button fills it into boxes that ask for it.
 - Your name and sending address always go: brokers need them to find and answer you.
 - **Law for your letters** follows your state and country. Pick another yourself if you need to.
 - Letters not sent yet are written again whenever something here changes.
 
 **Your email addresses**: how the program reaches each one, or **Don't read it**. An address you add is not read until you choose how. One you remove is no longer read.
 
-**Program settings**: whether new versions install by themselves, whether the broker lists update by themselves, whether companies that sell work contacts are written to, and when the daily run starts and how many new letters it writes.
+**Program settings**: whether new versions install by themselves, whether the broker lists update by themselves, and whether companies that sell work contacts are written to.
+
+**Daily task**, below them:
+
+- **Enabled** turns it off or on. While it is off, no letters, reminders or answers go out and no replies are read, unless you press **Run daily task now**. Your times are kept.
+- **Run at** lists the times it starts. **+ Add time** adds one, up to 6 a day. If the PC is off at a time, the task runs when it is next on.
+- **Most new letters per run** counts for each run: 40 letters and 3 times make up to 120 a day. Several smaller runs spread your letters over the day. Email providers limit how many you may send in a day, so raise it slowly.
 
 It runs on this PC only (127.0.0.1) and needs a secret key that changes every time it starts, so no website can press its buttons. It has no window of its own. It stops by itself about 15 seconds after you close its last tab, or the browser; if a button's work is still running, it finishes that first. **Stop the dashboard** at the top of the page stops it at once. The daily run does not need it open. Clicking the shortcut while it is running just opens the page again.
 
@@ -135,6 +142,7 @@ Some brokers answer in **their own portal** and only email you that a comment or
 It stays under Messages to Read until you press one, and a later message brings it back. **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, no link is shown.
 
 Some brokers can only look you up by something you never gave them: **where you work**, or **the advertising ID of your phone**. That would tell them something new about you, so the program never sends it. They show under Messages to Read too, and you decide:
+   - **Send My Ad ID** shows when they ask for your phone's advertising ID, you saved it, and you ticked **In letters** beside it. It writes a letter that gives them the ID, only to find and delete your records.
    - **Tell Them No** writes a letter that says so, and asks them to search with the details they have or to say they hold nothing on you. It goes with the next send.
    - **I Answered Them**: you replied to their email yourself. The request waits on them again.
    - **They Have Nothing on Me** closes it.
@@ -223,7 +231,7 @@ For an app password the program needs the provider's mail servers. It knows the 
 - Many **Yahoo** accounts no longer offer them.
 - **Proton Mail** lets mail apps in only through its paid Bridge program, which you would add to Thunderbird.
 
-To change it later, use **Your email addresses** in **Your info and data** on the dashboard, or a command prompt in this folder:
+To change it later, use **Your email addresses** in **Your info and Settings** on the dashboard, or a command prompt in this folder:
 
 ```powershell
 .\Setup.cmd mailbox
@@ -247,9 +255,9 @@ Setup can read those addresses too, each with its own app password or through Th
 
 - A **"confirm your email"** reply shows under **Confirmations**. For three days after you open or submit a form, the program looks for this mail from any sender, as many brokers have another company run their form. It counts only when it names that broker. The [Email Confirmation Tool](#email-confirmation-tool) takes you through them. The program never clicks links itself. A link that goes somewhere other than the broker's own site, or the privacy-form service it uses, is not kept.
 - A **"your data is deleted"** or **"we have nothing on you"** reply updates the request, as with letters.
-- **Your email addresses**, in **Your info and data** on the dashboard, shows when each was last read, or what went wrong.
+- **Your email addresses**, in **Your info and Settings** on the dashboard, shows when each was last read, or what went wrong.
 
-To add one later, press **+ New email** beside **Other email addresses**, in **Your info and data** on the dashboard, type it and press **Save my details**. To read one with an app password without adding it to your details, from a command prompt in this folder:
+To add one later, press **+ New email** beside **Other email addresses**, in **Your info and Settings** on the dashboard, type it and press **Save my details**. To read one with an app password without adding it to your details, from a command prompt in this folder:
 
 ```powershell
 .\Setup.cmd readers add you@example.com
@@ -301,7 +309,7 @@ New versions come from the project's GitHub releases. In the dashboard:
 
 - **Check for updates**, under Help and updates, gets the newest lists (brokers, and the other companies that may hold your data), then looks for a newer version of the program and installs it. Installing changes only the program: your details, letters and replies in the `data` folder are never touched, and the old program is kept in `data\updates` in case it is needed.
 - **Update broker lists**, beside it, gets the newest lists only. The program stays as it is.
-- **Auto update**, in Your info and data under Program settings, sets what the daily run does. On, it installs a newer version by itself. Off (the start), it only looks, and Status shows "Out of date!" when one is out.
+- **Auto update**, in Your info and Settings under Program settings, sets what the daily run does. On, it installs a newer version by itself. Off (the start), it only looks, and Status shows "Out of date!" when one is out.
 - **Auto update - broker lists**, just below it, sets whether the daily run gets the newest broker lists first. Off, your lists stay as they are until you press **Update broker lists** or **Check for updates**.
 
 **Get help**, in the same place, opens the project's [Issues page](https://github.com/mykull413/Anti-Data-Broker/issues) on GitHub, to report a problem or ask a question. The page is public, so leave out your personal details.

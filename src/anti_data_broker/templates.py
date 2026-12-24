@@ -56,6 +56,7 @@ ANSWERS = {
     'site_blocked': 'You have directed this request to your web form, but your website blocks me, so I cannot reach it. I made this request in writing to the address you publish for privacy matters. Please act on it using the details in my original request and the information you hold. If you will not act on it, reply saying so.',
     'no_work': 'You have asked where I work, or for a work email address. I do not agree to share that. Please search with the details in my original request and act on what you find. If they match nothing you hold, please reply saying so. Please follow your own privacy policy in handling this request.',
     'no_ad_id': 'You have asked for the advertising ID of my device. I do not agree to share it. Please search with the details in my original request and act on what you find. If they match nothing you hold, please reply saying so. Please follow your own privacy policy in handling this request.',
+    'gives_ad_id': 'You have asked for the advertising ID of my device. It is {ad_id}. I give it only so that you can find and delete the records tied to it. Please do not add it to your records, link it to my name or email address, or share it. Please act on my original request for every record you hold under it, and confirm when it is done. Please follow your own privacy policy in handling this request.',
     'wants_details': 'You have asked for more details. The details in my original request are the ones I am providing. Please act on them, or reply stating which single further detail is strictly necessary and why.',
     'refused': 'You have declined this request. Please act on it at least as a request to stop publishing, selling and sharing the personal information that matches the details I provided. If you will not, reply stating the specific legal requirement you rely on.',
 }
@@ -68,7 +69,7 @@ NO_ADDRESS = ('You have asked for my full street address. I do not agree to give
 
 def answer_letter(profile, broker, law, request, kind, address=False):
     """`address`: what they ask for is your street address, which you chose not to put in letters, so the answer says no to that."""
-    parts = ['To the privacy contact at ' + broker['name'] + ',', '', 'This concerns my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '.', '', NO_ADDRESS if address else ANSWERS[kind]]
+    parts = ['To the privacy contact at ' + broker['name'] + ',', '', 'This concerns my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '.', '', NO_ADDRESS if address else ANSWERS[kind].replace('{ad_id}', profile.get('ad_id', ''))]
     if law == 'ccpa' and kind in ('wants_id', 'refused'):
         parts += ['', CCPA_OPT_OUT]
     return 'Re: ' + request['subject'], '\n'.join(parts + ['', profile['name']])

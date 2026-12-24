@@ -33,6 +33,17 @@ class PlanTest(FdbCase):
         got, left = self.both([field(0, 'IP address', required=True)], home)
         self.assertIn('IP address', left[0], 'one they insist on is left for you to decide')
 
+    def test_an_advertising_id_goes_in_its_own_box_only_when_ticked(self):
+        mine = dict(PROFILE, phone='555 010 0199', ad_id='38400000-8cf0-11bd-b23e-10b96e40000d')
+        labels = ['Mobile advertising ID', 'Mobile Ad ID (MAID)', 'IDFA / GAID', 'Device advertising identifier', 'Mobile Device ID', 'Advertising ID', 'mobileAdId']
+        fields = [field(n, label) for n, label in enumerate(labels)] + [
+            field(10, 'Mobile phone number'), field(11, 'Email address or advertising ID'), field(12, 'Describe your request, with your advertising ID if you know it', tag='textarea', type='textarea')]
+        others = {10: '555 010 0199', 11: 'avery@example.com', 12: 'the letter'}
+        got, left = self.steps(fields, mine)
+        self.assertEqual({i: s['value'] for i, s in got.items()}, others)
+        got, left = self.both(fields[:-1], dict(mine, uses={'ad_id': {'forms': True}}))
+        self.assertEqual({i: s['value'] for i, s in got.items()}, {**dict.fromkeys(range(7), mine['ad_id']), 10: others[10], 11: others[11]})
+
     def test_fills_only_what_a_letter_gives(self):
         got, left = self.steps([field(0, 'First Name'), field(1, 'Last Name'), field(2, 'Email address', type='email'), field(3, 'City'),
                                 field(4, 'State', tag='select', options=['Select...', 'Ohio', 'Oregon']), field(5, 'Country', tag='select', options=['Canada', 'United States'])])

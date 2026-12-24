@@ -36,7 +36,7 @@ def saved_servers(profile):
     return saved if saved.get('for') == str(profile.get('email', '')).strip().lower() else {}
 
 
-USE_THUNDERBIRD = 'Choose the Mozilla Thunderbird Add-on for this address instead: on the dashboard, in "Your info and data", or with the command "mailbox".'
+USE_THUNDERBIRD = 'Choose the Mozilla Thunderbird Add-on for this address instead: on the dashboard, in "Your info and Settings", or with the command "mailbox".'
 
 
 def smtp_host(profile):

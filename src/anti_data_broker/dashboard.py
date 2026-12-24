@@ -53,7 +53,7 @@ COMMANDS = {
     'formlink': {'ref': REF, 'url': TEXT}, 'newemail': {'ref': REF, 'address': TEXT},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
     'mailbox': {'address': TEXT, 'how': TEXT},
-    'details': {}, 'schedule': {'at': TEXT, 'limit': INT},
+    'details': {}, 'schedule': {'at': TEXT, 'limit': INT, 'switch': TEXT},
 }
 WINDOWS = {'setup': ['setup'], 'menu': [], 'mailbox': ['mailbox']}  # these need you at the keyboard
 
@@ -97,8 +97,10 @@ def arguments(command, given):
             raise errors.Oops('Choose one of your addresses and how to reach it.')
         return ['mailbox', value['address'], value['how']]
     if command == 'schedule':
-        if not re.fullmatch(r'\d\d:\d\d', value.get('at', '')) or 'limit' not in value:
-            raise errors.Oops('Give the time and the most new letters a day.')
+        if value.get('switch') in ('on', 'off'):
+            return ['schedule', value['switch']]
+        if not re.fullmatch(r'\d\d:\d\d(?:,\d\d:\d\d)*', value.get('at', '')) or 'limit' not in value:
+            raise errors.Oops('Give the times and the most new letters per run.')
         return ['schedule', value['at'], value['limit']]
     if command == 'update':
         if value.get('switch', '') not in ('', 'check', 'on', 'off', 'lists-on', 'lists-off'):
@@ -361,8 +363,13 @@ def next_run():
             break
     else:
         return 'No daily task. Run Setup to create one.'
-    lines = dict(line.split(':', 1) for line in found.stdout.splitlines() if ':' in line)
+    lines = {}
+    for line in found.stdout.splitlines():  # a task with several times is listed once for each: the first one is the next
+        if ':' in line:
+            lines.setdefault(*line.split(':', 1))
     status = lines.get('Status', '').strip()
+    if status == 'Disabled':
+        return 'Off. Turn it on in the dashboard, under Your info and Settings.'
     return (lines.get('Next Run Time', '').strip() + (' (' + status + ')' if status and status != 'Ready' else '')).strip()
 
 
@@ -403,7 +410,7 @@ def copy_values(profile):
     pairs = [('Full name', values['name']), ('First', values['first']), ('Middle', middle), ('Last', values['last'])]
     pairs += [('Email' if n == 0 else 'Email ' + str(n + 1), e) for n, e in enumerate(person.lookup_emails(person.used_in(profile, 'forms')))]
     pairs += [('Street', values['street address']), ('City', values['city']), ('State', values['region']), ('ZIP', values['postal code']),
-              ('Country', values['country']), ('Phone', values['phone number']), ('Birthday', values['date of birth'])]
+              ('Country', values['country']), ('Phone', values['phone number']), ('Birthday', values['date of birth']), ('Advertising ID', values['advertising ID'])]
     return [[label, value] for label, value in pairs if value]
 
 
@@ -513,11 +520,11 @@ def broker_statuses(state, latest):
         elif broker.get('same_as'):
             status, kind, note = 'Covered by Another', 'skip', 'The same company as ' + (state['brokers'].get(broker['same_as']) or {}).get('name', 'another on the list') + ': your request to that one covers it.'
         elif roster.turned_off(state, broker) == 'business':
-            status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; to turn them back on, open Your info and data and look under Program settings.'
+            status, kind, note = 'Work Contacts: Off', 'skip', 'It sells the contact details of people at work. You turned these off; to turn them back on, open Your info and Settings and look under Program settings.'
         elif roster.turned_off(state, broker) == 'registered' and (not profile.get('place') or laws.covers(broker.get('only'), profile['place'])):
-            status, kind, note = 'Not Registered: Off', 'skip', 'It is on no government registry of data brokers, and you chose to write only to those that are. To change that, open Your info and data and look under Program settings.'
+            status, kind, note = 'Not Registered: Off', 'skip', 'It is on no government registry of data brokers, and you chose to write only to those that are. To change that, open Your info and Settings and look under Program settings.'
         elif profile.get('place') and not laws.covers(broker.get('only'), profile['place']):
-            status, kind, note = "Doesn't Collect Data on You", 'skip', 'It works only in places other than the one you chose in Your info and data.'
+            status, kind, note = "Doesn't Collect Data on You", 'skip', 'It works only in places other than the one you chose in Your info and Settings.'
         elif broker.get('email'):
             status, kind, note = 'Not Written to Yet', 'todo', 'The daily run writes to it soon, 40 a day.'
         elif addresses.form_url(broker):
@@ -568,7 +575,7 @@ def message_queue(state, rows):
         request = state['requests'][row['ref']]
         mails = [r for r in request.get('replies') or [] if r.get('kind') == (request.get('asks') or ('log_in' if request.get('log_in') else 'new_message'))]
         mail = mails[-1] if mails else {}
-        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': request.get('message_link', ''), 'log_in': bool(request.get('log_in')), 'asks': records.ASKS.get(request.get('asks'), ''), 'can_say_no': tracker.can_say_no(state, request), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
+        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': request.get('message_link', ''), 'log_in': bool(request.get('log_in')), 'asks': records.ASKS.get(request.get('asks'), ''), 'can_say_no': tracker.can_say_no(state, request), 'can_send_ad_id': tracker.can_send_ad_id(state, request), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', '')})
     out.sort(key=lambda e: (e['at'], e['company'].lower()))
     return out
@@ -958,7 +965,7 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
 <main>
 <section style="display:grid;gap:18px;align-content:start">
   <div class="card" id="updated" hidden><b>Anti Data Broker was updated.</b> Restart the dashboard to use the new version. <button class="primary" onclick="restartIt()">Restart the dashboard</button></div>
-  <details class="card" id="infobox"><summary style="cursor:pointer"><h2 style="margin:0;display:inline">Your info and data</h2> <span class="muted small hint">(click to show)</span></summary>
+  <details class="card" id="infobox"><summary style="cursor:pointer"><h2 style="margin:0;display:inline">Your info and Settings</h2> <span class="muted small hint">(click to show)</span></summary>
     <h3>Your details</h3>
     <div class="muted small" style="margin:4px 0 8px">Saved on this computer only. Change anything here, then press Save my details. Leave a box empty to not save that detail; just your state is fine. Tick where each one is used: in the letters brokers are sent, and in the forms the browser button fills in. Your name and sending address always go: brokers need them to find and answer you.</div>
     <table id="info"></table>
@@ -971,9 +978,14 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
     <div class="row"><label title="Off: your broker lists stay as they are until you press Update broker lists or Check for updates"><input type="checkbox" id="setlists" onchange="go('update',{switch:this.checked?'lists-on':'lists-off'})"> Auto update - broker lists</label></div>
     <div class="row"><label title="On: companies that sell work contacts get your letters too"><input type="checkbox" id="setwork" onchange="go('business',{switch:this.checked?'on':'off'})"> Write to work-contact brokers</label></div>
     <div class="row"><label title="On: only brokers on a government registry get new letters. Brokers people reported, such as many people-search sites, are left out. The ones you added yourself always get one"><input type="checkbox" id="setreg" onchange="regOnly(this)"> Write to registered brokers only</label></div>
-    <div class="row" id="dailyrow" hidden><label for="dt">Daily run at</label><input type="time" id="dt" oninput="dailyEdited=true;dailySay()"><label for="dm">Most new letters a day</label><input class="num" id="dm" oninput="dailyEdited=true;dailySay()"><button id="dsave" onclick="saveDaily()" disabled>Save</button></div>
+    <div id="dailyrow" hidden><h3>Daily task</h3>
+    <div class="row"><label title="Off: Windows does not start it. Its times are kept for when you turn it on again"><input type="checkbox" id="don" onchange="switchDaily(this)"> Enabled</label></div>
+    <div class="muted small" id="doffnote" hidden>It is off: no letters, reminders or answers go out and no replies are read, unless you press Run daily task now.</div>
+    <div class="row" style="align-items:flex-start"><span>Run at</span><div id="dtimes"></div></div>
+    <div class="row"><label for="dm">Most new letters per run</label><input class="num" id="dm" oninput="dailyEdited=true;dailySay()"><button id="dsave" onclick="saveDaily()" disabled>Save</button><button id="ddrop" onclick="dailyEdited=false;settingsBox()" disabled>Cancel changes</button></div>
+    <div class="muted small" id="dtotal"></div></div>
     <div class="muted small" id="dailynone" hidden>No daily run is set up. Run Setup.cmd to create one.</div></details>
-  <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><pre class="out" id="log"></pre></div>
+  <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><div class="row" id="dailyoff" hidden><b style="color:var(--warn)">The daily task is off.</b> <button onclick="go('schedule',{switch:'on'})">Turn it on</button></div><pre class="out" id="log"></pre></div>
   <div class="tiles" id="tiles"></div>
   <div class="card" id="formsbox" hidden>
     <div class="bar"><h2 style="margin:0;flex:1">Form Submission Tool <span class="muted" id="fcount"></span></h2>
@@ -1340,7 +1352,7 @@ function queue(){
 }
 const SAID=[['done','They deleted my data','their message says your data is deleted? This closes the request.'],['no_record','They have nothing on me','their message says they hold nothing on you? This closes the request.'],
   ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it',''],['each','They want one form per email','fill in their form once for each of your email addresses? They come up in Forms, one at a time.'],['closed','They closed it, ask again','start over? Their form goes back in Forms, or your letter is written again if you wrote to them by email.']];
-const ASKED=[['no','Tell Them No','write a letter that says no? It asks them to search with the details they already have, or to say they hold nothing on you.'],['answered','I Answered Them',''],
+const ASKED=[['no','Tell Them No','write a letter that says no? It asks them to search with the details they already have, or to say they hold nothing on you.'],['ad_id','Send My Ad ID','send them your advertising ID? It ties your phone to your name. The letter asks them to use it only to delete what they hold under it.'],['answered','I Answered Them',''],
   ['no_record','They Have Nothing on Me','close this as holding nothing on you?'],['refuses','They Refuse','they will not go on without it? This marks them as Refused to Delete, and nothing more is sent to them.']];
 function messages(){
   $('messagebox').hidden=filter!=='message';
@@ -1357,14 +1369,14 @@ function messages(){
   about('Sent to',e.mailbox);about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
   if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
   else if(!e.asks)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
-  if(e.asks)box.append(el('div',{style:'margin:8px 0'},el('b',{textContent:'They ask for '+e.asks+'.'})),el('div',{className:'small',textContent:'That tells them something new about you, so nothing was sent. View their email first, then pick one. If you want them to have it, reply to their email yourself, then press I Answered Them.'}));
+  if(e.asks)box.append(el('div',{style:'margin:8px 0'},el('b',{textContent:'They ask for '+e.asks+'.'})),el('div',{className:'small',textContent:'That tells them something new about you, so nothing was sent. View their email first, then pick one. '+(e.can_send_ad_id?'Send My Ad ID gives them the one you saved.':'If you want them to have it, reply to their email yourself, then press I Answered Them.')}));
   const row=el('div',{className:'row'});
   if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:e.log_in?'Open Their Website':'Open Their Portal'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
   if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);messages()};row.append(skip);
   if(e.log_in)box.append(el('div',{className:'small',style:'margin:4px 0',textContent:'They only delete it when you ask from inside your account with them. Open their website, log in and ask there; their email says where. Then press "They asked me something, and I answered".'}));
   const said=el('div',{className:'row'},el('span',{className:'muted small',textContent:e.asks?'What do you want to do?':'What did it say?'}));
-  for(const [k,label,ask] of e.asks?ASKED.filter(([k])=>k==='no'?e.can_say_no:k==='refuses'?!e.can_say_no:true):SAID){const b=el('button',{textContent:label});b.onclick=()=>{move();go('message',{ref:e.ref,said:k},ask&&e.company+': '+ask)};said.append(b)}
+  for(const [k,label,ask] of e.asks?ASKED.filter(([k])=>k==='no'?e.can_say_no:k==='ad_id'?e.can_send_ad_id:k==='refuses'?!e.can_say_no:true):SAID){const b=el('button',{textContent:label});b.onclick=()=>{move();go('message',{ref:e.ref,said:k},ask&&e.company+': '+ask)};said.append(b)}
   box.append(row,said);
 }
 // The addresses in a text of our own, as links.
@@ -1489,7 +1501,7 @@ function wrongMenu(e){
 // Your details are typed on the page itself. Its rows are made once and only refilled, and never a box you changed: the
 // page draws itself again whenever a reply comes in, which must not wipe what you are typing.
 let edits={},rowsMade=false,dailyEdited=false;
-const HINTS={birthday:'Like 04/23/1980 or April 23 1980',street:'With any apartment number',alias_domain:'Like optout.example.com'};
+const HINTS={birthday:'Like 04/23/1980 or April 23 1980',ad_id:'Optional',street:'With any apartment number',alias_domain:'Like optout.example.com'};
 const field=key=>$('d-'+key);
 // Your other addresses, one to a line. To the rest of the page it is one box, whose value is the addresses with commas between.
 function mailLines(id){
@@ -1521,7 +1533,8 @@ function infoBox(){
       const tick=where=>{if(d.fixed)return el('td',{className:'muted small',textContent:'always'});
         const c=el('input',{type:'checkbox',id:'u-'+where+'-'+d.key});c.setAttribute('aria-label',d.label+(where==='letters'?' in letters':' in forms'));
         c.onchange=()=>go('use',{detail:d.key,where,on:c.checked?'on':'off'});return el('td',{},c)};
-      t.append(el('tr',{},name,el('td',{},box),tick('letters'),tick('forms')))}
+      t.append(el('tr',{},name,el('td',{},box),tick('letters'),tick('forms')));
+      if(d.key==='ad_id')t.append(el('tr',{},el('td',{}),el('td',{colSpan:3,className:'muted small',textContent:"The code advertisers know your phone by. Only for brokers that sell ad data and can't find you without it. Android: Settings, Google, Ads (or search Settings for advertising ID). iPhones don't show theirs. Tick In letters to get a Send My Ad ID button when a broker asks for it: it is never sent by itself, and no first letter has it. Tick In forms to fill it into forms that ask for it."})))}
     if(!data.profile.name)$('infobox').open=true}
   for(const d of list){const box=field(d.key);if(!box)continue;
     if(!(d.key in edits)){if(d.check)box.checked=d.value;else if(box.value!==d.value)box.value=d.value}
@@ -1549,11 +1562,30 @@ function settingsBox(){
   const help=data.update.help;$('gethelp').hidden=$('helpnote').hidden=!help;if(help)$('gethelp').href=help;
   $('setauto').checked=data.update.auto;$('setlists').checked=data.update.lists;$('setwork').checked=data.brokers.business;$('setreg').checked=data.brokers.registered;
   $('dailyrow').hidden=!data.daily;$('dailynone').hidden=!!data.daily||!data.daily_looked;
-  if(data.daily&&!dailyEdited){$('dt').value=data.daily.at;$('dm').value=data.daily.limit}
+  $('dailyoff').hidden=$('doffnote').hidden=!data.daily||data.daily.on;$('don').checked=!!data.daily&&data.daily.on;
+  if(data.daily&&!dailyEdited){dailyTimes(data.daily.times);$('dm').value=data.daily.limit}
   dailySay();
 }
-function dailySay(){$('dsave').disabled=!data.daily||!v('dt')||!/^\d+$/.test(v('dm'))||v('dt')===data.daily.at&&+v('dm')===data.daily.limit}
-async function saveDaily(){const r=await go('schedule',{at:v('dt'),limit:v('dm')});if(r&&!r.code){dailyEdited=false;settingsBox()}}
+// One line for each time of day the task runs, with Remove, and + Add time below them.
+function dailyTimes(times){
+  const box=$('dtimes');box.innerHTML='';
+  const edited=()=>{dailyEdited=true;dailySay()};
+  times.forEach((t,n)=>{const i=el('input',{type:'time',value:t});i.setAttribute('aria-label','Time '+(n+1));i.oninput=edited;
+    const off=el('button',{type:'button',textContent:'Remove',title:times.length<2?'The task needs one time. To stop it, untick the box above':'',disabled:times.length<2});
+    off.onclick=()=>{dailyTimes(timesTyped().filter((x,at)=>at!==n));edited()};box.append(el('div',{className:'mailline'},i,off))});
+  const more=el('button',{type:'button',textContent:'+ Add time',disabled:times.length>=%MOST_TIMES%,title:times.length>=%MOST_TIMES%?'%MOST_TIMES% times a day is the most':''});
+  more.onclick=()=>{dailyTimes([...timesTyped(),'']);edited();[...box.querySelectorAll('input')].pop().focus()};box.append(more)}
+function timesTyped(){return [...$('dtimes').querySelectorAll('input')].map(i=>i.value)}
+function dailySay(){
+  const times=timesTyped(),n=v('dm'),set=[...new Set(times)].sort(),fine=/^[1-9]\d*$/.test(n)&&+n<=500,d=data.daily,twice=set.length<times.length&&!times.includes('');
+  const same=!!d&&set.join()===d.times.join()&&set.length===times.length&&+n===d.limit;
+  $('dsave').disabled=!d||!fine||times.includes('')||twice||same;$('ddrop').disabled=!d||same;
+  $('dtotal').textContent=times.includes('')?'Pick a time for each line.':twice?'The same time is there twice.':!fine?'The most new letters per run is a number from 1 to 500.':
+    times.length>1?'Up to '+n*times.length+' new letters a day: '+times.length+' runs of '+n+'. Email providers limit how many you may send in a day.':''}
+async function saveDaily(){const r=await go('schedule',{at:timesTyped().join(','),limit:v('dm')});if(r&&!r.code){dailyEdited=false;settingsBox()}}
+async function switchDaily(box){
+  if(!box.checked&&!confirm('Turn the daily task off?\n\nNo letters, reminders or answers go out and no replies are read until you turn it on again, or press Run daily task now. Its times are kept.')){box.checked=true;return}
+  const r=await go('schedule',{switch:box.checked?'on':'off'});if(!r||r.code)settingsBox()}
 $('bm').onclick=e=>{e.preventDefault();$('out').textContent='Drag the Fill this form button to your bookmarks bar, then click it there when a broker form is open.'};
 $('q').oninput=()=>data&&rows();$('f').onchange=e=>{filter=e.target.value;load()};
 // The daily run and Thunderbird change things while the page is open. A small look every few seconds says whether
@@ -1573,4 +1605,4 @@ document.addEventListener('visibilitychange',look);
 function hold(){if(!$('who'))return;const s=new WebSocket('ws://'+location.host+'/api/tab?t='+encodeURIComponent(KEY));s.onclose=()=>setTimeout(hold,2000)}
 hold();
 load();const looker=setInterval(look,5000);
-</script></body></html>'''.replace('%SETTABLE%', json.dumps(manage.STATUSES))
+</script></body></html>'''.replace('%SETTABLE%', json.dumps(manage.STATUSES)).replace('%MOST_TIMES%', str(winsys.MOST_TIMES))

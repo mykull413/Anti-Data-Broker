@@ -39,12 +39,12 @@ class PlaceTests(FdbCase):
 
 class TaskTests(unittest.TestCase):
     def test_the_task_is_valid_xml_with_the_command_and_settings(self):
-        xml = winsys.task_xml('C:/A & B/python/pythonw.exe', '"C:/A & B/app/anti_data_broker.py" daily --limit 40', 'C:/A & B/app', '09:30', 'Sends <letters>')
+        xml = winsys.task_xml('C:/A & B/python/pythonw.exe', '"C:/A & B/app/anti_data_broker.py" daily --limit 40', 'C:/A & B/app', ['09:30', '18:00'], 'Sends <letters>')
         root = ET.fromstring(xml.split('\n', 1)[1])
         ns = {'t': 'http://schemas.microsoft.com/windows/2004/02/mit/task'}
         self.assertEqual(root.find('.//t:Command', ns).text, 'C:/A & B/python/pythonw.exe')
         self.assertIn('daily --limit 40', root.find('.//t:Arguments', ns).text)
-        self.assertEqual(root.find('.//t:StartBoundary', ns).text, '2026-01-01T09:30:00')
+        self.assertEqual([at.text for at in root.findall('.//t:StartBoundary', ns)], ['2026-01-01T09:30:00', '2026-01-01T18:00:00'])
         self.assertEqual(root.find('.//t:StartWhenAvailable', ns).text, 'true')
 
     def test_the_program_runs_the_launcher_windowless(self):

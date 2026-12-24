@@ -731,8 +731,9 @@ def bookmark_patterns():
 
 
 def more_values(profile):
-    """A street address, ZIP, phone number and date of birth, for the boxes that ask for them, if you saved them for forms."""
+    """A street address, ZIP, phone number, advertising ID and date of birth, for the boxes that ask for them, if you saved them for forms."""
     return {'street address': profile.get('street', ''), 'postal code': profile.get('postcode', ''), 'phone number': profile.get('phone', ''),
+            'advertising ID': profile.get('ad_id', ''),
             'date of birth': person.birthday_as(profile, 'local'),
             'birth': {how: person.birthday_as(profile, how) for how in ('iso', 'mdy', 'dmy')} if profile.get('birthday') else {}}
 

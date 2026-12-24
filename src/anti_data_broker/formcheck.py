@@ -28,6 +28,8 @@ GOOGLE_FORM_ID = re.compile(r'https://docs\.google\.com/forms/d/(?:e/)?([A-Za-z0
 
 # What a field asks for, read from its label. The first match wins, so "Email address" is an email, not an address.
 ASKS = [
+    # Ahead of the phone number: "Mobile advertising ID" is not one. A box that takes an email address or your request too is that.
+    ('advertising ID', r'^(?!.*(?:e-?mail|\bname\b|phone number|request|details|describe|comment|message)).*(?:\b(?:advertis(?:ing|er|ement) ?(?:id|identifier)s?|ad[ -]?ids?|mobile (?:device )?(?:id|identifier)s?|gaid|aaid|idfa|maids?)\b|(?:advertising|mobilead)id(?:entifier)?\b)'),
     ('identity document', r'\b(?:government|passport|driver.?s?.licen[cs]e|national.?id|identity (?:document|card|number)|photo id|id (?:card|document|file)|social security|ssn|uniqueid|sin|in?dentification)\b|nationalid'),
     ('photo of you', r'\b(?:photo|photograph|selfie|picture|image of your face)\b'),
     ('date of birth', r'\b(?:(?:date|year) of birth|birth ?(?:date|year)|birthday|dob)\b|dateofbirth'),

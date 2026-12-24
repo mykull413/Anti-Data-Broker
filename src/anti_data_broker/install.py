@@ -33,8 +33,9 @@ def policy_notice():
             '  Read it here: ' + where)
 
 
-def install(limit=40, at='09:00'):
-    """The guided setup. Returns 0 when it finished, 1 when it stopped."""
+def install(limit=None, at=None):
+    """The guided setup. Returns 0 when it finished, 1 when it stopped. A daily run already there keeps the times and the
+    number of letters you gave it, unless `limit` or `at` say otherwise."""
     from . import cli  # cli imports this module
     top = storage.install_folder() or winsys.launcher().parent
     print('\n  ' + winsys.APP_NAME + '\n  Asks data brokers to delete what they hold about you, and keeps after them until they do.\n'
@@ -76,7 +77,7 @@ def install(limit=40, at='09:00'):
     if done == 'thunderbird':
         print(main + ' sends and reads through Thunderbird. Setting that up is step 4.')
     elif not done:
-        print('To change it later, run Setup.cmd again, or use "Your info and data" on the dashboard.')
+        print('To change it later, run Setup.cmd again, or use "Your info and Settings" on the dashboard.')
 
     heading('3. Replies at your other addresses (read only)')
     other_addresses()
@@ -85,11 +86,13 @@ def install(limit=40, at='09:00'):
     thunderbird_step()
 
     heading('5. Daily run')
-    print('Every day at ' + at + ' it writes up to ' + str(limit) + ' new letters, sends them, reads replies and chases late brokers.\n'
+    had = winsys.daily_run() or {}
+    limit, times = limit or had.get('limit', 40), [at] if at else had.get('times', ['09:00'])
+    print('Every day at ' + ', '.join(times) + ' it writes up to ' + str(limit) + ' new letters, sends them, reads replies and chases late brokers.\n'
           'The PC needs to be on, or it runs when it next is. Logs go to ' + str(storage.home() / 'logs'))
     if ask('Set up the daily run?'):
         try:
-            name = winsys.make_task(limit, at)
+            name = winsys.make_task(limit, times)
             print('Done. It shows in Task Scheduler as "' + name + '".')
         except errors.Oops as problem:
             print(problem)

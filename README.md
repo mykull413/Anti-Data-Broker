@@ -27,9 +27,11 @@ Setup asks for your name, your email addresses and where you live, asks how to r
 The daily run, in the background with no window:
 
 - refreshes the broker list from the official registries
-- writes and sends the next batch of letters (40 a day unless you change it)
+- writes and sends the next batch of letters (up to 40 each run unless you change it)
 - reads the replies, works out what each one means, and answers the ones that need it
 - sends reminders, then a final notice, to brokers past their legal deadline
+
+It runs once a day at 9:00 AM to begin with. In the dashboard, under **Your info and Settings**, you can turn it off, change the time, or have it run up to 6 times a day.
 
 ## The dashboard
 
@@ -38,7 +40,7 @@ The desktop shortcut opens it in your browser. It runs only on your PC and no we
 - **Every request** with where it stands, its dates, its full history, and a View button for every letter and reply.
 - **Totals at the top.** Click one, such as Waiting on you or Past their deadline, to see just those.
 - **Tools** to run the daily task now, write and send letters, check your inboxes, and see a plain-language **Status** report.
-- **Your info and data**: change your details, email addresses and settings, with a tick box for each detail: what goes in letters, and what goes in forms.
+- **Your info and Settings**: change your details, email addresses and settings, with a tick box for each detail: what goes in letters, and what goes in forms.
 - **User log**: your last 10 actions, or all 30 it keeps, with **Undo**.
 
 ## Brokers that only take forms
@@ -147,7 +149,7 @@ The broker list comes from US registries, because the US is where brokers are ma
 
 About 900 companies (over 1,600 entries, since many companies register in more than one state), from the official data broker registries of [California](https://cppa.ca.gov/data_broker_registry/), [Oregon](https://dfr.oregon.gov/business/licensing/data-broker-registry) and [Texas](https://texas-sos.appianportalsgov.com/data-broker-registry), plus reviewed reports of brokers on no registry. A company registered in more than one place is written to once. You can add any broker yourself from the dashboard.
 
-To write only to the brokers on a registry, tick **Write to registered brokers only** in the dashboard, under Your info and data. It is off by default, because the reported brokers include many people-search sites. If you live outside the US, leave it off: the registries list the brokers that signed up with US states, not the ones where you live.
+To write only to the brokers on a registry, tick **Write to registered brokers only** in the dashboard, under Your info and Settings. It is off by default, because the reported brokers include many people-search sites. If you live outside the US, leave it off: the registries list the brokers that signed up with US states, not the ones where you live.
 
 The lists are in [src/anti_data_broker/data](src/anti_data_broker/data): `brokers.json` (the registries), `more_brokers.json` (reported brokers and corrections, such as dead addresses), `our_brokers.json` (the same, for the ones this project adds itself) and `platforms.json` (companies that are not data brokers, see below). Each daily run checks them here and downloads any that changed, so a fix reaches everyone the next day without a new release. Every list is checked against the checksum in `index.json` before it is used, and the copy that came with the program is kept if anything is wrong.
 

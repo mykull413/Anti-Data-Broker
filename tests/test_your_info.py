@@ -196,17 +196,48 @@ class EditOnTheDashboardTest(FdbCase):
             commands.do_mailbox(self.state, 'avery@example.com', 'none')
 
     def test_the_daily_run_is_changed_only_where_there_is_one(self):
-        self.assertEqual(dashboard.arguments('schedule', {'at': '17:30', 'limit': 25}), ['schedule', '17:30', '25'])
-        with mock.patch.object(winsys, 'make_task') as made, contextlib.redirect_stdout(io.StringIO()):
+        for given, line in (({'at': '17:30', 'limit': 25}, ['17:30', '25']), ({'at': '09:00,17:30', 'limit': 25}, ['09:00,17:30', '25']), ({'switch': 'off'}, ['off'])):
+            self.assertEqual(dashboard.arguments('schedule', given), ['schedule'] + line)
+        for given in ({'at': '--help', 'limit': 5}, {'at': '09:00,', 'limit': 5}, {'switch': 'maybe'}):
+            with self.assertRaises(errors.Oops):
+                dashboard.arguments('schedule', given)
+        said = io.StringIO()
+        with mock.patch.object(winsys, 'make_task') as made, contextlib.redirect_stdout(said):
             with mock.patch.object(winsys, 'daily_run', return_value=None), self.assertRaises(errors.Oops):
                 commands.do_schedule('17:30', 25)
-            with mock.patch.object(winsys, 'daily_run', return_value={'at': '09:00', 'limit': 40}):
-                for at, limit in (('25:00', 5), ('9', 5), ('09:00', 0)):
+            with mock.patch.object(winsys, 'daily_run', return_value={'times': ['09:00', '12:00'], 'limit': 40, 'on': True}):
+                for at, limit in (('25:00', 5), ('9', 5), ('09:00', 0), ('', 5), ('09:00,x', 5), (','.join('0' + str(n) + ':00' for n in range(7)), 5)):
                     with self.assertRaises(errors.Oops):
                         commands.do_schedule(at, limit)
                 made.assert_not_called()
-                commands.do_schedule('17:30', 25)
-        made.assert_called_once_with(25, '17:30')
-        xml = winsys.task_xml('pythonw.exe', 'x daily --limit 25', 'C:/A', '17:30')
-        with mock.patch.object(winsys, 'my_tasks', return_value=['t']), mock.patch.object(winsys, 'schtasks', return_value=mock.Mock(stdout=xml)), mock.patch.object(winsys.os, 'name', 'nt'):
-            self.assertEqual(winsys.daily_run(), {'at': '17:30', 'limit': 25})
+                commands.do_schedule('17:30,08:00,17:30', 25)
+                commands.do_schedule('off')
+            with mock.patch.object(winsys, 'daily_run', return_value={'times': ['09:00', '12:00'], 'limit': 40, 'on': False}):
+                commands.do_schedule('10:00', 30)  # new times do not turn it on
+                commands.do_schedule('on')
+        self.assertEqual([call.args for call in made.call_args_list], [(25, ['08:00', '17:30'], True), (40, ['09:00', '12:00'], False), (30, ['10:00'], False), (40, ['09:00', '12:00'], True)])
+        self.assertIn('up to 50 a day', said.getvalue())
+
+    def test_the_task_windows_keeps_says_its_times_and_whether_it_is_on(self):
+        for times, on in ((['17:30'], True), (['09:00', '13:00', '18:00'], True), (['09:00', '18:00'], False)):
+            xml = winsys.task_xml('pythonw.exe', 'x daily --limit 25', 'C:/A', times, on=on)
+            for shown in [xml] + [xml.replace('<Enabled>true</Enabled>', '')] * on:  # Windows leaves out what is as usual
+                with mock.patch.object(winsys, 'my_tasks', return_value=['t']), mock.patch.object(winsys, 'schtasks', return_value=mock.Mock(stdout=shown)), mock.patch.object(winsys.os, 'name', 'nt'):
+                    self.assertEqual(winsys.daily_run(), {'times': times, 'limit': 25, 'on': on})
+
+    def test_an_advertising_id_is_off_until_you_choose(self):
+        save = lambda ad_id=None: person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', 'Sampleville', 'OH', 'USA', 'us_other', ad_id=ad_id)
+        for typed in ('38400000-8CF0-11BD-B23E-10B96E40000D', '384000008cf011bdb23e10b96e40000d'):
+            self.assertEqual(save(typed)['ad_id'], '38400000-8cf0-11bd-b23e-10b96e40000d')
+        self.assertIn('ad_id', save())  # saved again without it: kept
+        for typed in ('my phone', '1234', '00000000-0000-0000-0000-000000000000'):
+            with self.assertRaises(errors.Oops):
+                save(typed)
+        self.assertEqual([person.uses(self.state['profile'], 'ad_id', where) for where in ('letters', 'forms')], [False, False])
+        self.assertNotIn('dvertising', commands.uses_line(self.state['profile']))
+        self.assertEqual(formfill.bookmark_values(self.state['profile'])[0]['advertising ID'], '')
+        person.set_use(self.state, 'ad_id', 'letters', True)
+        self.assertNotIn('38400000', str(templates.first_letter(self.state['profile'], {'name': 'Broker'}, 'ccpa', 'req-1')))
+        person.set_use(self.state, 'ad_id', 'forms', True)
+        self.assertEqual(formfill.bookmark_values(self.state['profile'])[0]['advertising ID'], '38400000-8cf0-11bd-b23e-10b96e40000d')
+        self.assertNotIn('ad_id', save(''))

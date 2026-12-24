@@ -12,7 +12,7 @@ from . import commands, dashboard, errors, extension, formfill, history, install
 COMMANDS = [
     ('setup', 'tell it who you are', [('--details-only', dict(action='store_true', help='do not ask how to reach new addresses'))]), ('brokers', 'download the public list of data brokers', []),
     ('details', 'the dashboard: save the details you changed there', []),
-    ('schedule', 'change when the daily run starts and the most new letters it writes', [('at', dict(help='like 09:00')), ('limit', dict(type=int, nargs='?', default=40))]),
+    ('schedule', 'turn the daily run on or off, or change when it starts and the most new letters each run writes', [('at', dict(help='like 09:00, or 09:00,13:00,18:00 for several times a day; or on, or off')), ('limit', dict(type=int, nargs='?', default=None, help='new letters per run (left out: as it is)'))]),
     ('add', 'add one broker by hand', [('name', {}), ('email', dict(nargs='?', default='')), ('website', dict(nargs='?', default=''))]),
     ('letters', 'write deletion letters as drafts', [('--limit', dict(type=int, default=20)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
     ('apps', 'companies that are not data brokers but may hold your data: links to their privacy pages', [('text', dict(nargs='?', default=''))]),
@@ -71,7 +71,7 @@ COMMANDS = [
     ('update', 'bring the lists up to date, and install a newer version from GitHub if there is one; "check" only looks for a newer version; "on" or "off" sets Auto update, "lists-on" or "lists-off" the same for the broker lists', [('switch', dict(nargs='?', default='', choices=['', 'check', 'on', 'off', 'lists-on', 'lists-off']))]),
     ('password', 'is a password of yours in a known leak? only 5 characters of its fingerprint leave your computer', []),
     ('bring-over', 'copy the records of an earlier version into this folder', [('--from', dict(dest='old', default='', help='the earlier data folder (default: ~/.fuck_data_brokers)'))]),
-    ('install', 'Windows: the guided setup Setup.cmd runs', [('--limit', dict(type=int, default=40, help='new letters a day (default 40)')), ('--at', dict(default='09:00', help='time of the daily run (default 09:00)')), ('--remove', dict(action='store_true', help='stop the daily run, remove the shortcut, forget the app password')),
+    ('install', 'Windows: the guided setup Setup.cmd runs', [('--limit', dict(type=int, default=None, help='new letters per run (default 40)')), ('--at', dict(default=None, help='time of the daily run (default 09:00)')), ('--remove', dict(action='store_true', help='stop the daily run, remove the shortcut, forget the app password')),
                                                        ('--uninstall', dict(action='store_true', help='as --remove, asking first, and offering to delete your records'))]),
     ('daily', 'Windows: the scheduled run, with the saved app password, written to the log', [('--limit', dict(type=int, default=40))]),
     ('status', 'where things stand', []), ('more', 'free official steps beyond brokers, for where you live', []), ('mcp', 'run as an MCP server for your AI', []),

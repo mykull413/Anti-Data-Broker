@@ -173,17 +173,22 @@ def unblock(folder):
 
 # --- The daily task -------------------------------------------------------------------------------------------------
 
-def task_xml(command, arguments, folder, at='09:00', description=''):
-    """A Task Scheduler task: every day at `at`, as this user, catching up when the PC was off, only with a network."""
+MOST_TIMES = 6  # how many times a day the task may run
+
+
+def task_xml(command, arguments, folder, times=('09:00',), description='', on=True):
+    """A Task Scheduler task: every day at each of `times`, as this user, catching up when the PC was off, only with a network. Switched off, it keeps its
+    times and Windows does not start it."""
     return ('<?xml version="1.0" encoding="UTF-16"?>\n'
             '<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">\n'
             '  <RegistrationInfo><Description>' + escape(description) + '</Description></RegistrationInfo>\n'
-            '  <Triggers><CalendarTrigger><StartBoundary>2026-01-01T' + escape(at) + ':00</StartBoundary>'
-            '<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger></Triggers>\n'
+            '  <Triggers>' + ''.join('<CalendarTrigger><StartBoundary>2026-01-01T' + escape(at) + ':00</StartBoundary>'
+            '<ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger>' for at in times) + '</Triggers>\n'
             '  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>\n'
             '  <Settings><StartWhenAvailable>true</StartWhenAvailable><RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>'
             '<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>'
-            '<ExecutionTimeLimit>PT2H</ExecutionTimeLimit><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy></Settings>\n'
+            '<ExecutionTimeLimit>PT2H</ExecutionTimeLimit><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>'
+            '<Enabled>' + ('true' if on else 'false') + '</Enabled></Settings>\n'
             '  <Actions Context="Author"><Exec><Command>' + escape(command) + '</Command><Arguments>' + escape(arguments) +
             '</Arguments><WorkingDirectory>' + escape(folder) + '</WorkingDirectory></Exec></Actions>\n'
             '</Task>\n')
@@ -238,7 +243,7 @@ def task_name_for():
     return name
 
 
-def make_task(limit=40, at='09:00'):
+def make_task(limit=40, times=('09:00',), on=True):
     """Create (or replace) this copy's daily task. It runs this program windowless: `daily` sends, reads and logs.
     Returns the task's name."""
     name = task_name_for()
@@ -246,8 +251,8 @@ def make_task(limit=40, at='09:00'):
         if old in OLD_TASK_NAMES:  # this folder's task from before the rename
             schtasks('/Delete', '/TN', old, '/F')
     command = program('daily', '--limit', str(int(limit)), windowless=True)
-    xml = task_xml(command[0], subprocess.list2cmdline(command[1:]), str(launcher().parent), at,
-                   'Sends data broker deletion letters and reads replies (' + APP_NAME + ', ' + folder_label() + ').')
+    xml = task_xml(command[0], subprocess.list2cmdline(command[1:]), str(launcher().parent), times,
+                   'Sends data broker deletion letters and reads replies (' + APP_NAME + ', ' + folder_label() + ').', on)
     handle, file = tempfile.mkstemp(suffix='.xml')
     try:
         with os.fdopen(handle, 'w', encoding='utf-16') as out:
@@ -261,12 +266,14 @@ def make_task(limit=40, at='09:00'):
 
 
 def daily_run():
-    """When this copy's daily task starts and how many new letters it writes: {'at': '09:00', 'limit': 40}. None without one."""
+    """When this copy's daily task starts, how many new letters each run writes, and whether it is switched on:
+    {'times': ['09:00'], 'limit': 40, 'on': True}. None without one."""
     for name in my_tasks() if os.name == 'nt' else []:
         xml = schtasks('/Query', '/TN', name, '/XML').stdout or ''
-        at, limit = re.search(r'<StartBoundary>[^<T]*T(\d\d:\d\d)', xml), re.search(r'--limit (\d+)', xml)
-        if at:
-            return {'at': at.group(1), 'limit': int(limit.group(1)) if limit else 40}
+        times, limit = sorted(set(re.findall(r'<StartBoundary>[^<T]*T(\d\d:\d\d)', xml))), re.search(r'--limit (\d+)', xml)
+        if times:
+            off = re.search(r'<Settings>(?:(?!</Settings>).)*<Enabled>\s*false', xml, re.S | re.I)
+            return {'times': times, 'limit': int(limit.group(1)) if limit else 40, 'on': not off}
     return None
 
 
