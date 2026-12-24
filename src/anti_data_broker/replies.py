@@ -525,8 +525,14 @@ SIGN_IN_CODE = (r'\b(?:sign|log)(?:ging|ing)?[- ]?in\b[^.!?]{0,60}\bone[- ]time 
                 r'|\bone[- ]time (?:pass)?(?:code|pin|password)\b[^.!?]{0,60}\b(?:sign|log)(?:ging|ing)?[- ]?in\b')
 # "You can also submit your request with our form" offers another way; the one you used already reached them.
 ALSO_BY_FORM = r'\byou (?:can|may|could) also (?:submit|make|send|file)\b(?:[^.!?;]|\.(?=\w))*'
+# "That does not mean we hold no information under another ID" and "if you have never lived in the United States, we hold
+# nothing on you" do not say they hold nothing on you.
+NOT_ON_YOU = (r"\b(?:does|do) not (?:mean|imply|indicate|confirm)\b[^.!?;]*"
+              r"|\bif you(?:[\'’]ve| have| had)? never\b[^.!?;]*|\bif you (?:are not|do not live|don[\'’]t live|do not reside|live outside|reside outside)\b[^.!?;]*")
+# "This is not a refusal of your request": they say so themselves.
+NO_REFUSAL = r"\b(?:is|was) not (?:a|an|meant as a|intended as a) (?:refusal|denial|rejection)\b(?: (?:of|to) (?:your|the|this) (?:[\w-]+ ){0,2}?requests?\b)?|\bnot because (?:your|the|this) request (?:is|was|has been)\b[^.!?;,]*"
 SET_ASIDE = {'moved': AGENTS_SEND_TO, 'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + ONLY_IF_HELD + '|' + WILL_TELL, 'wants_id': FOR_AGENTS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS, 'refused': NOT_YET + '|' + STILL_OPEN,
-             'no_record': NO_RECORD_OF_US, 'use_form': ALSO_BY_FORM + '|' + NEXT_TIME + '|' + POLICY_POINTER + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + SIGN_IN_CODE + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
+             'no_record': NOT_ON_YOU + '|' + NO_RECORD_OF_US, 'use_form': ALSO_BY_FORM + '|' + NEXT_TIME + '|' + POLICY_POINTER + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + SIGN_IN_CODE + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
 SET_ASIDE['suppressed'] = SET_ASIDE['done'] + r'|\bwhether\b[^.!?;]*'
 # "No records match. To complete your request, click the link below": something is left for you to do, so it closes nothing.
 CLICK_TO_FINISH = (r'\bto (?:complete|finish|continue|process) your request\b[^.!?;]{0,80}?\b(?:click|follow|open|use) (?:on )?(?:the|this) (?:following )?(?:link|button)\b'
@@ -572,7 +578,7 @@ def set_aside(kind, flat):
                        if not (re.search(SALE_ONLY, piece) and not re.search(DELETION_WORDS, piece)))
     if kind != 'refused':
         return re.sub(SET_ASIDE[kind], ' ', flat)
-    flat = re.sub(DATA_NOT_USED, ' ', re.sub(NONE_REFUSED, ' ', re.sub(IF_NO_ANSWER, ' ', flat)))
+    flat = re.sub(DATA_NOT_USED, ' ', re.sub(NONE_REFUSED + '|' + NO_REFUSAL, ' ', re.sub(IF_NO_ANSWER, ' ', flat)))
     either, not_yet, out = re.compile(SET_ASIDE['refused']), re.compile(NOT_YET), []
     for piece in re.split(r'([.!?;])', flat):
         last, at = max((found.start() for found in re.finditer(STILL_OPEN_WORDS, piece)), default=-1), 0
@@ -684,7 +690,8 @@ CONFIRM_HERE = (r"\bif you (?:made|submitted|sent) (?:this|the|that) request,? (
 # "Action required: verify your opt-out request": they wait for you, whatever else the mail explains about their form.
 ACTION_VERIFY = r"\baction (?:is )?required\b[^.!?;]{0,60}\b(?:verify|confirm) your (?:opt[- ]?out|removal|deletion|privacy) request\b"
 # They say a request sent by email goes nowhere, so the form is the only way: true of your letter whether or not they name it.
-NOT_BY_EMAIL = (r"\bprivacy requests? (?:sent|received|submitted|made) (?:by|via|through|over) e-?mail (?:are|is|will|can)(?: ?not|n[\'’]t)\b"
+NOT_BY_EMAIL = (r"\b(?:an )?e-?mail(?:s|ing)?(?: (?:sent )?to)?(?: this| our)?(?: address| inbox| mailbox)? (?:does|do|will) not (?:start|open|begin|count as|constitute) (?:a|your) (?:[\w-]+ )?request\b"
+                r"|\bprivacy requests? (?:sent|received|submitted|made) (?:by|via|through|over) e-?mail (?:are|is|will|can)(?: ?not|n[\'’]t)\b"
                 r"|\bnot (?:accept|process|handle) (?:any )?(?:privacy |deletion |consumer )?requests? (?:sent |received |submitted |made )?(?:by|via|through|over) e-?mail\b"
                 r"|\bplease submit your (?:privacy |deletion )?request (?:through|via|using) (?:one|any|either) of\b"
                 r"|\bto complete your privacy request\b|\bsteps (?:for|to) complet(?:e|ing) your privacy request\b")
@@ -779,19 +786,26 @@ ONLY_BY_FORM = (r"\brequests? (?:must|can only|may only|need to|have to) be (?:s
 # The ID of your phone for adverts. Such a broker keeps nothing by name or email address, so only that finds you there.
 AD_ID = r"\b(?:(?:mobile )?advertis(?:ing|er|ement) (?:ids?|identifiers?)|(?:mobile|device) ad(?:vertising)? ids?|maids?|gaid|idfa|technical identifiers?)\b"
 NEEDS_IT = (r"\b(?:we (?:need|require)|(?:you )?(?:must|need to|have to|will need to) (?:submit|provide|send|include|give)|please (?:re-?submit|provide|send|submit|include)|without (?:the|your|an?)|did not include)\b")
+# "The identifier our data is organized by is the mobile advertising ID. If you send us the identifier we can act on your request."
+KEPT_BY_IT = r"\b(?:identifier|id|key)\b[^.!?;]{0,60}?\b(?:our (?:data|records)|we)\b[^.!?;]{0,60}?\b(?:organi[sz]ed|indexed|keyed|stored|searched?|use|look\w*)\b"
+IF_YOU_SEND_IT = r"\bif you (?:can )?(?:send|give|provide) (?:us )?(?:the|that|this|your) (?:[\w-]+ )?(?:identifier|id)\b[^.!?;]{0,20}\bwe (?:can|will) (?:act|process|look|search|delete|find)\b"
+# Their form does nothing without it: "please submit the ID of each phone through the privacy portal".
+AD_ID_BY_FORM = r"\bsubmit (?:your|the)\b[^.!?;]{0,40}?" + AD_ID + r"[^.!?;]{0,80}?\b(?:through|via|using|on|in) (?:the|our) (?:[\w-]+ ){0,3}?(?:form|portal)\b"
 DONE_WITHOUT_IT = r"\b(?:already|have|has been|were) (?:\w+ )?(?:opt(?:ed|ing)[- ]?out|deleted|suppressed|removed)\b|\balready using that e-?mail\b"
 
 
 def wants_ad_id(flat):
     """Whether they can only look you up by your phone's advertising ID, and say they need it."""
-    return any(re.search(AD_ID, said) and re.search(NEEDS_IT, said) for said in re.split(r'(?<=[.!?;]) ', flat)) and not re.search(DONE_WITHOUT_IT, flat)
+    said = re.split(r'(?<=[.!?;]) ', flat)
+    asks = any(re.search(AD_ID, s) and re.search(NEEDS_IT, s) for s in said) or any(re.search(AD_ID, s) and re.search(KEPT_BY_IT, s) for s in said) and re.search(IF_YOU_SEND_IT, flat)
+    return bool(asks) and not re.search(DONE_WITHOUT_IT, flat)
 
 
 # "Is there a company you work for?", "we ask you for a business email address": only where you work finds you there.
 WORK_DETAIL = (r"\b(?:is there|do you have) (?:a |an )?(?:company|employer|(?:work|business|corporate|professional) e-?mail(?: address)?)\b[^.!;]{0,60}\?"
                r"|\b(?:what|which) (?:company|employer|organi[sz]ation) (?:do|did|are) you (?:currently )?(?:work|employed)\b"
                r"|\b(?:let us know|tell us) (?:if|whether) you have (?:a |an )?(?:work|business|corporate|professional) e-?mail\b"
-               r"|\bwe (?:ask you for|need|require) (?:a|an|your) (?:work|business|corporate|professional) e-?mail(?: address)?\b")
+               r"|\bwe (?:ask you for|need|require) (?:a|an|your) (?:work|business|corporate|professional)(?: \((?:work|business|corporate|professional)\))? e-?mail(?: address)?\b")
 # "This request must be resubmitted while logged in": a letter does nothing there, only asking from inside your account.
 LOG_IN_FIRST = (r"\brequests? (?:must|needs? to|has to|have to|can only|may only) be (?:re-?)?(?:submitted|made|sent|completed) (?:while|when|once|after|by) (?:you are |you have |being )?(?:logged|signed|logging|signing)[ -]?in\b"
                 r"|\b(?:must|need to|have to|please|can only) (?:first )?(?:log|sign) ?in to (?:your|the) (?:[\w.-]+ ){0,2}?account (?:here )?(?:to|and|in order to) (?:exercise your right to |submit (?:a|your) request to |request )?(?:delet|eras|remov)")
@@ -804,8 +818,10 @@ CONFIRM_TO_COME = r"\b(?:receive|get|send you|sent you) (?:a |another )?(?:separ
 def plainly(found, flat, holds_nothing):
     """What a mail read as `found` says outright further on, or `found`. `holds_nothing`: the reply as the rule for "no
     record" reads it, None where something in it rules that out."""
-    if found in ('unclear', 'received') and wants_ad_id(flat):
+    if found in ('unclear', 'received', 'use_form') and wants_ad_id(flat) and (found != 'use_form' or re.search(AD_ID_BY_FORM, flat)):
         return 'wants_ad_id'
+    if found == 'unclear' and re.search(HERE_BY_FORM, flat):
+        return 'use_form'
     if found in ('unclear', 'received') and holds_nothing is not None:
         nothing = next((m for m in re.finditer(FOUND_NOTHING, holds_nothing) if re.search(A_DENIAL_OF_IT, m.group(0))), None)
         if nothing:
@@ -820,6 +836,11 @@ def plainly(found, flat, holds_nothing):
     return found
 
 
+# "United States requests: please submit the request here ... We hold nothing on people outside the US": the second is about others.
+HERE_BY_FORM = r"\b(?:united states|us|u\.s\.) (?:requests?|residents?|consumers?)\b[^.!?;]{0,120}\b(?:please )?submit (?:the|your|a) requests? (?:here|at|through|via|using|on)\b"
+NONE_ABROAD = r"[^.!?;]*\b(?:outside(?: of)? the (?:us|u\.s\.|united states)|residents or citizens of)\b[^.!?;]*"
+
+
 def classify(text, learned=(), *, letter='', company=''):
     flat = re.sub(NOT_ASKED, ' ', re.sub(NOT_NEEDED, ' ', ' '.join(str(text).lower().split())))
     flat = without_know_only(flat)
@@ -828,6 +849,10 @@ def classify(text, learned=(), *, letter='', company=''):
     def words_for(kind):  # the reply as a rule for this meaning reads it, or None where something in it rules the meaning out
         if kind not in said:
             checked = re.sub(OFFER_TO_CHECK, r'\1', flat) if kind == 'no_record' and 'if you' in flat else flat
+            if kind == 'no_record' and re.search(HERE_BY_FORM, flat):
+                checked = re.sub(NONE_ABROAD, ' ', checked)
+                said[kind] = None if re.search(NOT_IF[kind], checked) else set_aside(kind, re.sub(NONE_ABROAD, ' ', flat))
+                return said[kind]
             said[kind] = None if kind in NOT_IF and re.search(NOT_IF[kind], checked) else set_aside(kind, flat) if kind in SET_ASIDE else flat
         return said[kind]
     def built_in():
@@ -845,7 +870,7 @@ def classify(text, learned=(), *, letter='', company=''):
             return 'each_email'
         if found in ('unclear', 'received') and re.search(LOG_IN_FIRST, flat):
             return 'log_in'
-        if found in ('unclear', 'received', 'refused') and re.search(WORK_DETAIL, flat):
+        if found in ('unclear', 'received', 'refused', 'wants_details') and re.search(WORK_DETAIL, flat):
             return 'wants_work'
         return 'click_link' if found in ('unclear', 'received') and re.search(IDENTITY_LINK + '|' + CONFIRM_HERE, flat) else found
     def first_rule():

@@ -17,6 +17,17 @@ NEEDS_AD_ID = 'We only keep mobile advertising IDs. You must submit the advertis
 REST_LATER = 'We have successfully processed your request to opt out of the sale of your data. Other parts of it, such as deletion, will be reviewed and processed separately.'
 NOTHING = 'We checked our records. As no matching account or personal data was found, no deletion is needed.'
 
+# Mail that once closed a request, or was answered as a refusal, though it asks for something.
+AUTO_FORM = ('Automatic reply: To have your data deleted, please use our request form at ' + SITE + '/choices. Mail to this address does not start a request. '
+             'If you have never lived in the United States, we do not hold information about you, and nothing more is needed.')
+US_FORM = ('United States requests: as our website says, please submit the request here ' + SITE + '/privacy-request, or call us. '
+           'Canadian requests: we do not hold any information on individuals outside the US.')
+AD_ID_PORTAL = ('Thank you for contacting us. An email address alone does not find a record. That does not mean we hold no information under another ID. '
+                'If you want us to search, please submit the mobile advertising ID of each phone through the privacy portal.')
+NOT_A_REFUSAL = ('Thank you for contacting us. This is not a refusal of your request. The identifier our data is organized by is the mobile advertising ID. '
+                 'If you send us the identifier we can act on your request.')
+WORK_IN_BRACKETS = 'Thank you for contacting us. We hold business contacts only. To search our records, we require your corporate (work) email address.'
+
 
 class MisreadReplyTests(FdbCase):
     def setUp(self):
@@ -232,3 +243,39 @@ class MisreadReplyTests(FdbCase):
         self.request.update(state='refused', answers=['wants_details', 'refused', 'final_notice'], notice_due=clock.now())
         self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': 'wants_work'}])
         self.assertEqual((self.request['state'], self.request['answers'], self.request.get('notice_due')), ('message', ['wants_details'], None))
+
+    def test_mail_that_asks_for_something_closes_nothing(self):
+        for kind, texts in {
+                'use_form': (AUTO_FORM, US_FORM),
+                'wants_ad_id': (AD_ID_PORTAL, NOT_A_REFUSAL),
+                'wants_work': (WORK_IN_BRACKETS,),
+                'no_record': ('We do not hold any information about you.', 'We hold no information about you. If you have never used our site, this is expected.',
+                              'We do not hold any information on individuals outside the US.'),
+                'refused': ('This is not a refusal of your request, but we cannot process it.', 'This is not a denial. We decline your request.')}.items():
+            for text in texts:
+                self.assertEqual(replies.classify(text), kind, text)
+
+    def test_put_right_a_request_closed_by_mistake(self):
+        for text, kind, state in ((AUTO_FORM, 'use_form', 'form'), (US_FORM, 'use_form', 'form'), (AD_ID_PORTAL, 'wants_ad_id', 'message')):
+            self.request.pop('put_right', None)
+            self.request.update(state='no_record', replies=[])
+            self.saved(text, 'no_record', '<n%d@x>' % len(text), self.now)
+            self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': kind}], text)
+            self.assertEqual(self.request['state'], state)
+
+    def test_one_that_holds_nothing_stays_closed(self):
+        self.saved(NOTHING, 'no_record', '<n1@x>', self.now)
+        self.request['state'] = 'no_record'
+        self.assertEqual((inbound.put_right(self.state), self.request['state']), ([], 'no_record'))
+        self.request.pop('put_right')
+        self.request.update(set_at=clock.now(), replies=[])
+        self.saved(AUTO_FORM, 'no_record', '<n2@x>', self.now)
+        self.assertEqual((inbound.put_right(self.state), self.request['state']), ([], 'no_record'), 'you closed it yourself')
+
+    def test_put_right_takes_back_the_answer_to_a_refusal(self):
+        self.saved(NOT_A_REFUSAL, 'refused', '<r2@x>', self.now)
+        self.request.update(state='answered', answers=['refused'], put_right=True)  # looked at under older rules
+        self.state.setdefault('mail', []).append({'ref': self.ref, 'label': 'answer-refused', 'to': 'privacy@' + 'moment.example', 'subject': 'x', 'body': 'x'})
+        self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': 'wants_ad_id'}])
+        self.assertEqual((self.request['state'], self.request['answers']), ('message', []))
+        self.assertEqual([m for m in self.state['mail'] if m['ref'] == self.ref], [])
