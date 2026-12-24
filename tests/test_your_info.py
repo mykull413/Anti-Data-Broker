@@ -41,14 +41,16 @@ class YourInfoTest(FdbCase):
                                    'b@example.com, a@example.com, B@example.com')
         self.assertEqual(saved['email2'], 'b@example.com, a@example.com')
 
-    def test_street_and_phone_stay_out_of_letters_unless_you_choose(self):
+    def test_street_and_phone_are_in_no_first_letter_even_when_ticked(self):
         self.assertIn('Location (no street address): Sampleville, OH, USA', self.letter())
         self.assertNotIn('555', self.letter())
         person.set_use(self.state, 'street', 'letters', True)
         person.set_use(self.state, 'postcode', 'letters', True)
         person.set_use(self.state, 'phone', 'letters', True)
-        self.assertIn('Postal address: 12 Sample Road, Apt 3, Sampleville, OH 43000, USA', self.letter())
-        self.assertIn('Phone number: ' + PHONE, self.letter())
+        self.assertIn('Location (no street address): Sampleville, OH 43000, USA', self.letter())
+        self.assertNotIn('Sample Road', self.letter())
+        self.assertNotIn('555', self.letter())
+        self.assertIn('Forms also get your street address, phone number', commands.uses_line(self.state['profile']))
         person.set_use(self.state, 'city', 'letters', False)
         self.assertNotIn('Sampleville', self.letter())
 

@@ -3,16 +3,20 @@
 from . import clock, errors, laws, person, rounds
 
 
+def postal(profile):
+    town = ' '.join(part for part in (profile.get('region', ''), profile.get('postcode', '')) if part)
+    return ', '.join(part for part in (profile.get('street', ''), profile.get('city', ''), town, profile.get('country', '')) if part)
+
+
 def details(profile):
-    """The details a letter gives: only the ones you chose to put in letters (person.uses)."""
+    """The details a letter gives: only the ones you chose to put in letters (person.uses). Your street address, phone
+    number and advertising ID are never among them: those go only to a broker that asks (tracker.send_it)."""
     profile = person.used_in(profile, 'letters')
     emails = person.lookup_emails(profile)
     lines = ['  Full legal name: ' + profile['name'], '  Email address: ' + emails[0]] + ['  Other email address: ' + address for address in emails[1:]]
-    town = ' '.join(part for part in (profile.get('region', ''), profile.get('postcode', '')) if part)
-    place = ', '.join(part for part in (profile.get('street', ''), profile.get('city', ''), town, profile.get('country', '')) if part)
+    place = postal({**profile, 'street': ''})
     if place:
-        lines.append(('  Postal address: ' if profile.get('street') else '  Location (no street address): ') + place)
-    lines += ['  Phone number: ' + profile['phone']] if profile.get('phone') else []
+        lines.append('  Location (no street address): ' + place)
     return lines + ['  Date of birth: ' + person.birthday_as(profile)] if profile.get('birthday') else lines
 
 
@@ -48,6 +52,7 @@ def reminder_letter(profile, broker, law, request):
     ])
 
 
+STREET_IS, PHONE_IS = 'My postal address is {street}.', 'My phone number is {phone}.'
 ANSWERS = {
     'use_form': 'You have directed this request to your web form or portal. I made it in writing to this address, which you publish for privacy matters. Please act on it using the details in my original request and the information you hold. If you will not accept a request by email, reply stating the legal requirement you rely on.',
     'wants_id': 'You have asked for an identity document. I do not agree to send one. Please verify this request from the details already provided and the information you hold. At the least, act on it as a request to stop publishing, selling and sharing the personal information that matches those details; that part discloses nothing to the requester. If you will not act without a document, reply stating the specific legal requirement you rely on.',
@@ -57,6 +62,8 @@ ANSWERS = {
     'no_work': 'You have asked where I work, or for a work email address. I do not agree to share that. Please search with the details in my original request and act on what you find. If they match nothing you hold, please reply saying so. Please follow your own privacy policy in handling this request.',
     'no_ad_id': 'You have asked for the advertising ID of my device. I do not agree to share it. Please search with the details in my original request and act on what you find. If they match nothing you hold, please reply saying so. Please follow your own privacy policy in handling this request.',
     'gives_ad_id': 'You have asked for the advertising ID of my device. It is {ad_id}. I give it only so that you can find and delete the records tied to it. Please do not add it to your records, link it to my name or email address, or share it. Please act on my original request for every record you hold under it, and confirm when it is done. Please follow your own privacy policy in handling this request.',
+    **{'gives_' + kind: 'You have asked for more details to find my records. ' + given + ' I give this only so that you can find and delete my records. Please do not add it to your records, and do not use it for anything else or share it. If you asked for anything more, the details in this letter and in my original request are all I am providing. Please follow your own privacy policy in handling this request.'
+       for kind, given in (('street', STREET_IS), ('phone', PHONE_IS), ('street_phone', STREET_IS + ' ' + PHONE_IS))},
     'wants_details': 'You have asked for more details. The details in my original request are the ones I am providing. Please act on them, or reply stating which single further detail is strictly necessary and why.',
     'refused': 'You have declined this request. Please act on it at least as a request to stop publishing, selling and sharing the personal information that matches the details I provided. If you will not, reply stating the specific legal requirement you rely on.',
 }
@@ -69,7 +76,12 @@ NO_ADDRESS = ('You have asked for my full street address. I do not agree to give
 
 def answer_letter(profile, broker, law, request, kind, address=False):
     """`address`: what they ask for is your street address, which you chose not to put in letters, so the answer says no to that."""
-    parts = ['To the privacy contact at ' + broker['name'] + ',', '', 'This concerns my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '.', '', NO_ADDRESS if address else ANSWERS[kind].replace('{ad_id}', profile.get('ad_id', ''))]
+    given, mine = ANSWERS[kind], person.used_in(profile, 'letters')
+    for key, value in (('ad_id', mine.get('ad_id', '')), ('street', postal(mine)), ('phone', mine.get('phone', ''))):
+        given = given.replace('{' + key + '}', value)
+    if kind == 'wants_details' and any(answer.startswith('gives_') for answer in request['answers']):
+        given = given.replace('in my original request', 'in my earlier letters')
+    parts = ['To the privacy contact at ' + broker['name'] + ',', '', 'This concerns my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '.', '', NO_ADDRESS if address else given]
     if law == 'ccpa' and kind in ('wants_id', 'refused'):
         parts += ['', CCPA_OPT_OUT]
     return 'Re: ' + request['subject'], '\n'.join(parts + ['', profile['name']])

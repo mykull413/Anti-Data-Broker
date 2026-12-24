@@ -59,8 +59,9 @@ The box at the top holds everything about you and how the program works. It stay
 **Your details**: your name, the address that sends your letters, your other email addresses, where you live, your phone number, your date of birth and your phone's advertising ID. Change any of them on the page, then press **Save my details**. Nothing is saved before that; **Cancel changes** puts back what was there.
 
 - Where you live can be as much or as little as you like: a full street address, or just a city and state, or only your state. The street address, ZIP, phone number and date of birth are optional.
-- Tick **In letters** and **In forms** for each detail. By default, letters give only your emails and your city, state and country; forms get everything you saved. A broker may not hold your street address, phone or birthday yet, so leave them out of letters unless you want them there.
-- **Advertising ID** is optional and off for both letters and forms until you tick it. It is the code advertisers know your phone by, and some brokers of ad data can't find you without it. On Android it is in Settings, under Google, then Ads; iPhones don't show theirs. Giving it out ties that code to your name, so no first letter ever has it. With **In letters** ticked, a broker that asks for it gets a **Send My Ad ID** button in the Message Tool, and nothing goes out until you press it. With **In forms** ticked, the browser button fills it into boxes that ask for it.
+- Tick **LETTERS** and **FORMS** for each detail. By default, letters give only your emails and your city, state and country; forms get everything you saved. A broker may not hold your birthday yet, so leave it out of letters unless you want it there.
+- **Street address, phone number and advertising ID are never in your first letters**, ticked or not. **LETTERS** means you may send one to a broker that asks for it by email: its message then gets a button such as **Send My Street Address** in the Message Tool, which shows you exactly what goes, and nothing goes out until you press it. Without the tick, a broker that asks for your street address or phone number is told no.
+- **Advertising ID** is optional and off for both letters and forms until you tick it. It is the code advertisers know your phone by, and some brokers of ad data can't find you without it. On Android it is in Settings, under Google, then Ads; iPhones don't show theirs. Giving it out ties that code to your name. With **FORMS** ticked, the browser button fills it into boxes that ask for it.
 - Your name and sending address always go: brokers need them to find and answer you.
 - **Law for your letters** follows your state and country. Pick another yourself if you need to.
 - Letters not sent yet are written again whenever something here changes.
@@ -142,7 +143,7 @@ Some brokers answer in **their own portal** and only email you that a comment or
 It stays under Messages to Read until you press one, and a later message brings it back. **View Email** opens the saved email. If its link goes anywhere but the broker's own website, or the privacy-form service it uses, no link is shown.
 
 Some brokers can only look you up by something you never gave them: **where you work**, or **the advertising ID of your phone**. That would tell them something new about you, so the program never sends it. They show under Messages to Read too, and you decide:
-   - **Send My Ad ID** shows when they ask for your phone's advertising ID, you saved it, and you ticked **In letters** beside it. It writes a letter that gives them the ID, only to find and delete your records.
+   - **Send My Street Address**, **Send My Phone Number** or **Send My Ad ID** shows when they ask for it, you saved it, and you ticked **LETTERS** beside it. It writes a letter that gives them only that, to find and delete your records.
    - **Tell Them No** writes a letter that says so, and asks them to search with the details they have or to say they hold nothing on you. It goes with the next send.
    - **I Answered Them**: you replied to their email yourself. The request waits on them again.
    - **They Have Nothing on Me** closes it.

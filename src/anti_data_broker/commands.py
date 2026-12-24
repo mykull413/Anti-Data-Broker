@@ -65,8 +65,8 @@ def region_prompt(country):
 def uses_line(profile):
     """Which of your optional details go into letters and which into forms, in one line."""
     saved = [(key, label) for key, label in person.DETAILS if profile.get(key)]
-    letters = [label.lower() for key, label in saved if person.uses(profile, key, 'letters') and key != 'ad_id']
-    kept = [label.lower() for key, label in saved if not person.uses(profile, key, 'letters') and person.uses(profile, key, 'forms')]
+    letters = [label.lower() for key, label in saved if person.uses(profile, key, 'letters') and key not in person.ONLY_WHEN_ASKED]
+    kept = [label.lower() for key, label in saved if (key in person.ONLY_WHEN_ASKED or not person.uses(profile, key, 'letters')) and person.uses(profile, key, 'forms')]
     return (('Letters give your name, email' + ''.join(', ' + w for w in letters) + '.') + (' Forms also get your ' + ', '.join(kept) + '.' if kept else ''))
 
 
@@ -85,7 +85,7 @@ def do_setup(state):
     print('When you send a request, the broker receives the details in that letter.')
     print('Enter to continue | Ctrl+Q to quit')
     print('Location details are optional: give as much or as little as you like (just your state is fine). Leave a blank to skip it, or type - to clear a saved value.')
-    print('A street address, ZIP, phone number and date of birth are left out of letters unless you choose; the browser button can fill them into forms.')
+    print('A street address, ZIP, phone number and date of birth are left out of your first letters unless you choose, and a street address and phone number always are; the browser button can fill them into forms.')
     fields = [('name', 'Your full legal name'), ('email', 'The email address that sends the letters, from any provider (brokers reply here)'),
               ('email2', 'Your other email addresses brokers may know you by, separated by commas (optional; - to clear)'),
               ('reply_only', 'Did you make the sending address just for this? Then brokers are only given your other addresses (y/n)'),

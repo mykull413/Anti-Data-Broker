@@ -437,7 +437,8 @@ class LookupMailboxTests(FdbCase):
         quoted = 'We received your message. ' + chr(10) + chr(10).join('> ' + line for line in first.splitlines())
         self.assertEqual(replies.read_reply(state, self.request['ref'], quoted)['kind'], 'received', 'our own words, quoted back, ask for nothing')
         self.state['profile']['uses'] = {'street': {'letters': True}}
-        self.assertNotIn('do not agree', replies.read_reply(self.state, self.request['ref'], text)['answer']['body'], 'your letters give it already')
+        self.assertIsNone(replies.read_reply(self.state, self.request['ref'], text)['answer'], 'you allow it to be sent')
+        self.assertEqual((self.request['state'], self.request['asks']), ('message', 'wants_street'))
 
     def test_a_brokers_own_name_does_not_make_a_link_one_to_confirm_with(self):
         broker = {'name': 'Verified People', 'email': '', 'website': 'https://verifiedpeople.example'}

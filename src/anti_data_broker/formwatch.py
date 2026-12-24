@@ -175,7 +175,7 @@ LEFT_ALONE = {
     'received': 'they have your request but have not deleted anything yet, so it is waiting again.',
     'turned_away': 'they refuse to delete you because of the state you live in. It is marked "Refused to Delete", and nothing more is sent to them.',
     'new_message': 'they left a message in their portal. It is under "Messages to Read" in the dashboard.',
-    'wants_details': 'they want more details about you. An answer that says no is written, and waits to be sent.',
+    'wants_details': 'they want more details about you. Look under "Messages to Read" in the dashboard; if it is not there, an answer that says no waits to be sent.',
     'each_email': 'they want a separate form for each of your email addresses. It is under "Forms" in the dashboard, one address at a time.',
     'click_link': 'their mail has a link to confirm who you are. It is under "Confirmations" in the dashboard.',
 }

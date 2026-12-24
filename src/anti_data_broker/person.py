@@ -44,14 +44,16 @@ DETAILS = [('email2', 'Other email addresses'), ('street', 'Street address'), ('
            ('postcode', 'ZIP or postal code'), ('country', 'Country'), ('phone', 'Phone number'), ('birthday', 'Date of birth'),
            ('ad_id', 'Advertising ID')]
 IN_LETTERS = {'email2', 'city', 'region', 'country'}  # the rest is left out of letters unless you choose: a broker may not hold it yet
+# Never in a letter by itself: 'letters' lets you send it to a broker that asks for it (tracker.send_it).
+ONLY_WHEN_ASKED = {'street': 'street address', 'phone': 'phone number', 'ad_id': 'advertising ID'}
 ONLY_IF_YOU_SAY = {'ad_id'}  # out of letters and forms alike until you tick it: it ties your phone to your name
 PLACES_USED = ('letters', 'forms')
 
 
 def uses(profile, key, where):
     """Whether one of your details goes into letters, or is filled into forms. Letters by default carry only what finds
-    you (emails and the place you live); forms get everything you saved but your advertising ID. No first letter ever
-    carries that one: 'letters' lets you send it to a broker that asks for it (tracker.send_ad_id)."""
+    you (emails and the place you live); forms get everything you saved but your advertising ID. For the
+    ones in ONLY_WHEN_ASKED, 'letters' only means you may send it to a broker that asks."""
     if key == 'email2' and where == 'letters' and profile.get('reply_only'):
         return True  # a mailbox made only for these requests: brokers find you by the other addresses alone
     chosen = (profile.get('uses') or {}).get(key) or {}
@@ -70,9 +72,9 @@ def set_use(state, key, where, on):
     if key == 'email2' and where == 'letters' and profile.get('reply_only') and not on:
         raise errors.Oops('Your sending address is used only for these requests, so letters must give your other addresses for brokers to find you by.')
     profile.setdefault('uses', {}).setdefault(key, {})[where] = bool(on)
-    if key == 'ad_id' and where == 'letters':
-        return ('When a broker asks for your advertising ID, the Message Tool now has a Send My Ad ID button. Nothing sends it by itself.' if on else
-                'Your advertising ID is kept out of your emails.')
+    if key in ONLY_WHEN_ASKED and where == 'letters':
+        return ('When a broker asks for your ' + ONLY_WHEN_ASKED[key] + ' by email, the Message Tool now has a button to send it. Nothing sends it by itself.' if on else
+                'Your ' + ONLY_WHEN_ASKED[key] + ' is kept out of your emails.')
     return dict(DETAILS)[key] + (' goes into ' if on else ' is kept out of ') + ('your letters' if where == 'letters' else 'the forms the browser button fills in') + '.'
 
 

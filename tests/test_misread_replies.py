@@ -161,15 +161,15 @@ class MisreadReplyTests(FdbCase):
 
     def test_your_ad_id_goes_only_where_it_is_asked_for_and_you_press_the_button(self):
         self.read(NEEDS_AD_ID)
-        self.assertFalse(self.shown()['can_send_ad_id'], 'none is saved')
+        self.assertFalse(self.shown()['send'], 'none is saved')
         self.state['profile']['ad_id'] = '38400000-8cf0-11bd-b23e-10b96e40000d'
-        self.assertFalse(self.shown()['can_send_ad_id'], 'saved, but not ticked')
+        self.assertFalse(self.shown()['send'], 'saved, but not ticked')
         with self.assertRaises(errors.Oops):
-            tracker.message_read(self.state, self.ref, 'ad_id')
+            tracker.message_read(self.state, self.ref, 'send')
         self.assertEqual((self.request['state'], self.state.get('mail', [])), ('message', []))
         person.set_use(self.state, 'ad_id', 'letters', True)
-        self.assertTrue(self.shown()['can_send_ad_id'])
-        tracker.message_read(self.state, self.ref, 'ad_id')
+        self.assertEqual(self.shown()['send']['label'], 'Send My Ad ID')
+        tracker.message_read(self.state, self.ref, 'send')
         self.assertEqual([m['label'] for m in self.state['mail']], ['answer-gives_ad_id'])
         self.assertIn('It is 38400000-8cf0-11bd-b23e-10b96e40000d.', self.state['mail'][0]['body'])
         self.assertIn('follow your own privacy policy', self.state['mail'][0]['body'])
@@ -177,9 +177,73 @@ class MisreadReplyTests(FdbCase):
         self.assertNotIn('38400000', str(self.request['log']))
         self.state['mail'] = []  # it went out
         self.read(NEEDS_AD_ID)  # they ask again: not sent twice, and too late to say no
-        self.assertEqual((self.shown()['can_send_ad_id'], self.shown()['can_say_no']), (False, False))
+        self.assertEqual((self.shown()['send'], self.shown()['can_say_no']), (None, False))
         self.read(WORK)  # something else they ask for
-        self.assertFalse(self.shown()['can_send_ad_id'])
+        self.assertFalse(self.shown()['send'])
+
+    STREET, PHONE = '12 Sample Road, Apt 3', '555 010 0199'
+    ASK_STREET = 'To find you in our records, please provide your full mailing address.'
+    ASK_PHONE = 'To find you in our records, please send us your phone number.'
+    ASK_BOTH = 'We need your full name, address and phone number to find you.'
+
+    def ask(self, text, **ticked):
+        """They ask, with these details saved and ticked for letters."""
+        self.state['profile'].update(street=self.STREET, phone=self.PHONE, uses={key: {'letters': on} for key, on in ticked.items()})
+        self.request.update(state='sent', answers=[])
+        self.request.pop('asks', None)
+        self.state['mail'] = []
+        self.assertEqual(self.read(text)['kind'], 'wants_details', text)
+        return self.request.get('asks')
+
+    def test_a_street_address_or_phone_number_waits_for_you_only_when_asked_for_and_ticked(self):
+        for text, ticked, asks in ((self.ASK_STREET, {'street': True}, 'wants_street'), (self.ASK_PHONE, {'phone': True}, 'wants_phone'),
+                                   (self.ASK_BOTH, {'street': True, 'phone': True}, 'wants_street_phone'), (self.ASK_BOTH, {'phone': True}, 'wants_phone'),
+                                   ('We need more information to find you: * full legal name * current postal address (with ZIP code) * phone number: * email', {'street': True, 'phone': True}, 'wants_street_phone'),
+                                   (self.ASK_STREET, {'phone': True}, None), (self.ASK_PHONE, {'street': True}, None), (self.ASK_BOTH, {}, None),
+                                   ('Please send us your date of birth. Our phone number is 555 010 0100.', {'street': True, 'phone': True}, None)):
+            self.assertEqual(self.ask(text, **ticked), asks, (text, ticked))
+            if asks:
+                self.assertEqual((self.request['state'], self.state['mail']), ('message', []))
+            else:  # told no, as before
+                self.assertEqual([m['label'] for m in self.state['mail']], ['answer-wants_details'])
+                self.assertNotIn(self.STREET, self.state['mail'][0]['body'])
+                self.assertNotIn(self.PHONE, self.state['mail'][0]['body'])
+
+    def test_sending_it_gives_only_what_you_ticked_and_once(self):
+        self.ask(self.ASK_BOTH, street=True, phone=True)
+        shown = self.shown()['send']
+        self.assertEqual(shown['label'], 'Send My Address and Phone')
+        self.assertIn(self.STREET, shown['what'])
+        tracker.message_read(self.state, self.ref, 'send')
+        letter = self.state['mail'][0]
+        self.assertEqual((letter['label'], self.request['state']), ('answer-gives_street_phone', 'answered'))
+        self.assertIn('My postal address is ' + self.STREET, letter['body'])
+        self.assertIn('My phone number is ' + self.PHONE + '.', letter['body'])
+        self.assertIn('follow your own privacy policy', letter['body'])
+        self.assertNotIn(self.STREET, str(self.request['log']))
+        self.state['mail'] = []  # it went out
+        self.read('Thank you, we received your request.\n\n> ' + letter['body'].replace('\n', '\n> '))  # our own letter quoted back asks for nothing
+        self.assertIsNone(self.request.get('asks'))
+        self.read(self.ASK_BOTH)  # they ask again: told that is all, and it is not said that you refuse to give it
+        self.assertEqual([m['label'] for m in self.state['mail']], ['answer-wants_details'])
+        self.assertIn('in my earlier letters', self.state['mail'][0]['body'])
+        self.ask(self.ASK_BOTH, phone=True)
+        tracker.message_read(self.state, self.ref, 'send')
+        self.assertNotIn(self.STREET, self.state['mail'][0]['body'])
+
+    def test_saying_no_to_an_address_or_phone_writes_the_usual_no(self):
+        self.ask(self.ASK_STREET, street=True)
+        self.read(self.ASK_STREET)  # they ask again before you decided: still yours to decide
+        self.assertEqual((self.request['state'], self.state['mail']), ('message', []))
+        self.assertTrue(self.shown()['can_say_no'])
+        tracker.message_read(self.state, self.ref, 'no')
+        self.assertIn('do not agree to give it', self.state['mail'][0]['body'])
+        self.ask(self.ASK_STREET, street=True)
+        self.state['profile']['uses'] = {}  # unticked since: the button goes, and nothing can be sent
+        self.assertIsNone(self.shown()['send'])
+        with self.assertRaises(errors.Oops):
+            tracker.message_read(self.state, self.ref, 'send')
+        self.assertEqual(self.state['mail'], [])
 
     def test_say_no_once(self):
         for text, kind, words in ((WORK, 'no_work', 'where I work'), (NEEDS_AD_ID, 'no_ad_id', 'advertising ID')):

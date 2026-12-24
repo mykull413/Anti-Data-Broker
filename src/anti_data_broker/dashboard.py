@@ -23,7 +23,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, manage, person, records, replies, roster, rounds, storage, tbridge, tracker, updater, winsys
+from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, manage, person, records, replies, roster, rounds, storage, tbridge, templates, tracker, updater, winsys
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -386,6 +386,13 @@ def latest_log(lines=60):
     return {'name': logs[-1].name, 'text': '\n'.join(shown[starts[-1] if starts else 0:][-lines:])}
 
 
+def what_to_send(state, request):
+    """The button that sends what they ask for, and exactly what goes: {'label', 'what'}; None where there is nothing to send."""
+    keys, mine = tracker.can_send(state, request), person.used_in(state.get('profile') or {}, 'letters')
+    said = [person.ONLY_WHEN_ASKED[key] + ' (' + (templates.postal(mine) if key == 'street' else mine[key]) + ')' for key in keys]
+    return {'label': SEND_WORDS['_'.join(keys)], 'what': ' and '.join(said)} if keys else None
+
+
 def your_info(profile):
     """Your details for the Your info box: each one saved, and whether it goes into letters and into forms."""
     rows = [{'key': 'name', 'label': 'Name', 'value': profile.get('name', ''), 'fixed': True},
@@ -443,7 +450,9 @@ STATUS_WORDS = {'verify_email': 'Confirmation', 'message': 'Message to Read', 's
                 'done': 'Answered; "Data Deleted"', 'no_record': 'Answered; "No Data"', 'refused': 'Refused Twice', 'wont_delete': 'Refused to Delete', 'bounced': "Can't Be Reached", 'unreachable': "Can't Be Reached", 'ignored': 'Ignored'}
 
 
-ASK_WORDS = {'wants_ad_id': ' (wants your ad ID)', 'wants_work': ' (wants your work details)'}
+ASK_WORDS = {'wants_ad_id': ' (wants your ad ID)', 'wants_work': ' (wants your work details)',
+             'wants_street': ' (wants your street address)', 'wants_phone': ' (wants your phone number)', 'wants_street_phone': ' (wants your address and phone)'}
+SEND_WORDS = {'ad_id': 'Send My Ad ID', 'street': 'Send My Street Address', 'phone': 'Send My Phone Number', 'street_phone': 'Send My Address and Phone'}
 
 
 REACH_WORDS = {'new': ' (New Address Found)', 'look': ' (Checking Website)', 'end': ' (Dead End)'}
@@ -479,7 +488,7 @@ def state_note(row):
                 + ('You said their form cannot be used. ' if row.get('no_form') else '') + 'Nothing is left for you to do. Their website is looked at again each month, and they come back to your list if it '
                 'gives another address or form. If you find an address yourself, press Manage, then Write Again.')
     if row.get('asks'):
-        return 'They ask for ' + records.ASKS[row['asks']] + '. The program does not send it: it would tell them something new about you. Decide in the Message Tool: answer them yourself, or say no.'
+        return 'They ask for ' + records.ASKS[row['asks']] + '. The program never sends it by itself: it would tell them something new about you. Decide in the Message Tool: send it, answer them yourself, or say no.'
     if row.get('log_in'):
         return 'They only delete it when you ask from inside your account with them. The Message Tool opens their website: log in, ask there, then press what they said.'
     return STATE_NOTES['late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
@@ -573,9 +582,9 @@ def message_queue(state, rows):
         if row['state'] != 'message':
             continue
         request = state['requests'][row['ref']]
-        mails = [r for r in request.get('replies') or [] if r.get('kind') == (request.get('asks') or ('log_in' if request.get('log_in') else 'new_message'))]
+        mails = [r for r in request.get('replies') or [] if r.get('kind') == ('wants_details' if request.get('asks') in ('wants_street', 'wants_phone', 'wants_street_phone') else request.get('asks') or ('log_in' if request.get('log_in') else 'new_message'))]
         mail = mails[-1] if mails else {}
-        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': request.get('message_link', ''), 'log_in': bool(request.get('log_in')), 'asks': records.ASKS.get(request.get('asks'), ''), 'can_say_no': tracker.can_say_no(state, request), 'can_send_ad_id': tracker.can_send_ad_id(state, request), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
+        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': request.get('message_link', ''), 'log_in': bool(request.get('log_in')), 'asks': records.ASKS.get(request.get('asks'), ''), 'can_say_no': tracker.can_say_no(state, request), 'send': what_to_send(state, request), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', '')})
     out.sort(key=lambda e: (e['at'], e['company'].lower()))
     return out
@@ -967,7 +976,7 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
   <div class="card" id="updated" hidden><b>Anti Data Broker was updated.</b> Restart the dashboard to use the new version. <button class="primary" onclick="restartIt()">Restart the dashboard</button></div>
   <details class="card" id="infobox"><summary style="cursor:pointer"><h2 style="margin:0;display:inline">Your info and Settings</h2> <span class="muted small hint">(click to show)</span></summary>
     <h3>Your details</h3>
-    <div class="muted small" style="margin:4px 0 8px">Saved on this computer only. Change anything here, then press Save my details. Leave a box empty to not save that detail; just your state is fine. Tick where each one is used: in the letters brokers are sent, and in the forms the browser button fills in. Your name and sending address always go: brokers need them to find and answer you.</div>
+    <div class="muted small" style="margin:4px 0 8px">Saved on this computer only. Change anything here, then press Save my details. Leave a box empty to not save that detail; just your state is fine. Tick where each one is used: in the letters brokers are sent, and in the forms the browser button fills in. The ones with a note under them go in no letter until a broker asks. Your name and sending address always go: brokers need them to find and answer you.</div>
     <table id="info"></table>
     <div class="row"><button class="primary" id="savebtn" onclick="saveDetails()" disabled>Save my details</button><button id="dropbtn" onclick="dropEdits()" disabled>Cancel changes</button><span class="small" id="infonote" role="status"></span></div>
     <h3>Your email addresses</h3>
@@ -1352,7 +1361,7 @@ function queue(){
 }
 const SAID=[['done','They deleted my data','their message says your data is deleted? This closes the request.'],['no_record','They have nothing on me','their message says they hold nothing on you? This closes the request.'],
   ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it',''],['each','They want one form per email','fill in their form once for each of your email addresses? They come up in Forms, one at a time.'],['closed','They closed it, ask again','start over? Their form goes back in Forms, or your letter is written again if you wrote to them by email.']];
-const ASKED=[['no','Tell Them No','write a letter that says no? It asks them to search with the details they already have, or to say they hold nothing on you.'],['ad_id','Send My Ad ID','send them your advertising ID? It ties your phone to your name. The letter asks them to use it only to delete what they hold under it.'],['answered','I Answered Them',''],
+const ASKED=[['no','Tell Them No','write a letter that says no? It asks them to search with the details they already have, or to say they hold nothing on you.'],['send','',''],['answered','I Answered Them',''],
   ['no_record','They Have Nothing on Me','close this as holding nothing on you?'],['refuses','They Refuse','they will not go on without it? This marks them as Refused to Delete, and nothing more is sent to them.']];
 function messages(){
   $('messagebox').hidden=filter!=='message';
@@ -1369,14 +1378,14 @@ function messages(){
   about('Sent to',e.mailbox);about('Email came',e.day);about('From',e.from);about('Subject',e.subject);
   if(safe){let host='';try{host=new URL(e.link).hostname}catch(x){}about('Link goes to',el('b',{textContent:host,title:e.link}))}
   else if(!e.asks)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:"⚠ No link to the broker's own website was found, so none is shown. Open their email and check where its link goes before you click it."}));
-  if(e.asks)box.append(el('div',{style:'margin:8px 0'},el('b',{textContent:'They ask for '+e.asks+'.'})),el('div',{className:'small',textContent:'That tells them something new about you, so nothing was sent. View their email first, then pick one. '+(e.can_send_ad_id?'Send My Ad ID gives them the one you saved.':'If you want them to have it, reply to their email yourself, then press I Answered Them.')}));
+  if(e.asks)box.append(el('div',{style:'margin:8px 0'},el('b',{textContent:'They ask for '+e.asks+'.'})),el('div',{className:'small',textContent:'That tells them something new about you, so nothing was sent. View their email first, then pick one. '+(e.send?e.send.label+' gives them what you saved, and shows it to you first.':'If you want them to have it, reply to their email yourself, then press I Answered Them.')}));
   const row=el('div',{className:'row'});
   if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:e.log_in?'Open Their Website':'Open Their Portal'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
   if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);messages()};row.append(skip);
   if(e.log_in)box.append(el('div',{className:'small',style:'margin:4px 0',textContent:'They only delete it when you ask from inside your account with them. Open their website, log in and ask there; their email says where. Then press "They asked me something, and I answered".'}));
   const said=el('div',{className:'row'},el('span',{className:'muted small',textContent:e.asks?'What do you want to do?':'What did it say?'}));
-  for(const [k,label,ask] of e.asks?ASKED.filter(([k])=>k==='no'?e.can_say_no:k==='ad_id'?e.can_send_ad_id:k==='refuses'?!e.can_say_no:true):SAID){const b=el('button',{textContent:label});b.onclick=()=>{move();go('message',{ref:e.ref,said:k},ask&&e.company+': '+ask)};said.append(b)}
+  for(const [k,label,ask] of e.asks?ASKED.filter(([k])=>k==='no'?e.can_say_no:k==='send'?e.send:k==='refuses'?!e.can_say_no:true):SAID){const b=el('button',{textContent:k==='send'?e.send.label:label}),sure=k==='send'?'send them your '+e.send.what+'? The letter asks them to use it only to find and delete your records.':ask;b.onclick=()=>{move();go('message',{ref:e.ref,said:k},sure&&e.company+': '+sure)};said.append(b)}
   box.append(row,said);
 }
 // The addresses in a text of our own, as links.
@@ -1501,6 +1510,10 @@ function wrongMenu(e){
 // Your details are typed on the page itself. Its rows are made once and only refilled, and never a box you changed: the
 // page draws itself again whenever a reply comes in, which must not wipe what you are typing.
 let edits={},rowsMade=false,dailyEdited=false;
+const NOTES={
+  street:'Your Street Address is never included in initial letters or sent on its own.\nLetters: Adds a Send My Street Address button when a broker requests your address by email. If disabled, the broker is told no.\nForms: Fills in your street address when a broker requests it on a form.',
+  phone:'Your Phone Number is never included in initial letters or sent on its own.\nLetters: Adds a Send My Phone Number button when a broker requests your number by email. If disabled, the broker is told you decline to provide it.\nForms: Fills in your phone number when a broker requests it on a form.',
+  ad_id:'Your advertising ID is never included in initial letters or sent on its own.\nLetters: Adds a Send My Ad ID button when a broker requests it by email. If disabled, you decide how to respond.\nForms: Fills in your advertising ID when a broker requests it on a form.'};
 const HINTS={birthday:'Like 04/23/1980 or April 23 1980',ad_id:'Optional',street:'With any apartment number',alias_domain:'Like optout.example.com'};
 const field=key=>$('d-'+key);
 // Your other addresses, one to a line. To the rest of the page it is one box, whose value is the addresses with commas between.
@@ -1523,7 +1536,7 @@ function infoBox(){
     {key:'reply_only',label:'Sending address is only for these requests',value:c.reply_only,check:true}];
   if(!rowsMade){
     rowsMade=true;const t=$('info');t.innerHTML='';
-    t.append(el('tr',{},el('th',{textContent:''}),el('th',{textContent:''}),el('th',{textContent:'In letters',style:'width:70px'}),el('th',{textContent:'In forms',style:'width:70px'})));
+    t.append(el('tr',{},el('th',{textContent:''}),el('th',{textContent:''}),el('th',{textContent:'LETTERS',style:'width:70px'}),el('th',{textContent:'FORMS',style:'width:70px'})));
     for(const d of list){
       const id='d-'+d.key,box=d.key==='email2'?mailLines(id):d.places?el('select',{id}):el('input',{id,type:d.check?'checkbox':'text',autocomplete:'off',spellcheck:false,placeholder:HINTS[d.key]||(d.fixed?'':'Not saved')});
       if(d.places){box.append(el('option',{value:'',textContent:'Work it out from my state and country'}));for(const [k,l] of d.places)box.append(el('option',{value:k,textContent:l}))}
@@ -1534,7 +1547,7 @@ function infoBox(){
         const c=el('input',{type:'checkbox',id:'u-'+where+'-'+d.key});c.setAttribute('aria-label',d.label+(where==='letters'?' in letters':' in forms'));
         c.onchange=()=>go('use',{detail:d.key,where,on:c.checked?'on':'off'});return el('td',{},c)};
       t.append(el('tr',{},name,el('td',{},box),tick('letters'),tick('forms')));
-      if(d.key==='ad_id')t.append(el('tr',{},el('td',{}),el('td',{colSpan:3,className:'muted small',textContent:"The code advertisers know your phone by. Only for brokers that sell ad data and can't find you without it. Android: Settings, Google, Ads (or search Settings for advertising ID). iPhones don't show theirs. Tick In letters to get a Send My Ad ID button when a broker asks for it: it is never sent by itself, and no first letter has it. Tick In forms to fill it into forms that ask for it."})))}
+      if(NOTES[d.key])t.append(el('tr',{},el('td',{}),el('td',{colSpan:3,className:'muted small',style:'white-space:pre-line',textContent:NOTES[d.key]})))}
     if(!data.profile.name)$('infobox').open=true}
   for(const d of list){const box=field(d.key);if(!box)continue;
     if(!(d.key in edits)){if(d.check)box.checked=d.value;else if(box.value!==d.value)box.value=d.value}

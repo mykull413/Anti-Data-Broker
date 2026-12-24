@@ -43,11 +43,19 @@ def leave_portal_code(request):
 
 
 # What some brokers ask for before they look you up. It would tell them something new about you, so only you decide.
-ASKS = {'wants_work': 'your work details, such as a company name or a work email address', 'wants_ad_id': "your phone's advertising ID"}
+ASKS = {'wants_work': 'your work details, such as a company name or a work email address', 'wants_ad_id': "your phone's advertising ID",
+        'wants_street': 'your street address', 'wants_phone': 'your phone number', 'wants_street_phone': 'your street address and phone number'}
+# The ones you can answer with a detail you saved and ticked for letters, and which.
+CAN_GIVE = {'wants_ad_id': ('ad_id',), 'wants_street': ('street',), 'wants_phone': ('phone',), 'wants_street_phone': ('street', 'phone')}
+
+
+def given(request):
+    """Which of those details this broker was already sent."""
+    return {key for answer in request.get('answers') or [] if answer.startswith('gives_') for key in CAN_GIVE['wants_' + answer[6:]]}
 
 
 def asks_you(request, kind):
-    """They can only find you by something you never gave them: the request waits under Messages to Read for what you decide."""
+    """They can only find you by something you never gave them, or want a detail only you may send: the request waits under Messages to Read for what you decide."""
     request.update(state='message', before_message='sent', message_link='', asks=kind)
     log(request, 'They ask for ' + ASKS[kind] + '. Nothing was sent: you decide.')
 

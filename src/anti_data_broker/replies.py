@@ -698,6 +698,12 @@ NOT_BY_EMAIL = (r"\b(?:an )?e-?mail(?:s|ing)?(?: (?:sent )?to)?(?: this| our)?(?
 # They ask for where you live, and for nothing else about you.
 ASKS_ADDRESS = r"\b(?:complete|full|your) (?:street|mailing|postal|home|consumer) address\b"
 ASKS_ELSE = r"\b(?:date of birth|birth ?date|phone|telephone|social security|ssn|e-?mail address(?:es)? (?:you|that)|full name)\b"
+# The same for what you can send them yourself: asked for in the sentence, not a phone line or an address of their own.
+ASKED_IN = r"\b(?:provide|send|give|need|require|request|confirm|verify|supply|include|reply with|respond with|share|submit)\b[^.!?;]{0,140}?"
+# Or as a line of a list of what they want: "* current postal address * phone number:".
+ASKED_LINE = r"[*•·–-] ?(?:(?:your|complete|full|current|u\.s\.) ){0,4}"
+ASKS_FOR = {'street': '(?:' + ASKS_ADDRESS + '|' + ASKED_LINE + r'(?:street|mailing|postal|home|physical) address\b(?! ?:? ?\d)|' + ASKED_IN + r"\b(?:(?:street|mailing|postal|home|physical|residential) address|(?<!mail )(?<!\bour )(?<!this )(?<!the )(?<!ip )(?<!web )(?<!an )address(?:es)?)\b)",
+            'phone': ASKED_LINE + r'(?:tele|mobile )?phone number\b(?! ?:? ?[\d(+])|' + ASKED_IN + r"(?<!\bour )(?<!this )\b(?:(?:tele|cell ?|mobile )?phone(?: numbers?)?|(?:mobile|cell|telephone) numbers?)\b"}
 # They want a word sent back instead of a click.
 REPLY_WORD = re.compile(r"\b(?:reply|respond) (?:to (?:this|the|our) (?:e-?mail|message) )?(?:with|by typing|saying) (?:just |only )?(?:the )?(?:word )?[\"'“”‘’]?(confirm(?:ed)?|verify|verified|yes)\b[\"'“”‘’.,]*(?= |$)", re.I)
 
@@ -1227,6 +1233,15 @@ def read_reply(state, ref, text, links=None, to='', at=0):
 SAME_MOMENT = 120  # seconds: two mails this close were sent together, so neither answers the other
 
 
+def you_can_send(state, request, theirs):
+    """Which details this mail asks for that you may send: saved, ticked for letters, not sent to them yet, and not after
+    a second refusal. The rest is answered as always."""
+    if request['state'] not in ('sent', 'acknowledged', 'answered', 'verify_email', 'message') or 'final_notice' in request['answers'] or request.get('via') == 'form':
+        return []
+    asked = [key for key, words in ASKS_FOR.items() if re.search(words, theirs, re.I)]
+    return tracker.can_send(state, {**request, 'asks': 'wants_' + '_'.join(asked)}) if asked else []
+
+
 def take_reply(state, ref, text, links, to, at):
     profile = person.need_profile(state)
     if not str(text).strip():
@@ -1437,6 +1452,13 @@ def take_reply(state, ref, text, links, to, at):
             request['state'] = 'acknowledged'
             records.drop_confirm(request)
             request.pop('before_verify', None)
+    elif kind == 'wants_details' and you_can_send(state, request, theirs):
+        asks = 'wants_' + '_'.join(you_can_send(state, request, theirs))
+        if request['state'] == 'verify_email':
+            records.drop_confirm(request)
+            request.pop('before_verify', None)
+        records.asks_you(request, asks)
+        result['meaning'] += ' They ask for ' + records.ASKS[asks] + ', which you allow to be sent when a broker asks. Nothing was sent: it is under "Messages to Read" in the dashboard, to send or say no.'
     elif kind in records.ASKS:
         if request['state'] in ('sent', 'acknowledged', 'answered'):
             records.asks_you(request, kind)
@@ -1457,7 +1479,7 @@ def take_reply(state, ref, text, links, to, at):
                 request['notice_due'] = clock.now() + laws.NOTICE_DAYS * clock.DAY  # no notice to write there, but the same days pass
                 result['meaning'] += ' ' + laws.REGULATOR[request['law']][1]
         else:
-            where = kind == 'wants_details' and re.search(ASKS_ADDRESS, theirs, re.I) and not re.search(ASKS_ELSE, theirs, re.I) and not person.used_in(profile, 'letters').get('street')
+            where = kind == 'wants_details' and re.search(ASKS_ADDRESS, theirs, re.I) and not re.search(ASKS_ELSE, theirs, re.I) and not person.used_in(profile, 'letters').get('street') and 'street' not in records.given(request)
             subject, body = templates.answer_letter(profile, broker, request['law'], request, kind, address=bool(where))
             request['answers'].append(kind)
             request['state'] = 'answered'
