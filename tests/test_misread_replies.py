@@ -335,8 +335,8 @@ class MisreadReplyTests(FdbCase):
                 'use_form': (AUTO_FORM, US_FORM),
                 'wants_ad_id': (AD_ID_PORTAL, NOT_A_REFUSAL),
                 'wants_work': (WORK_IN_BRACKETS,),
-                'no_record': ('We do not hold any information about you.', 'We hold no information about you. If you have never used our site, this is expected.',
-                              'We do not hold any information on individuals outside the US.'),
+                'no_record': ('We do not hold any information about you.', 'We hold no information about you. If you have never used our site, this is expected.'),
+                'unclear': ('We do not hold any information on individuals outside the US.',),  # about other people, so it is left for you to read
                 'refused': ('This is not a refusal of your request, but we cannot process it.', 'This is not a denial. We decline your request.')}.items():
             for text in texts:
                 self.assertEqual(replies.classify(text), kind, text)

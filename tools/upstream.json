@@ -237,39 +237,39 @@
    "change": "Detect required fields by class (#162)"
   },
   "c91e3b31bab1463c6e178965f6981d2fe906f00e": {
-   "what": "later",
-   "why": "Asking again when a broker answered for one address only.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: a partial answer gets one extra letter.",
+   "on": "2026-12-25",
    "change": "Ask again when a broker searched by one email address only"
   },
   "fe4519ed9928a9ae22e7e863cd9ef25a9cbea112": {
-   "what": "later",
-   "why": "Asking again when a broker answered for one address only.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: a partial answer gets one extra letter.",
+   "on": "2026-12-25",
    "change": "Check partial deletion confirmations (#125)"
   },
   "deeb08b1a9eccf6b52285f51d58f8091a6c8465c": {
-   "what": "later",
-   "why": "Asking again when a broker answered for one address only.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: a partial answer gets one extra letter.",
+   "on": "2026-12-25",
    "change": "A footer saying where the mail was sent names no address the broker covered"
   },
   "26930d3a5a6e4f106cdb40789b8dee218d26d287": {
-   "what": "later",
-   "why": "Asking again when a broker answered for one address only.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: a partial answer gets one extra letter.",
+   "on": "2026-12-25",
    "change": "The sender line of a quoted letter is not the broker naming an address"
   },
   "e9471f2e87a6667f64468bf7d9f93f06fcecdef7": {
-   "what": "later",
-   "why": "Writing only to registered brokers.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: the option to write to registered brokers only.",
+   "on": "2026-12-25",
    "change": "Add a registered switch: write only to brokers on a government registry"
   },
   "fc26808f1f8a127d9f2c4784e6acab419ffc6ce3": {
-   "what": "later",
-   "why": "Writing only to registered brokers.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: the option to write to registered brokers only.",
+   "on": "2026-12-25",
    "change": "Say when there is no broker list yet instead of counting 0 of 0"
   },
   "ff75a10af1bce2baf4f83cc2b059c7fba6dc081c": {
@@ -279,27 +279,27 @@
    "change": "Add Spanish privacy requests"
   },
   "8dc45f63235aa66c94d8ee8af3816a80bcdb2f82": {
-   "what": "later",
-   "why": "Letters for more countries.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: letters for New Zealand, the Philippines, Singapore and South Korea.",
+   "on": "2026-12-25",
    "change": "Support New Zealand privacy requests (#130)"
   },
   "2bb842ab443238d3802d4a0a88831f79a722beb4": {
-   "what": "later",
-   "why": "Letters for more countries.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: letters for New Zealand, the Philippines, Singapore and South Korea.",
+   "on": "2026-12-25",
    "change": "Add the Philippines under the Data Privacy Act, section 16(e)"
   },
   "1547cef2d286d0621998715e4e4cbbdb608065b4": {
-   "what": "later",
-   "why": "Letters for more countries.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: letters for New Zealand, the Philippines, Singapore and South Korea.",
+   "on": "2026-12-25",
    "change": "Merge pull request #189 from liscaoG1/philippines-draft"
   },
   "3b34f5315879d5d491a572cb7860c1102c305e68": {
-   "what": "later",
-   "why": "Letters for more countries.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: letters for New Zealand, the Philippines, Singapore and South Korea.",
+   "on": "2026-12-25",
    "change": "Add Articles 35-36 to the South Korea (PIPA) letter"
   },
   "1eca1a8d20abaf11f0e92331f8db888bd97819e8": {
@@ -327,21 +327,21 @@
    "change": "Respect India’s privacy law dates"
   },
   "c627e53c4625ab41b4de3085ea52fbc8b83be50f": {
-   "what": "later",
-   "why": "Letters for more countries.",
-   "on": "2026-12-22",
+   "what": "skip",
+   "why": "Austria already gets the EU letter.",
+   "on": "2026-12-25",
    "change": "Add Austrian privacy requests (#242)"
   },
   "8f7f35c9936282cd36c252a45c00c0440b1fe62f": {
-   "what": "later",
-   "why": "Phone companies.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: links for phone companies under Non-Data Brokers, never written to.",
+   "on": "2026-12-25",
    "change": "Phone companies in the US and Canada: letters, forms and a fill bookmark"
   },
   "865077a4f3c8259f5181cb8e79ec5e35dfac1c4d": {
-   "what": "later",
-   "why": "Phone companies.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Built our own way: links for phone companies under Non-Data Brokers, never written to.",
+   "on": "2026-12-25",
    "change": "Write to a phone company only once it is yours; its opt-out settles it"
   },
   "39ba465374c7a264ab281d559bbc9956a167071c": {
@@ -949,6 +949,150 @@
    "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
    "on": "2026-12-22",
    "change": "Harden public website checks (#152)"
+  },
+  "5881e2012f61495903b606d55babf5a7a7f44ea6": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. A do-not-sell answer still closes nothing, and an advertising ID keeps its own status. Mail from a broker's website domains was already matched here.",
+   "on": "2026-12-25",
+   "change": "Do not read a mailing list removal as a deletion (issue 283)"
+  },
+  "8b79fa8dbbbf87c7b6936e419a353e8d23a4cc2a": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. A do-not-sell answer still closes nothing, and an advertising ID keeps its own status. Mail from a broker's website domains was already matched here.",
+   "on": "2026-12-25",
+   "change": "Keep a deletion said after a mailing list removal as done (issue 283)"
+  },
+  "956fd211bf5693bba9360df7cfe7420da24c1e3e": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. A do-not-sell answer still closes nothing, and an advertising ID keeps its own status. Mail from a broker's website domains was already matched here.",
+   "on": "2026-12-25",
+   "change": "Read the replies from issues 199 and 279, send CoreLogic requests to its portal, and give Cuebiq and Vistar manual steps"
+  },
+  "0768cb7c9b8282e0cf1654db50d61371170a20dd": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. A do-not-sell answer still closes nothing, and an advertising ID keeps its own status. Mail from a broker's website domains was already matched here.",
+   "on": "2026-12-25",
+   "change": "Read completion, details and broker site domains from issue 199"
+  },
+  "337bed3733a22c97b85e54aaa85d26c7a14baf03": {
+   "what": "take",
+   "why": "Reply rules brought over by hand. A do-not-sell answer still closes nothing, and an advertising ID keeps its own status. Mail from a broker's website domains was already matched here.",
+   "on": "2026-12-25",
+   "change": "Let a demand or refusal beat a request marked complete, and trust only the broker's own sites"
+  },
+  "7b12e178accb9fee183e0ab09e8d6963383c0091": {
+   "what": "skip",
+   "why": "Turkish replies and letters for Thailand: no users there yet.",
+   "on": "2026-12-25",
+   "change": "Read a Turkish reply that the data was deleted, or that nothing was found"
+  },
+  "fb17dce906d1d2c500820f3e772a7b9a9a80b9f7": {
+   "what": "skip",
+   "why": "Turkish replies and letters for Thailand: no users there yet.",
+   "on": "2026-12-25",
+   "change": "Add Thailand coverage"
+  },
+  "0a14e8a792fb732c1bba5ea6919f899d23052b74": {
+   "what": "skip",
+   "why": "Turkish replies and letters for Thailand: no users there yet.",
+   "on": "2026-12-25",
+   "change": "Correct the Thailand entries: SS Base's contact, FrescoData's scope, and what sections 30 and 33 require"
+  },
+  "7fc03a11a6f7460047dadd0de09c3d21090ebc7e": {
+   "what": "skip",
+   "why": "Ours already does this in its own way.",
+   "on": "2026-12-25",
+   "change": "Let a broker correction you make outlast every reading of the list"
+  },
+  "9115b861b3402349695107eaf1d2f1df8f616c98": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-25",
+   "change": "Let people opt out of everyone in one batch"
+  },
+  "3b356054cd56d0c02036dc129fec137169baf6a8": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-25",
+   "change": "Give every company a type and show how it takes an opt-out"
+  },
+  "c7b23bb844d3f81097fd3e95d2fe18bcf144d56c": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-25",
+   "change": "Keep every seller of work contacts out of the one-time batch"
+  },
+  "2c83dd3621fd61fd5f743341e9d48de0e783c9e6": {
+   "what": "skip",
+   "why": "Their own commands, pages, company groups, personas and browser handling, or a fix for one broker.",
+   "on": "2026-12-25",
+   "change": "Write District of Columbia correctly wherever the tool names it"
+  },
+  "4a14f1f60dd8f3eaf931386da2924e47d621a27a": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Use \"District of Columbia\" in the state coverage table"
+  },
+  "4a016637c689f9d8ab01253a377c00ca804c1a1d": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Correct who counts as a seller of work contacts"
+  },
+  "c5175e43e65d48de9e2e0a7514024abb3861e7cf": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Correct company types and three out of date entries"
+  },
+  "041f6cde77a5fe66a6784e85e477448926719139": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Point the search result note at the search engines' own pages"
+  },
+  "5b42a3671f42e8b2e4e2e861a6412f09bf919d17": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Point to search engine removal after a broker listing is gone"
+  },
+  "7f0d0ec2655a6ef22914f96daf19928d2984ae23": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Keep B2B-Datenbank.de out of the one-time batch"
+  },
+  "440adeebbfd2dc88dcc9fdbf09a9e20fe4ef2c9f": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Add Live Data Solutions and Wellpack sources"
+  },
+  "dd33fffb7c3e6a95be60cd2bade3a2524b22c74c": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Add Live Data Solutions and Wellpack"
+  },
+  "d6b6725a79b5e01b400a44e70d03ee1025c88f35": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Add an animated banner to the README"
+  },
+  "42916ea823c369742a3937e11d7427fa1ac102d4": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Name both send pages in the README, and the folder they are in"
+  },
+  "d235d57e9cfa6fb58f496f8fe8c7cf253293219a": {
+   "what": "skip",
+   "why": "Broker lists (our weekly job brings those) and their documents and tests.",
+   "on": "2026-12-25",
+   "change": "Update send page filename in README"
   }
  }
 }

@@ -1749,3 +1749,91 @@ class ReplyTests(FdbCase):
         started = time.monotonic()
         replies.classify('acme-data ' * 20000 + 'declines')
         self.assertLess(time.monotonic() - started, 5)
+
+    def reads(self, wanted):
+        for text, kind in wanted.items():
+            self.assertEqual(replies.classify(text), kind, text)
+
+    def test_coming_off_a_mailing_list_is_not_a_deletion(self):
+        self.reads(dict.fromkeys((
+            'Your email address has been removed from our mailing list.',
+            'You have been successfully removed from all of our marketing e-mail lists and will no longer hear from us.',
+            'We have removed you from our newsletter.',
+            'Your number was deleted from our call list.',
+            'Your request has been completed. You have been removed from our mailing list.'), 'unclear'))
+        self.reads({'Your information has been removed from our direct mail list. We will process your deletion request separately.': 'received'})
+        for text in ('We removed you from our mailing list and your data will be deleted within 30 days.',
+                     'We removed you from our mailing list and will review your request to have your data deleted.',
+                     'We removed you from our newsletter and deleted your data from our mailing list.',
+                     'We removed you from our mailing list. Your data was not deleted.'):
+            self.assertNotEqual(replies.classify(text), 'done', text)
+        # A deletion said beside it, or one that reaches past the list, still closes the request.
+        self.reads(dict.fromkeys((
+            'We have deleted your personal data and removed you from our mailing list.',
+            'We removed you from our mailing list and deleted your data.',
+            'Your data has been removed from our databases and mailing lists.',
+            'You have been removed from our mailing lists and all other systems.',
+            'We have removed you from our newsletter. Your records have been erased.',
+            'Your deletion request has been completed. You have been removed from our mailing list.',
+            'Your data has been removed from our marketing database.'), 'done'))
+
+    def test_a_removal_to_look_for_later_has_not_happened(self):
+        self.reads({"We've received your request. The information will be redacted from our website within 5 days. You can confirm that your information has been removed after 5 days.": 'received',
+                    'You can confirm that your information has been removed on our website.': 'done'})
+
+    def test_nothing_on_people_outside_a_country_says_nothing_about_you(self):
+        for text in ('We do not hold any information on individuals outside the US.',
+                     'We do not maintain consumer data for anyone outside of the United States.'):
+            self.assertNotEqual(replies.classify(text), 'no_record', text)
+        self.reads({
+            'We do not hold any information on individuals outside the US. Please submit your request through our online form.': 'use_form',
+            'We do not hold any information on individuals outside the US. We require a full mailing address.': 'wants_details',
+            'We do not hold any personal information about you, and we do not transfer data outside the EU.': 'no_record',
+            'We do not hold any information about you inside or outside the US.': 'no_record'})
+
+    def test_a_page_for_questions_is_not_their_form(self):
+        self.reads({
+            'We have received your request. If you have any questions, please visit our Privacy Center.': 'received',
+            'If you have any questions about how to submit a request, please visit our Privacy Center.': 'use_form',
+            'If you have questions, please visit our Privacy Center to submit a request.': 'use_form',
+            'Please visit our Privacy Center to submit your request.': 'use_form'})
+
+    def test_a_request_marked_complete_closes_only_where_nothing_else_is_asked(self):
+        self.reads(dict.fromkeys((
+            'We have marked this request as completed.',
+            'This request has been marked as processed.',
+            'We have received your request. We have marked this request as completed with the information provided.',
+            'We have taken action per your request. If there are any additional questions, please visit our Privacy Center',
+            'Your details have been added to our suppression lists. If we held any additional data it has been deleted. We have marked this request as completed with the information provided. '
+            'If you wish to provide additional contact information for removal, please submit via the following form: https://form.example.org/'), 'done'))
+        self.reads({
+            'We have marked this request as completed. Please provide a copy of your passport.': 'wants_id',
+            'We have taken action per your request. Please provide your date of birth.': 'wants_details',
+            'We have taken action per your request. However, your request is denied.': 'refused',
+            'We have marked your request as completed. You must complete our web form to finish.': 'use_form',
+            'We have marked this request as completed. If you want your data deleted, please submit via the following form.': 'use_form'})
+        for text in ('We have taken action per your request to the extent we hold data about you.',
+                     'We have marked this request as completed in part.',
+                     'We will mark this request as completed once we verify your identity.',
+                     'Your request has not been marked as completed.'):
+            self.assertNotEqual(replies.classify(text), 'done', text)
+
+    def test_more_ways_to_ask_for_a_detail_and_to_say_nothing_is_held(self):
+        self.reads({
+            'The one further detail we need is the street address you want excluded. We do not ask you to verify your identity': 'wants_details',
+            'To process your request we require a full mailing address.': 'wants_details',
+            'To remove your listing, we need the link to your profile page. A search results page is not enough.': 'wants_details',
+            'Please reply to this email with your mobile device identifier.': 'wants_ad_id',
+            'There is no data stored.': 'no_record',
+            'Your information has been placed on our permanent suppression list.': 'done'})
+        for text in ('We require a phone call to complete this.', 'We need a few days to address your request.', 'We need an additional 45 days to address your request.'):
+            self.assertNotEqual(replies.classify(text), 'wants_details', text)
+        for text in ('There is no data stored in cookies.', 'There is no data stored yet.', 'If there is no data stored, we will tell you.',
+                     'Your information will be placed on our permanent suppression list.'):
+            self.assertNotIn(replies.classify(text), ('done', 'no_record'), text)
+
+    def test_the_newer_rules_read_a_long_reply_once(self):
+        started = time.monotonic()
+        for text in ('removed from our ', 'we do not hold data on people ', 'you can confirm that it ', 'if you have any questions ', 'if you wish to provide additional details '):
+            replies.classify(text * 1500)
+        self.assertLess(time.monotonic() - started, 20)
