@@ -10,6 +10,9 @@ const HOST = 'anti_data_broker';
 const DAY = 86400000;
 const KEEP = 45 * DAY; // how long it remembers which letter a message answers
 const RETRY = 30000; // the program was busy, or is not set up yet: how long until it is told again
+const OLD_RETRY = 180000; // the program is older than this add-on: how long until the line is opened again
+const OLD_TELL = 20; // after so many tries, an hour, its page opens and says so, once
+const OLD_PROGRAM = 'Your Anti Data Broker program is older than this add-on, so no mail is read or sent here until it is updated. Open the dashboard and press Check for updates. Nothing is lost, and Thunderbird does not have to be restarted.';
 const SEND = {permissions: ['messages.send']};
 const ADDRESS = /^[^@\s<>,;"]+@[^@\s<>,;"]+\.[^@\s<>,;"]+$/;
 const REPLY = /^\s*(?:re|aw|sv|antw|r)\s*(?:\[\d+\])?\s*:/i;
@@ -19,7 +22,7 @@ function makeBridge(api, timers) {
   // Called as plain functions: Thunderbird refuses a timer called as a method of another object.
   timers = timers || {setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (id) => clearTimeout(id)};
   const said = (problem) => String((problem && problem.message) || problem);
-  let port = null, setup = null, problem = '', wait = 2000, soon = null, shown = false, looked = null;
+  let port = null, setup = null, problem = '', wait = 2000, soon = null, shown = false, looked = null, old = 0;
   const sending = new Map(); // letters on their way: a second request for the same one waits for the first
 
   // A call into Thunderbird that never answers is reported by name, instead of holding up the program.
@@ -58,14 +61,26 @@ function makeBridge(api, timers) {
 
   async function heard(from, message) {
     if (message.do) return answer(from, message);
-    if (message.id !== 1) return undefined;
+    if (message.id !== 1 || from !== port) return undefined;
     if (message.error) { // busy, or not set up yet
       problem = message.error;
       timers.setTimeout(hello, RETRY);
       return tell();
     }
-    setup = message; problem = ''; wait = 2000;
+    if (typeof message.sends !== 'string') return tooOld(from);
+    setup = message; problem = ''; wait = 2000; old = 0;
     if (setup.sends && !shown && !(await allowed())) { shown = true; openPage(); } // your letters go out here: it needs one click
+    return tell();
+  }
+
+  // Thunderbird updated this add-on before the program was updated. That program never asks for anything, and it stays
+  // the old one for as long as the line is open. So the line is closed, and opened again later: it is the new one then.
+  function tooOld(from) {
+    problem = OLD_PROGRAM; setup = null; port = null;
+    from.disconnect();
+    timers.setTimeout(connect, OLD_RETRY);
+    old += 1;
+    if (old === OLD_TELL) openPage();
     return tell();
   }
 
@@ -73,6 +88,7 @@ function makeBridge(api, timers) {
     const mine = port = api.runtime.connectNative(HOST);
     mine.onMessage.addListener((message) => heard(mine, message || {}));
     mine.onDisconnect.addListener(() => {
+      if (port !== mine) return;
       port = null; setup = null;
       problem = 'The Anti Data Broker program on this computer is not answering. It is tried again by itself. ' + ((mine.error && mine.error.message) || '');
       tell();

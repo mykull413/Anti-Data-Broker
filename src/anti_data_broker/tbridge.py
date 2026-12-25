@@ -563,10 +563,12 @@ def addon_manifest():
 
 
 def updates_file(tag):
-    """thunderbird-updates.json for the release `tag`: the add-on's version there, and the file to install."""
+    """thunderbird-updates.json for the release `tag`: the add-on's version there, the file to install, and the oldest
+    Thunderbird it is for: an older one is not offered it, and keeps the add-on it has."""
     manifest = addon_manifest()
-    return {'addons': {manifest['browser_specific_settings']['gecko']['id']: {'updates': [
-        {'version': manifest['version'], 'update_link': 'https://github.com/' + updater.repo() + '/releases/download/' + tag + '/' + XPI}]}}}
+    gecko = manifest['browser_specific_settings']['gecko']
+    return {'addons': {gecko['id']: {'updates': [
+        {'version': manifest['version'], 'applications': {'gecko': {'strict_min_version': gecko['strict_min_version']}}, 'update_link': 'https://github.com/' + updater.repo() + '/releases/download/' + tag + '/' + XPI}]}}}
 
 
 def host_script():

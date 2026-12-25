@@ -403,6 +403,12 @@ class InstallTests(FdbCase):
         for never in ('compose', 'compose.send', 'messagesMove', 'messagesDelete', 'messagesUpdate', 'messagesTags', 'accountsFolders'):
             self.assertNotIn(never, manifest['permissions'], 'it can only read, and send')
 
+    def test_an_older_thunderbird_is_not_offered_an_add_on_it_cannot_run(self):
+        gecko = tbridge.addon_manifest()['browser_specific_settings']['gecko']
+        offered = tbridge.updates_file('v9.9.9')['addons'][gecko['id']]['updates'][0]
+        self.assertEqual(offered['applications'], {'gecko': {'strict_min_version': gecko['strict_min_version']}})
+        self.assertIn('/v9.9.9/', offered['update_link'])
+
     def test_thunderbird_is_told_where_the_program_is(self):
         written = {}
 
@@ -451,21 +457,22 @@ const box = {exports: {}};
 new Function('module', require('fs').readFileSync(process.argv[1], 'utf8'))(box);
 const {makeBridge} = box.exports;
 const calls = [], posted = [], plan = JSON.parse(process.argv[2]), answers = {};
-let listener = null, store = {}, mayBusy = plan.busy || 0;
+let listener = null, store = {}, mayBusy = plan.busy || 0, older = plan.older || 0;
 const began = Date.now(), next = () => new Promise((go) => setImmediate(go));
 const host = (m) => {
   posted.push(m);
-  if (m.type === 'hello') Promise.resolve().then(() => listener(mayBusy-- > 0 ? {id: 1, error: 'busy'} : {id: 1, addresses: ['me@x.example'], missing: [], sends: plan.sends || ''}));
+  if (m.type === 'hello') Promise.resolve().then(() => listener(mayBusy-- > 0 ? {id: 1, error: 'busy'} : older-- > 0 ? {id: 1, addresses: [{email: 'me@x.example', main: true}], missing: [], days: 35, minutes: 10} : {id: 1, addresses: ['me@x.example'], missing: [], sends: plan.sends || ''}));
   if (m.answer) answers[m.answer] = m;
 };
 const record = (name, value) => (...args) => { calls.push([name, ...args]); return Promise.resolve(typeof value === 'function' ? value(...args) : value); };
+const record1 = (name, make) => () => { calls.push([name]); return make(); };
 const mail = [
   {id: 1, headerMessageId: 'm1', size: 10, author: 'Broker <privacy@broker.example>', subject: 'Re: hello', date: new Date(5)},
   {id: 2, headerMessageId: 'm2', size: 10, author: 'Shop <shop@x.example>', subject: 'Sale', date: new Date(6)},
   {id: 3, headerMessageId: 'm3', size: 99e6, author: 'Big <big@x.example>', subject: 'Re: big', date: new Date(7)}];
 const letters = [{id: 9, headerMessageId: 'sent-0', subject: 'Reminder', recipients: ['Privacy <privacy@broker.example>']}];
 const api = new Proxy({
-  runtime: {connectNative: () => ({postMessage: host, onMessage: {addListener: (f) => { listener = f; }}, onDisconnect: {addListener: () => {}}}),
+  runtime: {connectNative: record1('connectNative', () => ({postMessage: host, disconnect: record('disconnect'), onMessage: {addListener: (f) => { listener = f; }}, onDisconnect: {addListener: () => {}}})),
             getBrowserInfo: record('getBrowserInfo', {version: '153.0'}), getManifest: () => ({version: '2.0'}), sendMessage: record('runtime.sendMessage')},
   accounts: {list: record('accounts.list', [{id: 'a1', identities: [{id: 'id1', email: 'Me@x.example'}, {id: 'id2', email: 'other@x.example'}]}])},
   permissions: {contains: record('permissions.contains', Boolean(plan.allowed))},
@@ -482,7 +489,7 @@ const api = new Proxy({
 // Thunderbird's timers refuse to be called as a method of another object; Node's do not, so make them refuse here.
 for (const name of ['setTimeout', 'clearTimeout']) {
   const real = global[name];
-  global[name] = function (...args) { if (this !== undefined && this !== global) throw new TypeError(name + ' called on an object that does not implement interface Window'); return name === 'setTimeout' ? real(args[0], args[1] >= 60000 ? 60000 : 0) : real(...args); };
+  global[name] = function (...args) { if (this !== undefined && this !== global) throw new TypeError(name + ' called on an object that does not implement interface Window'); return name === 'setTimeout' ? real(args[0], args[1] === 180000 && plan.older ? 0 : args[1] >= 60000 ? 60000 : 0) : real(...args); };
 }
 (async () => {
   const bridge = makeBridge(api);
@@ -522,6 +529,16 @@ class AddonTests(FdbCase):
         self.assertEqual((result['posted'][0]['identities'][0], result['posted'][0]['can_send'], result['posted'][0]['version']), ({'id': 'id1', 'email': 'me@x.example', 'accountId': 'a1'}, False, '2.0'))
         self.assertTrue(result['state']['connected'])
         self.assertEqual(self.count('tabs.create'), 0, 'an address that is only read needs no page')
+
+    def test_a_program_older_than_the_add_on_is_said_and_the_line_is_opened_again_until_it_is_updated(self):
+        result = self.play(older=1000)
+        self.assertFalse(result['state']['connected'], 'the program before 1.4 answers too, but asks for nothing')
+        self.assertIn('Check for updates', result['state']['problem'])
+        self.assertGreater(self.count('disconnect'), 1, 'closed, so that the updated program is the one started next')
+        self.assertLessEqual(self.count('tabs.create'), 1, 'its page opens once, not at every try')
+        result = self.play(self.LIST, older=3)
+        self.assertEqual((self.count('connectNative'), self.count('disconnect'), self.count('tabs.create')), (4, 3, 0))
+        self.assertEqual((result['state']['connected'], result['state']['problem'], len(result['answers']['1']['messages'])), (True, '', 3))
 
     def test_it_lists_senders_and_subjects_and_looks_inside_replies_itself(self):
         result = self.play(self.LIST, self.LIST, dict(self.LIST, all=True))

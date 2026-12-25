@@ -328,4 +328,4 @@ New versions come from the project's GitHub releases. In the dashboard:
 
 Every download is checked against the checksum published with it and refused if it does not match. After an update the dashboard shows **Restart the dashboard**; the daily run and Thunderbird's helper pick up the new version by themselves.
 
-The Thunderbird add-on updates itself through Thunderbird, about once a day. The browser button reloads itself from its folder when you open the dashboard. Status shows each one under UPDATE STATUS.
+The Thunderbird add-on updates itself through Thunderbird, about once a day. If it is newer than the program, its page says so, and it reads and sends again within minutes of the program's update. The browser button reloads itself from its folder when you open the dashboard. Status shows each one under UPDATE STATUS.
