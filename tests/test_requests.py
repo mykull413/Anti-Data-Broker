@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import addresses, cli, clock, commands, errors, formwatch, mcp_server, pages, person, records, registry, replies, roster, storage, tracker
+from anti_data_broker import addresses, cli, clock, commands, errors, formwatch, mcp_server, pages, person, records, registry, replies, roster, storage, templates, tracker
 
 from .support import FdbCase, hand_pages
 
@@ -153,6 +153,12 @@ class RequestTests(FdbCase):
         again = replies.read_reply(self.state, ref, 'We need additional information to process your request.')
         self.assertEqual(again['answer']['kind'], 'wants_details')
         self.assertEqual(([m['label'] for m in self.state['mail']], request['answers']), (['answer-wants_details'], ['wants_details']))
+        # It invites no further question, and the words it had before are still known as ours when a broker quotes them.
+        self.assertIn('offer a way to proceed without it', self.state['mail'][0]['body'])
+        self.assertNotIn('further detail', self.state['mail'][0]['body'])
+        ours = replies.our_letters(self.state, request)
+        for old in templates.OLD_ANSWERS:
+            self.assertNotIn('strictly necessary', replies.without_our_words('Thank you, we will look.\n\n> ' + old, ours))
         # Then they say it is done: the answer to their excuse never goes out, and nothing says it did.
         replies.read_reply(self.state, ref, 'Your information has been deleted.')
         self.assertEqual((self.state['mail'], request['answers'], request['state']), ([], [], 'done'))

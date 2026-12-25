@@ -345,21 +345,21 @@
    "change": "Write to a phone company only once it is yours; its opt-out settles it"
   },
   "39ba465374c7a264ab281d559bbc9956a167071c": {
-   "what": "later",
-   "why": "Small: automatic replies told by their headers, and the wording of the answer to a demand for details.",
-   "on": "2026-12-22",
+   "what": "skip",
+   "why": "Of 54 saved replies with such a header, none reads as a refusal. Look again if one ever does.",
+   "on": "2026-12-25",
    "change": "Read automatic reply headers"
   },
   "81554b37994a0540986ca54ab5a00d13b54479e2": {
-   "what": "later",
-   "why": "Small: automatic replies told by their headers, and the wording of the answer to a demand for details.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Our answer to a demand for more details now uses their wording.",
+   "on": "2026-12-25",
    "change": "Avoid repeating answered questions (#199)"
   },
   "9d26d43812e853cbf286464462f2d035675d192e": {
-   "what": "later",
-   "why": "Small: automatic replies told by their headers, and the wording of the answer to a demand for details.",
-   "on": "2026-12-22",
+   "what": "take",
+   "why": "Our answer to a demand for more details now uses their wording.",
+   "on": "2026-12-25",
    "change": "Clarify extra details reply"
   },
   "fcfad4c93e56b63fee72711ccea38fa749c34b6e": {

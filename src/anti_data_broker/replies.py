@@ -1049,7 +1049,7 @@ def our_letters(state, request):
     letters = [request['subject'], request['body'], templates.form_text(state['profile'], law, ref), templates.ID_WALL]
     letters += [templates.first_letter(profile, broker, law, ref)[1]]
     if request.get('sent_at'):
-        letters += [templates.reminder_letter(profile, broker, law, request)[1], templates.NO_ADDRESS] + [templates.answer_letter(profile, broker, law, request, kind)[1] for kind in templates.ANSWERS]
+        letters += [templates.reminder_letter(profile, broker, law, request)[1], templates.NO_ADDRESS] + [templates.answer_letter(profile, broker, law, request, kind)[1] for kind in templates.ANSWERS] + list(templates.OLD_ANSWERS)
         letters += [templates.final_notice(profile, broker, law, request)[1]] if laws.REGULATOR[law][0] else []
         letters += [request['partial_body']] if request.get('partial_body') else []
     return letters

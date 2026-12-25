@@ -64,9 +64,11 @@ ANSWERS = {
     'gives_ad_id': 'You have asked for the advertising ID of my device. It is {ad_id}. I give it only so that you can find and delete the records tied to it. Please do not add it to your records, link it to my name or email address, or share it. Please act on my original request for every record you hold under it, and confirm when it is done. Please follow your own privacy policy in handling this request.',
     **{'gives_' + kind: 'You have asked for more details to find my records. ' + given + ' I give this only so that you can find and delete my records. Please do not add it to your records, and do not use it for anything else or share it. If you asked for anything more, the details in this letter and in my original request are all I am providing. Please follow your own privacy policy in handling this request.'
        for kind, given in (('street', STREET_IS), ('phone', PHONE_IS), ('street_phone', STREET_IS + ' ' + PHONE_IS))},
-    'wants_details': 'You have asked for more details. The details in my original request are the ones I am providing. Please act on them, or reply stating which single further detail is strictly necessary and why.',
+    'wants_details': 'Please act on my request using the details in my original request and the information you already hold. If you need more information, please offer a way to proceed without it. If you found no matching record, a brief confirmation is enough. Please follow your own privacy policy in handling this request.',
     'refused': 'You have declined this request. Please act on it at least as a request to stop publishing, selling and sharing the personal information that matches the details I provided. If you will not, reply stating the specific legal requirement you rely on.',
 }
+# Answers in words this tool no longer sends: brokers still quote them back (see replies.our_letters).
+OLD_ANSWERS = ('You have asked for more details. The details in my original request are the ones I am providing. Please act on them, or reply stating which single further detail is strictly necessary and why.',)
 CCPA_OPT_OUT = 'California\'s regulations (11 CCR section 7026) do not allow a business to require a verifiable consumer request for an opt-out of sale or sharing.'
 
 
