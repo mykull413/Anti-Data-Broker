@@ -257,6 +257,23 @@ class EditOnTheDashboardTest(FdbCase):
         self.state['requests']['req-open'] = {**request, 'ref': 'req-open', 'broker': 'b2', 'state': 'sent'}
         self.assertEqual(tracker.could_ask_again(self.state), [40])
 
+    def test_all_brokers_shows_the_newest_request(self):
+        self.state['brokers'].update(b1={'name': 'Again b1', 'email': 'privacy@' + 'b1.example.org', 'website': ''}, f1={'name': 'Again f1', 'email': '', 'website': 'https://f1.example.org'})
+
+        def shown():
+            storage.save(self.state)
+            return {b['key']: (b['ref'], b['status']) for b in dashboard.snapshot()['all_brokers']}
+        ask = lambda: {r['broker']: r for r in tracker.prepare(self.state, 9, 'again') + tracker.prepare_forms(self.state, 9, 'again')}
+        first = ask()
+        for request in first.values():
+            request.update(state='done', sent_at=clock.now() - 200 * clock.DAY)
+        self.assertEqual({key: shown()[key][0] for key in first}, {key: r['ref'] for key, r in first.items()})
+        again = ask()  # written, not gone yet
+        self.assertEqual({key: shown()[key] for key in again}, {'b1': (again['b1']['ref'], 'Letter to Send'), 'f1': (again['f1']['ref'], 'Form')})
+        for request in again.values():
+            request.update(state='no_record', sent_at=clock.now())
+        self.assertEqual({key: shown()[key][0] for key in again}, {key: r['ref'] for key, r in again.items()})
+
     def test_a_finished_form_broker_comes_back_to_forms(self):
         for key in ('f1', 'f2', 'f3'):
             self.state['brokers'][key] = {'name': 'Formonly ' + key, 'email': '', 'website': 'https://' + key + '.example.org'}

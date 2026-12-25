@@ -643,7 +643,8 @@ def snapshot():
     for item in state.get('mail', []):
         queued.setdefault(item['ref'], []).append(item['label'])
     rows, latest, ignored = [], {}, set(state.get('skip', []))
-    for request in sorted(state['requests'].values(), key=lambda r: r.get('sent_at') or 0):
+    # An open request comes last, so that it has the last word for its broker over a finished one, even before it goes out.
+    for request in sorted(state['requests'].values(), key=lambda r: (r['state'] not in rounds.CLOSED, r.get('sent_at') or 0)):
         broker = state['brokers'].get(request['broker']) or {}
         waiting_form = records.form_waiting(request)
         rows.append({'ref': request['ref'], 'key': request['broker'], 'can': can_do(state, request, queued.get(request['ref'])), 'company': broker.get('name', request['broker']), 'state': request['state'],
