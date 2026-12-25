@@ -3,7 +3,7 @@
 import json
 from email.message import EmailMessage
 
-from anti_data_broker import dashboard, errors, formfill, formwatch, inbound, keep, replies, rounds, storage, tracker
+from anti_data_broker import clock, dashboard, errors, formfill, formwatch, inbound, keep, laws, replies, rounds, storage, tracker
 
 from .support import FdbCase
 
@@ -81,6 +81,42 @@ class RoundTests(FdbCase):
         self.confirm(ONE, 'AAA111')
         self.assertIn('email 2 of 2', tracker.email_confirmed(self.state, self.ref))
         self.assertEqual((self.request['state'], rounds.address(self.request)), ('form', TWO))
+
+    def test_confirming_before_form_submitted_still_starts_their_time(self):
+        self.split()
+        for to, number in ((ONE, 'AAA111'), (TWO, 'BBB222')):
+            self.confirm(to, number)
+            tracker.email_confirmed(self.state, self.ref)
+        due = clock.now() + laws.DEADLINE_DAYS[self.request['law']] * clock.DAY
+        self.assertEqual([r['state'] for r in self.request['rounds']], ['sent', 'sent'])
+        for due_at in (self.request['due_at'], *(r['due_at'] for r in self.request['rounds'])):
+            self.assertAlmostEqual(due_at, due, delta=60)
+        self.assertEqual(tracker.missing_dates(self.state), [])
+
+    def test_a_request_left_without_a_date_gets_one(self):
+        self.split()
+        self.sent()
+        self.sent()
+        went = clock.now() - 5 * clock.DAY
+        self.request['log'] = [clock.day(went) + '  Form submitted for email 2 of 2.', clock.day(clock.now()) + '  Reply: received.']
+        for wait in (self.request, *self.request['rounds']):
+            wait.update(state='acknowledged', due_at=0)
+        self.request['rounds'].append({'email': MAIN, 'extra': True, 'state': 'sent', 'due_at': 0})
+        self.assertEqual(tracker.missing_dates(self.state), ['Eachmail Data'])
+        due = clock.day(went + laws.DEADLINE_DAYS[self.request['law']] * clock.DAY)
+        self.assertEqual([clock.day(r['due_at']) for r in (self.request, *self.request['rounds'][:2])], [due] * 3)
+        self.assertEqual(self.request['rounds'][2]['due_at'], 0, 'an address with no form is owed no answer')
+        self.assertEqual((tracker.missing_dates(self.state), self.request['log'][-1].count(due)), ([], 1))
+        for wait in (self.request, *self.request['rounds']):
+            wait['due_at'] = wait['due_at'] and clock.now() - 60
+        self.assertEqual(len(tracker.chase(self.state)['reminders']), 1, 'and so its reminder')
+
+    def test_a_code_for_their_portal_before_form_submitted_starts_their_time(self):
+        self.request.update(state='verify_email', verify_access=True, before_verify='form', due_at=0, sent_at=0)
+        tracker.email_confirmed(self.state, self.ref)
+        self.assertEqual(self.request['state'], 'sent')
+        self.assertGreater(self.request['due_at'], clock.now())
+        self.assertGreater(self.request['sent_at'], 0)
 
     def test_a_link_that_ran_out_asks_for_that_address_only(self):
         self.split()

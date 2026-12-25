@@ -442,13 +442,36 @@ def unreachable(state, ref, undo=False, by_you=True):
     return name + ": marked as can't be reached. Nothing more goes to them, and their website is looked at again each month."
 
 
-SILENCE_DAYS, AGAIN_DAYS = 14, 180
+SILENCE_DAYS, AGAIN_DAYS = records.SILENCE_DAYS, 180
 LEAST_AGAIN, MOST_AGAIN = 30, 730  # sooner, and a broker is asked again before most laws' time to answer the first letter is up
+
+
+def missing_dates(state):
+    """Requests that wait on a broker with no day to answer by would never get a reminder: their form went in without
+    "Form Submitted", as their mail to confirm, or a receipt, came first. Each gets its day, counted from when the form
+    went in as far as the log says. Returns the brokers' names."""
+    found = []
+    for request in state['requests'].values():
+        waits = [r for r in request.get('rounds') or [] if not r.get('extra')] + [request]
+        waits = [r for r in waits if r['state'] in ('sent', 'acknowledged', 'answered') and not r.get('due_at')]
+        if not waits or rounds.is_extra(request):
+            continue
+        days = [line[:10] for line in request.get('log', []) if re.match(r'\d{4}-\d\d-\d\d  (?:Reminder form|Form) submitted\b', line)]
+        at = int(time.mktime(time.strptime(days[-1] + ' 12', '%Y-%m-%d %H'))) if days else request.get('sent_at') or clock.now()
+        for wait in waits:
+            dated = {'law': request['law'], 'sent_at': request.get('sent_at'), **{k: wait[k] for k in ('reminded',) if wait.get(k)}}
+            records.form_went_in(dated, min(at, clock.now()))
+            wait['due_at'] = dated['due_at']
+        request['sent_at'] = request.get('sent_at') or at
+        records.log(request, 'They have until ' + clock.day(request['due_at']) + ': no date was set before.')
+        found.append(state['brokers'][request['broker']]['name'])
+    return found
 
 
 def chase(state):
     """Reminders for brokers that went quiet, and where to complain about the ones that refuse or never answered."""
     notices_over(state)
+    missing_dates(state)
     profile, out, skipped = person.need_profile(state), {'reminders': [], 'complaints': []}, set(state.get('skip', []))
     for request in [r for r in state['requests'].values() if r['broker'] not in skipped]:  # a broker you skip is never written to
         broker, waiting = state['brokers'][request['broker']], request['state'] in ('sent', 'acknowledged', 'answered')
@@ -556,7 +579,8 @@ def email_confirmed(state, ref):
     records.drop_confirm(request)
     if before == 'form':
         request['via'] = 'form'
-        records.log(request, 'Form submitted (they asked you to confirm your email).')
+        records.form_went_in(request)
+        records.log(request, 'Form submitted (they asked you to confirm your email). They have until ' + clock.day(request['due_at']) + '.')
     records.log(request, 'You confirmed your email with them' + (' for ' + rounds.place(request) if rounds.place(request) else '') + '.')
     rounds.settle(request)
     if records.form_waiting(request):

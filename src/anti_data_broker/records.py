@@ -33,11 +33,22 @@ def drop_confirm(request):
         request.pop(old, None)
 
 
+SILENCE_DAYS = 14
+
+
+def form_went_in(request, at=0):
+    """Their time to answer starts: 14 days after a reminder, else what the law gives. `at`: when the form was sent in."""
+    at = at or clock.now()
+    days = SILENCE_DAYS if request.get('reminded') else laws.DEADLINE_DAYS[request['law']]
+    request.update(sent_at=request.get('sent_at') or at, due_at=at + days * clock.DAY, **({'reminded': at} if request.get('reminded') else {}))
+
+
 def leave_portal_code(request):
     """A code to get into their portal is used, or no use any more: the request goes back to where it was before the code."""
     before = request.pop('before_verify', 'sent')
     if before == 'form':  # there is something to see in their portal, so the form went in
         request['via'] = 'form'
+        form_went_in(request)
     request['state'] = 'sent' if before == 'form' else before
     drop_confirm(request)
 

@@ -87,6 +87,11 @@ def address(request):
     return request['rounds'][request['round']]['email'] if request.get('rounds') else ''
 
 
+def is_extra(request):
+    """Whether the round in front is an address with no form of its own: it only has mail."""
+    return bool(request.get('rounds')) and bool(request['rounds'][request['round']].get('extra'))
+
+
 def place(request):
     """'email 1 of 2' for the round in front, or ''."""
     real = [r['email'] for r in request.get('rounds') or [] if not r.get('extra')]
