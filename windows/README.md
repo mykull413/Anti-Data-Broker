@@ -68,7 +68,9 @@ The box at the top holds everything about you and how the program works. It stay
 
 **Your email addresses**: how the program reaches each one, or **Don't read it**. An address you add is not read until you choose how. One you remove is no longer read.
 
-**Program settings**: whether new versions install by themselves, whether the broker lists update by themselves, and whether companies that sell work contacts are written to.
+**Program settings**: whether new versions install by themselves, whether the broker lists update by themselves, whether companies that sell work contacts are written to, and how long to wait before asking a broker again.
+
+- **Ask brokers again after** is 180 days unless you change it, from 30 to 730. Brokers may buy your data again, so one that deleted it, or said it had none, is asked again that many days after you last asked. It gets a new letter, or its form comes back to **Forms** if it takes no email. The page tells you how many are due with the number you type. New letters keep to the most per run.
 
 **Daily task**, below them:
 
@@ -99,6 +101,8 @@ Some brokers only take requests through a form on their website. The **Form Subm
 4. If their page says your data is **already deleted**, press **Data Deleted** instead. It records the form as submitted and closes the request. Some brokers do this on the spot and never email you. If they still send an email to confirm, the request opens again by itself.
 
 A broker you asked by form that is silent when its time runs out comes back to **Forms** once, as it may have deleted your data without a word. The form tool says when you sent it. If their site lets you look yourself up, do that first: press **Data Deleted** if you are gone, or send the form in again.
+
+A broker that finished your request also comes back to **Forms** when it is time to ask again (180 days, unless you change it in **Program settings**). The form tool says when you last asked, and opens the same form as last time.
 
 The bookmark holds your name, emails, place and the request texts, and sends them nowhere. If browser sync is on, your bookmarks (this one included) are copied to your account like any other bookmark.
 

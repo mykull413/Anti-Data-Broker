@@ -571,6 +571,17 @@ def do_business(state, switch=None):
           + ('' if switch else ' Run "business on" or "business off" to change it.'))
 
 
+def do_reask(state, days=None):
+    """Set how long after a broker finished your request it is asked again. No number given: say where it stands."""
+    if days is not None:
+        tracker.set_again_days(state, days)
+    now = tracker.again_days(state)
+    due = sum(1 for closed in tracker.could_ask_again(state) if closed >= now)
+    print('A broker that deleted your data, or said it has none, is asked again ' + str(now) + ' days after you last asked, in case it bought your data again: by a new letter, or by its form where it takes no email. '
+          + ('Due now: ' + str(due) + '. They go with the next runs, within the most new letters per run; forms go on your Forms list.' if due else 'None is due now.')
+          + ('' if days is not None else ' Run "reask" with a number of days to change it.'))
+
+
 def do_registered(state, switch=None):
     """Write to every broker, or only to the ones on a government registry. No switch given: say where it stands."""
     done = roster.registered(state, {'on': True, 'off': False}.get(switch))

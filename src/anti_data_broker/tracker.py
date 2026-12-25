@@ -3,6 +3,7 @@
 import os
 import re
 import smtplib
+import time
 
 from . import addresses, clock, errors, formcheck, formwatch, inbound, laws, mailboxes, outbound, pages, person, records, replies, roster, rounds, storage, templates
 
@@ -11,14 +12,13 @@ def prepare(state, limit=20, match='', forms=False):
     """Write first letters for brokers that have an email address and no request yet. `match` keeps it to
     brokers whose name contains that text. With `forms`, it is the brokers with no email address instead."""
     profile, law = person.need_profile(state), person.law_of(state)
-    # A broker that said "done" or "nothing here" is asked again after AGAIN_DAYS: they buy the same data again. No law sets the number.
-    asked = {r['broker'] for r in state['requests'].values() if forms or r['state'] not in ('done', 'no_record') or closed_lately(r)}
-    asked |= {state['brokers'][key].get('same_as') for key in asked if key in state['brokers']} - {None}  # a letter to one copy of a company asks the company
-    skipped, want, made = set(state.get('skip', [])), str(match or '').strip().lower(), []
+    # A broker that said "done" or "nothing here" is asked again after again_days: they buy the same data again. No law sets the number.
+    asked = {key for key, days in days_closed(state).items() if days is None or days < again_days(state)}
+    want, made = str(match or '').strip().lower(), []
     for key, broker in sorted(state['brokers'].items(), key=lambda item: item[1]['name'].lower()):
         if len(made) >= limit:
             break
-        if key in asked or key in skipped or broker.get('same_as') or want not in broker['name'].lower() or key.startswith('app-') or not laws.covers(broker.get('only'), profile['place']) or not wanted(state, broker, want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):
+        if key in asked or want not in broker['name'].lower() or not may_ask(state, key, broker, profile['place'], want) or (broker.get('email') or not addresses.form_url(broker) if forms else not broker.get('email')):
             continue
         ref = records.new_ref()
         mine = person.for_broker(profile, broker)
@@ -26,16 +26,65 @@ def prepare(state, limit=20, match='', forms=False):
         request = {'ref': ref, 'broker': key, 'law': law, 'state': 'draft', 'subject': subject, 'body': body, 'sent_at': 0, 'due_at': 0, 'answers': []}
         request.update({'via': 'form'} if forms else {'draft': outbound.write_draft(mine, broker['email'], subject, body, ref, 'request')})
         records.log(request, 'Form sheet written.' if forms else 'Letter written.')
+        if forms:
+            as_last_time(state, request)
         state['requests'][ref] = request
         made.append(request)
     return made
 
 
-def closed_lately(request):
-    """Whether it is too soon to ask a broker that is done with you again: the days count from what last went to them, or
-    from the last line of the log, such as the day you closed it, where nothing ever went."""
-    since = clock.now() - AGAIN_DAYS * clock.DAY
-    return request['sent_at'] > since if request['sent_at'] else (request.get('log') or [''])[-1][:10] > clock.day(since)
+def as_last_time(state, request):
+    """A form for a broker that finished an earlier request: it keeps the form's address found or given then, and one form
+    for each email address where they wanted that. `asked_before` is the day the form tool shows."""
+    earlier = [r for r in state['requests'].values() if r['broker'] == request['broker']]
+    if not earlier:
+        return
+    last = max(earlier, key=lambda r: (r['sent_at'], r.get('log') or ['']))
+    request.update({k: last[k] for k in ('form_url', 'form_by_you') if last.get(k)},
+                   asked_before=clock.day(last['sent_at']) if last['sent_at'] else (last.get('log') or [''])[-1][:10])
+    each = rounds.wanted(state['profile']) if last.get('rounds') else []
+    if each:
+        rounds.start(request, each)
+        request['body'] = templates.form_text(rounds.only(state['profile'], request), request['law'], request['ref'])
+
+
+def days_closed(state):
+    """For each broker asked so far, the days since it was, or None while a request to it is open. The days count from what
+    last went to them, or from the last line of the log, such as the day you closed it, where nothing ever went."""
+    out = {}
+    for request in state['requests'].values():
+        days = None
+        if request['state'] in ('done', 'no_record'):
+            at = request['sent_at']
+            if not at and request.get('log'):
+                at = time.mktime(time.strptime(request['log'][-1][:10], '%Y-%m-%d'))
+            days = int((clock.now() - at) // clock.DAY)
+        for key in {request['broker'], state['brokers'].get(request['broker'], {}).get('same_as')} - {None}:  # a letter to one copy of a company asks the company
+            out[key] = None if days is None or key in out and out[key] is None else min(days, out.get(key, days))
+    return out
+
+
+def again_days(state):
+    """How many days after a broker said "done" or "nothing here" it is asked again, by letter or by its form."""
+    return state.get('again_days') or AGAIN_DAYS
+
+
+def set_again_days(state, days):
+    if not LEAST_AGAIN <= days <= MOST_AGAIN:
+        raise errors.Oops('The days before asking again are a number from ' + str(LEAST_AGAIN) + ' to ' + str(MOST_AGAIN) + '.')
+    state['again_days'] = days
+
+
+def may_ask(state, key, broker, place, want=''):
+    """Whether this broker gets first letters at all: not ignored, not a copy, for where you live, and of a class you write to."""
+    return not (key in state.get('skip', []) or broker.get('same_as') or key.startswith('app-') or not laws.covers(broker.get('only'), place) or not wanted(state, broker, want))
+
+
+def could_ask_again(state):
+    """The days since each finished broker was last asked, for those a new letter or form can go to: the settings page counts
+    from these how many a number of days would make due now."""
+    place = (state['profile'] or {}).get('place', '')
+    return sorted(days for key, days in days_closed(state).items() if days is not None and key in state['brokers'] and (state['brokers'][key].get('email') or addresses.form_url(state['brokers'][key])) and may_ask(state, key, state['brokers'][key], place))
 
 
 def wanted(state, broker, want):
@@ -70,7 +119,7 @@ def redraft(state):
             if not request['sent_at']:  # never reached them: thrown away, as forget() does. One that went out keeps its record.
                 del state['requests'][ref]
             continue
-        mine = person.for_broker(profile, broker)
+        mine = rounds.only(person.for_broker(profile, broker), request)
         subject, body = write_letter(mine, broker, law, ref, forms)
         for why in (templates.ID_WALL, templates.NOT_RESIDENT):
             if not forms and why in request['body']:  # it goes by email because of their form, and still says why
@@ -390,6 +439,7 @@ def unreachable(state, ref, undo=False, by_you=True):
 
 
 SILENCE_DAYS, AGAIN_DAYS = 14, 180
+LEAST_AGAIN, MOST_AGAIN = 30, 730  # sooner, and a broker is asked again before most laws' time to answer the first letter is up
 
 
 def chase(state):

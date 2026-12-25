@@ -6,7 +6,7 @@ import io
 import json
 from unittest import mock
 
-from anti_data_broker import cli, commands, dashboard, errors, formfill, mailboxes, mailsetup, person, storage, templates, tracker, winsys
+from anti_data_broker import cli, clock, commands, dashboard, errors, formfill, mailboxes, mailsetup, person, storage, templates, tracker, winsys
 
 from .support import FdbCase
 
@@ -226,6 +226,72 @@ class EditOnTheDashboardTest(FdbCase):
             for shown in [xml] + [xml.replace('<Enabled>true</Enabled>', '')] * on:  # Windows leaves out what is as usual
                 with mock.patch.object(winsys, 'my_tasks', return_value=['t']), mock.patch.object(winsys, 'schtasks', return_value=mock.Mock(stdout=shown)), mock.patch.object(winsys.os, 'name', 'nt'):
                     self.assertEqual(winsys.daily_run(), {'times': times, 'limit': 25, 'on': on})
+
+    def test_you_set_how_long_before_a_broker_is_asked_again(self):
+        self.assertEqual(tracker.again_days(self.state), 180)
+        for key, days in (('b1', 40), ('b2', 200), ('b3', 400)):
+            self.state['brokers'][key] = {'name': 'Again ' + key, 'email': 'privacy@' + key + '.example.org', 'website': ''}
+            request = tracker.prepare(self.state, 1, 'Again ' + key)[0]
+            tracker.mark_sent(self.state, [request['ref']])
+            request.update(state='done', sent_at=clock.now() - days * clock.DAY)
+        self.state['skip'] = ['b3']  # one you ignore is not counted, nor written to
+        self.assertEqual(tracker.could_ask_again(self.state), [40, 200])
+        storage.save(self.state)
+
+        def due():
+            return sorted(r['broker'] for r in tracker.prepare(storage.load(), 99, 'again'))  # not saved
+        self.assertEqual(due(), ['b2'])
+        self.assertEqual(dashboard.arguments('reask', {'days': 30}), ['reask', '30'])
+        with self.assertRaises(errors.Oops):
+            dashboard.arguments('reask', {})
+        for days, brokers in (('30', ['b1', 'b2']), ('41', ['b2']), ('200', ['b2']), ('201', []), ('730', [])):
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                cli.main(['reask', days])
+            self.assertEqual(due(), brokers, days)
+            self.assertIn('Due now: ' + str(len(brokers)) if brokers else 'None is due now', said.getvalue())
+        for days in (0, 29, 731):
+            with self.assertRaises(errors.Oops):
+                tracker.set_again_days(self.state, days)
+        self.assertEqual(tracker.again_days(storage.load()), 730)
+        # A second request to the same broker that is still open keeps it from being asked, however old the first is.
+        self.state['requests']['req-open'] = {**request, 'ref': 'req-open', 'broker': 'b2', 'state': 'sent'}
+        self.assertEqual(tracker.could_ask_again(self.state), [40])
+
+    def test_a_finished_form_broker_comes_back_to_forms(self):
+        for key in ('f1', 'f2', 'f3'):
+            self.state['brokers'][key] = {'name': 'Formonly ' + key, 'email': '', 'website': 'https://' + key + '.example.org'}
+        first = {r['broker']: r for r in tracker.prepare_forms(self.state, 9, 'formonly')}
+        self.assertNotIn('asked_before', first['f1'])
+        first['f2']['form_url'], first['f2']['form_by_you'] = 'https://f2.example.org/my-form', True
+        tracker.mark_sent(self.state, [r['ref'] for r in first.values()])
+        for request in first.values():
+            request.update(state='done', sent_at=clock.now() - 100 * clock.DAY)
+        first['f3']['state'] = 'sent'  # still open
+        self.assertEqual(tracker.could_ask_again(self.state), [100, 100])
+        self.assertEqual(tracker.prepare_forms(self.state, 9, 'formonly'), [])
+        tracker.set_again_days(self.state, 90)
+        again = {r['broker']: r for r in tracker.prepare_forms(self.state, 9, 'formonly')}
+        self.assertEqual(sorted(again), ['f1', 'f2'])
+        self.assertEqual((again['f2']['form_url'], again['f2']['form_by_you']), ('https://f2.example.org/my-form', True))
+        self.assertEqual(dashboard.warned(self.state, again['f1']['ref'])['before'], clock.day(clock.now() - 100 * clock.DAY))
+        self.assertEqual(first['f1']['state'], 'done')  # the earlier request keeps its record
+        self.assertEqual(tracker.prepare_forms(self.state, 9, 'formonly'), [])  # once
+        self.assertEqual(tracker.could_ask_again(self.state), [])
+
+    def test_a_broker_that_wanted_a_form_for_each_email_gets_them_again(self):
+        self.state['profile']['email2'] = 'second@example.com'
+        self.state['brokers']['f1'] = {'name': 'Formonly f1', 'email': '', 'website': 'https://f1.example.org'}
+        first = tracker.prepare_forms(self.state, 1, 'formonly')[0]
+        tracker.each_email(self.state, first['ref'])
+        for one in first['rounds']:
+            one['state'] = 'done'
+        first.update(state='done', sent_at=clock.now() - 200 * clock.DAY)
+        again = tracker.prepare_forms(self.state, 1, 'formonly')[0]
+        self.assertEqual([(r['email'], r['state']) for r in again['rounds']], [('avery@example.com', 'form'), ('second@example.com', 'form')])
+        self.assertNotIn('second@example.com', again['body'])
+        self.state['profile']['city'] = 'Othertown'
+        tracker.redraft(self.state)
+        self.assertNotIn('second@example.com', again['body'])
 
     def test_an_advertising_id_is_off_until_you_choose(self):
         save = lambda ad_id=None: person.set_profile(self.state, 'Avery Exampleton', 'avery@example.com', 'Sampleville', 'OH', 'USA', 'us_other', ad_id=ad_id)

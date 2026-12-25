@@ -141,6 +141,7 @@ def text(state, next_run=''):
         line('Ignored by you', len(state.get('skip', []))) if state.get('skip') else '',
         line('Work-contact sellers', 'On' if roster.work_contacts_on(state) else 'Off'),
         line('Registered brokers only', 'On' if roster.registered_only(state) else 'Off'),
+        line('Ask again after', str(tracker.again_days(state)) + ' days'),
     ])
 
     out += section('Requests (' + str(total) + ')', [

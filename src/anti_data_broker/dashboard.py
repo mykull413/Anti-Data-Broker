@@ -42,7 +42,7 @@ COMMANDS = {
     'sent': {'ref': REF}, 'noid': {'ref': REF, 'address': TEXT}, 'notmine': {'ref': REF, 'address': TEXT}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'expired': {'ref': REF}, 'opened': {'ref': REF},
     'ignore': {'ref': REF, 'text': TEXT}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT}, 'link': {'ref': REF, 'address': TEXT, 'undo': FLAG},
     'skip': {'text': TEXT, 'undo': FLAG},
-    'business': {'switch': TEXT}, 'registered': {'switch': TEXT}, 'update': {'switch': TEXT},
+    'business': {'switch': TEXT}, 'registered': {'switch': TEXT}, 'reask': {'days': INT}, 'update': {'switch': TEXT},
     'add': {'name': TEXT, 'email': TEXT, 'website': TEXT},
     'theirs': {'ref': REF, 'number': TEXT},
     'reply': {'ref': REF, 'text': TEXT},  # this and 'saved' have no button for now: replies are read from the mailbox
@@ -106,6 +106,10 @@ def arguments(command, given):
         if value.get('switch', '') not in ('', 'check', 'on', 'off', 'lists-on', 'lists-off'):
             raise errors.Oops('Update: check, on, off, lists-on or lists-off.')
         return ['update'] + ([value['switch']] if value.get('switch') else [])
+    if command == 'reask':
+        if 'days' not in value:
+            raise errors.Oops('Give the number of days.')
+        return ['reask', value['days']]
     if command in ('business', 'registered'):
         if value.get('switch') not in ('on', 'off'):
             raise errors.Oops({'business': 'Work-contact sellers', 'registered': 'Registered brokers only'}[command] + ': on or off.')
@@ -436,8 +440,8 @@ STATE_NOTES = {
     'wont_delete': 'They refuse to delete you: because of the state you live in, or by refusing twice and letting the final notice run out. You can complain about them: open Filing a Complaint, above the list, to see how. The program sends them nothing more and waits for nothing. To try them again, press Manage.',
     'bounced': 'The email to them bounced, so the address no longer works. The next inbox check looks on their website for another address or a form, so there is nothing for you to do yet.',
     'unreachable': 'No known address or form of theirs works, so there is nothing for you to do. Their website is looked at again each month.',
-    'done': 'They say your data is deleted. The tool asks again in a while, because brokers buy the same data again.',
-    'no_record': 'They say they hold nothing on you. The tool asks again in a while, in case that changes.',
+    'done': 'They say your data is deleted. The tool asks again later, because brokers buy the same data again. Program settings has the number of days.',
+    'no_record': 'They say they hold nothing on you. The tool asks again later, in case that changes. Program settings has the number of days.',
     'id_wall': 'Their only way to opt out wants a photo ID and there is no email to write to. Complain to the regulator.',
     'late': 'Their deadline has passed without an answer. Chase late brokers sends a reminder.',
     'ignored': 'You chose to ignore this broker: the program sends it nothing and leaves its replies alone. Unignore it from the Ignored box.',
@@ -603,7 +607,7 @@ def warned(state, ref):
     request = state['requests'].get(ref) or {}
     unsure = formwatch.not_a_form(state, request) if request and not request.get('named_form') else ''
     went_in = [line[:10] for line in request.get('log', []) if re.search(r'\bform submitted\b', line, re.I)] if request.get('reminded') else []
-    return {'again': went_in[-1] if went_in else '',
+    return {'again': went_in[-1] if went_in else '', 'before': request.get('asked_before', ''),
             'warnings': [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS] + ([unsure] if unsure else []),
             'named': request.get('named_form', ''),  # the main button when all there is of their own is a home page or a policy
             'named_first': bool(request.get('named_form') and not formcheck.known_form(state, request)),
@@ -697,6 +701,7 @@ def snapshot():
         'mail': mail_panel(state),
         'thunderbird': thunderbird_panel(state),
         'changes': history.recent(state),
+        'reask': {'days': tracker.again_days(state), 'closed': tracker.could_ask_again(state)},
         'update': {'auto': updater.is_on(state), 'lists': roster.auto_lists(state), 'help': 'https://github.com/' + updater.repo() + '/issues' if updater.repo() else '', 'source': bool(updater.repo()), 'restart': updater.running_old()},
         'mail_on': bool(os.environ.get('FDB_SMTP_PASS')) or mailboxes.main_via_thunderbird(state), 'log': latest_log(), 'today': clock.day(now),
     }
@@ -987,6 +992,8 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
     <div class="row"><label title="Off: your broker lists stay as they are until you press Update broker lists or Check for updates"><input type="checkbox" id="setlists" onchange="go('update',{switch:this.checked?'lists-on':'lists-off'})"> Auto update - broker lists</label></div>
     <div class="row"><label title="On: companies that sell work contacts get your letters too"><input type="checkbox" id="setwork" onchange="go('business',{switch:this.checked?'on':'off'})"> Write to work-contact brokers</label></div>
     <div class="row"><label title="On: only brokers on a government registry get new letters. Brokers people reported, such as many people-search sites, are left out. The ones you added yourself always get one"><input type="checkbox" id="setreg" onchange="regOnly(this)"> Write to registered brokers only</label></div>
+    <div class="row"><label for="ra" title="Brokers buy the same data again, so one that deleted yours, or had none, is asked again after this long">Ask brokers again after</label><input class="num" id="ra" oninput="reaskEdited=true;reaskSay()"><span>days</span><button id="rsave" onclick="saveReask()" disabled>Save</button><button id="rdrop" onclick="reaskEdited=false;settingsBox()" disabled>Cancel changes</button></div>
+    <div class="muted small" id="rnote"></div>
     <div id="dailyrow" hidden><h3>Daily task</h3>
     <div class="row"><label title="Off: Windows does not start it. Its times are kept for when you turn it on again"><input type="checkbox" id="don" onchange="switchDaily(this)"> Enabled</label></div>
     <div class="muted small" id="doffnote" hidden>It is off: no letters, reminders or answers go out and no replies are read, unless you press Run daily task now.</div>
@@ -1338,6 +1345,8 @@ function queue(){
     if(e.unread)box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ The program does not read '+e.email+', so look there yourself for their "confirm your email" mail.'}))}
   if(e.again)box.append(el('div',{style:'margin:6px 0'},el('b',{textContent:'You sent this form in on '+e.again+', and they never said it was done.'})),
     el('div',{className:'small',textContent:'If their site lets you look yourself up, do that first. If you are gone, press Data Deleted. If not, or if you cannot look, send the form in again.'}));
+  else if(e.before)box.append(el('div',{style:'margin:6px 0'},el('b',{textContent:'You last asked them on '+e.before+', and they finished that request.'})),
+    el('div',{className:'small',textContent:'Brokers may buy your data again, so it is time to ask again. If their site lets you look yourself up, do that first. If you are not there, press Data Deleted. If you are, or if you cannot look, send the form in.'}));
   for(const w of e.warnings||[])box.append(el('div',{className:'small',style:'color:var(--warn);margin:2px 0',textContent:'⚠ '+w}));
   const row=el('div',{className:'row'});
   const web=u=>/^https:\/\//i.test(u||''),lead=e.named_first&&web(e.named),main=lead?e.named:e.url;
@@ -1456,7 +1465,7 @@ async function go(command,args,ask){
   const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);$('out').textContent='Running '+command+'...';busy(command);
   try{const r=await api('/api/run',{do:command,args:args||{}});$('out').textContent=(r.command?'> '+r.command+'\n\n':'')+r.output;$('out').className='out'+(r.code?' err':'');await load();if(r.code)$('out').scrollIntoView({block:'center'});return r}
   catch(e){$('out').textContent='The dashboard did not answer. Is its window still open?'}
-  finally{busy('');buttons.forEach(b=>b.disabled=false);if(data&&data.mail){readersPanel();editSay();dailySay()}}
+  finally{busy('');buttons.forEach(b=>b.disabled=false);if(data&&data.mail){readersPanel();editSay();dailySay();reaskSay()}}
 }
 async function regOnly(box){
   if(box.checked&&!confirm('Write only to brokers on a government registry?\n\nReported brokers, such as many people-search sites, get no new letters, and letters to them that are still waiting are thrown away. Requests already sent carry on.'+(data.brokers.registered_warning?'\n\n'+data.brokers.registered_warning:''))){box.checked=false;return}
@@ -1509,7 +1518,7 @@ function wrongMenu(e){
   return s}
 // Your details are typed on the page itself. Its rows are made once and only refilled, and never a box you changed: the
 // page draws itself again whenever a reply comes in, which must not wipe what you are typing.
-let edits={},rowsMade=false,dailyEdited=false;
+let edits={},rowsMade=false,dailyEdited=false,reaskEdited=false;
 const NOTES={
   street:'Your Street Address is never included in initial letters or sent on its own.\nLetters: Adds a Send My Street Address button when a broker requests your address by email. If disabled, the broker is told no.\nForms: Fills in your street address when a broker requests it on a form.',
   phone:'Your Phone Number is never included in initial letters or sent on its own.\nLetters: Adds a Send My Phone Number button when a broker requests your number by email. If disabled, the broker is told you decline to provide it.\nForms: Fills in your phone number when a broker requests it on a form.',
@@ -1578,7 +1587,16 @@ function settingsBox(){
   $('dailyoff').hidden=$('doffnote').hidden=!data.daily||data.daily.on;$('don').checked=!!data.daily&&data.daily.on;
   if(data.daily&&!dailyEdited){dailyTimes(data.daily.times);$('dm').value=data.daily.limit}
   dailySay();
+  if(!reaskEdited)$('ra').value=data.reask.days;
+  reaskSay();
 }
+// How long after a broker finished your request it is asked again, and how many that makes due now.
+function reaskSay(){
+  const n=v('ra'),fine=/^[1-9]\d*$/.test(n)&&+n>=%LEAST_AGAIN%&&+n<=%MOST_AGAIN%,same=n===String(data.reask.days),due=data.reask.closed.filter(d=>d>=+n).length;
+  $('rsave').disabled=!fine||same;$('rdrop').disabled=same;
+  $('rnote').textContent=!fine?'Pick a number of days from %LEAST_AGAIN% to %MOST_AGAIN%.':
+    'Brokers may buy your data again. One that deleted it, or had none, is asked again this long after you last asked: by a new letter, or in Forms if it takes no email. '+(same?due?'Due now: '+due+'.':'None is due yet.':'With '+n+' days, '+(due||'none')+' would be due now.')}
+async function saveReask(){const r=await go('reask',{days:v('ra')});if(r&&!r.code){reaskEdited=false;settingsBox()}}
 // One line for each time of day the task runs, with Remove, and + Add time below them.
 function dailyTimes(times){
   const box=$('dtimes');box.innerHTML='';
@@ -1618,4 +1636,4 @@ document.addEventListener('visibilitychange',look);
 function hold(){if(!$('who'))return;const s=new WebSocket('ws://'+location.host+'/api/tab?t='+encodeURIComponent(KEY));s.onclose=()=>setTimeout(hold,2000)}
 hold();
 load();const looker=setInterval(look,5000);
-</script></body></html>'''.replace('%SETTABLE%', json.dumps(manage.STATUSES)).replace('%MOST_TIMES%', str(winsys.MOST_TIMES))
+</script></body></html>'''.replace('%SETTABLE%', json.dumps(manage.STATUSES)).replace('%MOST_TIMES%', str(winsys.MOST_TIMES)).replace('%LEAST_AGAIN%', str(tracker.LEAST_AGAIN)).replace('%MOST_AGAIN%', str(tracker.MOST_AGAIN))
