@@ -43,11 +43,17 @@ def first_letter(profile, broker, law, ref):
     return subject, body
 
 
-def reminder_letter(profile, broker, law, request):
+def reminder_letter(profile, broker, law, request, form=False):
+    """It stands on its own, for whoever reads it may never have seen the first letter: what you ask, and the details to
+    look you up by. A form is given your details for forms instead (form_message)."""
     return 'Re: ' + request['subject'], '\n\n'.join([
         'To the privacy contact at ' + broker['name'] + ',',
-        'I sent you a privacy request on ' + clock.day(request['sent_at']) + ' (reference ' + request['ref'] + '). That was ' + str(max(1, (clock.now() - request['sent_at']) // clock.DAY)) + ' days ago' + (' and I have no answer.' if request['state'] == 'sent' else ', and you have not confirmed that it was carried out.'),
-        'Please act on it now and confirm the action taken and the date, or state the specific reason any part is declined. If you hold no record matching the details in that request, a reply saying so settles it.',
+        'I sent you a privacy request on ' + clock.day(request['sent_at']) + ' (reference ' + request['ref'] + ')'
+        + (' and have not had an answer.' if request['state'] == 'sent' else '. You replied, but you have not confirmed that it was carried out.'),
+        'I am asking you to delete the personal information you hold about me, and to stop selling or sharing it. Everything you need is below, so you do not have to look for my first request.',
+        *([] if form else ['Details, provided only so that you can locate my records:\n' + '\n'.join(details(profile))]),
+        'A short reply is enough, to tell me that it is done or that you hold nothing on me. If someone else handles these requests, please pass this on to them. Please follow your own privacy policy in handling this request.',
+        *([] if form else filter(None, [person.reply_only_note(profile)])),
         profile['name'],
     ])
 
@@ -68,7 +74,8 @@ ANSWERS = {
     'refused': 'You have declined this request. Please act on it at least as a request to stop publishing, selling and sharing the personal information that matches the details I provided. If you will not, reply stating the specific legal requirement you rely on.',
 }
 # Answers in words this tool no longer sends: brokers still quote them back (see replies.our_letters).
-OLD_ANSWERS = ('You have asked for more details. The details in my original request are the ones I am providing. Please act on them, or reply stating which single further detail is strictly necessary and why.',)
+OLD_ANSWERS = ('You have asked for more details. The details in my original request are the ones I am providing. Please act on them, or reply stating which single further detail is strictly necessary and why.',
+               'Please act on it now and confirm the action taken and the date, or state the specific reason any part is declined. If you hold no record matching the details in that request, a reply saying so settles it.')
 CCPA_OPT_OUT = 'California\'s regulations (11 CCR section 7026) do not allow a business to require a verifiable consumer request for an opt-out of sale or sharing.'
 
 

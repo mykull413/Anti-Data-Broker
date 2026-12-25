@@ -146,6 +146,9 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
             # A mail app adds these to a draft; sent from here they are ours to add. Without them mail is spam or refused.
             # The Message-ID uses the sender's own domain, so the computer's name is never given.
             message['Date'], message['Message-ID'] = email.utils.formatdate(), email.utils.make_msgid(domain=message['From'].rsplit('@', 1)[-1])
+            follows = [ident for ident in item.get('follows') or () if re.fullmatch(r'<[^<>\s]+>', str(ident))]
+            if follows:
+                message['In-Reply-To'], message['References'] = follows[-1], ' '.join(follows)
             try:
                 refused = server.send_message(message) or {}  # with a Bcc, a dead broker address no longer refuses the whole message
             except smtplib.SMTPRecipientsRefused as problem:

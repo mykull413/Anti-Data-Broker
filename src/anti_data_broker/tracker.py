@@ -179,7 +179,9 @@ def to_send(state, limit=20):
     profile = person.need_profile(state)
     items = [i for i in records.unsent(state) if i['ref'] not in held(state)]
     items = [i for i in items if i['label'] != 'request'] + [i for i in items if i['label'] == 'request'][:max(0, limit)]  # a negative limit would slice from the end
-    return [dict(i, sender=person.for_broker(profile, state['brokers'][state['requests'][i['ref']]['broker']])['email']) for i in items]
+    # A follow-up names the letters before it, so mail programs show it in the same conversation.
+    before = lambda i: state['requests'][i['ref']].get('sent_ids') or [] if i['label'] != 'request' else []
+    return [dict(i, sender=person.for_broker(profile, state['brokers'][state['requests'][i['ref']]['broker']])['email'], follows=before(i)) for i in items]
 
 
 def record_send(state, item, bounced=False):
@@ -476,13 +478,15 @@ def chase(state):
     for request in [r for r in state['requests'].values() if r['broker'] not in skipped]:  # a broker you skip is never written to
         broker, waiting = state['brokers'][request['broker']], request['state'] in ('sent', 'acknowledged', 'answered')
         if waiting and request['due_at'] and request['due_at'] < clock.now() and not request.get('reminded'):
-            subject, body = templates.reminder_letter(profile, broker, request['law'], request)
+            write = lambda form=False: templates.reminder_letter(person.for_broker(profile, broker), broker, request['law'], request, form)
+            subject, body = write()
             if broker.get('email') and not (request['state'] == 'sent' and request.get('via') == 'form' and formcheck.known_form(state, request) and not formcheck.unusable_form(request)):
                 request['reminded'] = clock.now()
                 records.log(request, 'Reminder written.')
                 out['reminders'].append({'ref': request['ref'], 'broker': broker['name'], 'to': broker['email'], 'subject': subject, 'body': body,
                                          'draft': records.queue(state, profile, broker, request['ref'], 'reminder', subject, body)})
             elif formcheck.request_form(state, request):  # they take requests by form: you look there again, as it may be done without a word
+                body = write(form=True)[1]
                 request.update(state='form', via='form', body=body, reminded=clock.now())
                 records.log(request, 'Reminder placed ' + pages.forms_place() + '.')
                 out['reminders'].append({'ref': request['ref'], 'broker': broker['name'], 'form': formcheck.request_form(state, request), 'body': body})

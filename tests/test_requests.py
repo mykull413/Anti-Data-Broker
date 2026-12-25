@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import addresses, cli, clock, commands, errors, formwatch, mcp_server, pages, person, records, registry, replies, roster, storage, templates, tracker
+from anti_data_broker import addresses, cli, clock, commands, errors, formwatch, mcp_server, outbound, pages, person, records, registry, replies, roster, storage, templates, tracker
 
 from .support import FdbCase, hand_pages
 
@@ -121,8 +121,64 @@ class RequestTests(FdbCase):
         c['due_at'] = clock.now() - 1
         reminders = tracker.chase(self.state)['reminders']
         self.assertEqual([r['ref'] for r in reminders], [c['ref']])
-        self.assertRegex(reminders[0]['body'], r'That was \d+ days ago and I have no answer')
+        self.assertIn(' and have not had an answer.', reminders[0]['body'])
         self.assertEqual(tracker.chase(self.state)['reminders'], [], 'one reminder, not a campaign')
+
+    def test_a_reminder_stands_on_its_own(self):
+        request = self.sent_request('us_other')
+        request['due_at'] = clock.now() - 1
+        profile, broker = self.state['profile'], self.state['brokers'][request['broker']]
+        body = tracker.chase(self.state)['reminders'][0]['body']
+        self.assertIn('delete the personal information you hold about me', body)
+        for line in templates.details(profile):
+            self.assertIn(line, body, 'the details of the first letter')
+        self.assertIn('follow your own privacy policy', body)
+        self.assertNotIn('declined', body)
+        # Quoted back, whole or only in part, nothing in it reads as their answer.
+        for text in (body, *body.split('\n\n')):
+            self.assertIn(replies.classify(text), ('unclear', 'received'), text)
+        ours = replies.our_letters(self.state, request)
+        self.assertNotIn('hold nothing', replies.without_our_words('We will look.\n\n' + body, ours))
+        self.assertNotIn('settles it', replies.without_our_words('We will look.\n\n' + templates.OLD_ANSWERS[1], ours))
+        # With a domain of your own, it goes under the address made for this broker, as the first letter did.
+        profile.update(alias_domain='optout.example.org')
+        request.pop('reminded')
+        self.state['mail'] = []
+        body = tracker.chase(self.state)['reminders'][0]['body']
+        self.assertIn(person.for_broker(profile, broker)['email'], body)
+
+    def test_a_reminder_by_form_leaves_the_details_to_the_form(self):
+        request = self.sent_request('us_other')
+        broker = self.state['brokers'][request['broker']]
+        broker.update(email='', rights_url='https://form.example.org/privacy-request')
+        request['due_at'] = clock.now() - 1
+        tracker.chase(self.state)
+        self.assertEqual(request['state'], 'form')
+        self.assertNotIn('Full legal name', request['body'])
+        self.assertNotIn('Email address', request['body'])
+        self.assertIn('Name: ', templates.form_message(self.state['profile'], request))
+
+    def test_a_follow_up_goes_out_in_the_conversation_of_the_letter_before_it(self):
+        request = self.sent_request('us_other')
+        request['sent_ids'] = ['<one@mine.example>', 'not an id\r\nBcc: x', '<two@mine.example>']
+        request['due_at'] = clock.now() - 1
+        tracker.chase(self.state)
+        first = next(iter(tracker.prepare(self.state, 1)), None)
+        went = []
+
+        class Server:
+            def login(self, *_):
+                pass
+
+            def send_message(self, message):
+                went.append(message)
+
+        with mock.patch.object(outbound, 'signed_out', lambda *_: contextlib.nullcontext(Server())), mock.patch.object(outbound.time, 'sleep'), mock.patch.dict(os.environ, {'FDB_SMTP_HOST': 'smtp.example.org'}):
+            outbound.smtp_send(self.state['profile'], tracker.to_send(self.state, 5), 'pw')
+        self.assertEqual((went[0]['In-Reply-To'], went[0]['References']), ('<two@mine.example>', '<one@mine.example> <two@mine.example>'))
+        self.assertEqual(len(went), 2 if first else 1)
+        for message in went[1:]:  # a first letter follows nothing
+            self.assertIsNone(message['In-Reply-To'])
 
     def test_answers_reminders_and_notices_wait_on_the_send_page_and_go_out_with_send(self):
         request = self.sent_request('california')
@@ -282,7 +338,7 @@ class RequestTests(FdbCase):
         request['due_at'] = clock.now() - 1
         reminders = tracker.chase(self.state)['reminders']
         self.assertEqual([r['ref'] for r in reminders], [request['ref']])
-        self.assertRegex(reminders[0]['body'], r'That was \d+ days ago, and you have not confirmed that it was carried out\.')
+        self.assertIn('You replied, but you have not confirmed that it was carried out.', reminders[0]['body'])
         self.assertEqual(tracker.chase(self.state)['reminders'], [], 'one reminder, not a campaign')
         tracker.mark_sent(self.state, [request['ref']])  # the reminder went
         self.assertEqual(request['state'], 'acknowledged', 'they still said "received" and nothing more')
