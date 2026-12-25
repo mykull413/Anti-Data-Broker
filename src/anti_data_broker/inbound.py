@@ -754,14 +754,29 @@ def find_confirms(state):
     return found
 
 
-PUT_RIGHT_RULES = 2  # counts up when put_right learns more
+PUT_RIGHT_RULES = 3  # counts up when put_right learns more
+
+
+def read_as_receipt(state, request, kept):
+    """The newest mail kept as a plain "we got it" that sends you to their form, or says they hold nothing, or None."""
+    for saved in sorted((r for r in kept if r['kind'] == 'received' and r.get('at', 0) >= request.get('sent_at', 0)), key=lambda r: r.get('at', 0), reverse=True):
+        try:
+            message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+            part = message.get_body(('plain', 'html'))
+            text = words_of(message, part, part.get_content() if part else '')
+        except (errors.Oops, OSError, LookupError, ValueError):
+            continue
+        if replies.classify(replies.without_our_words(text, replies.our_letters(state, request)), state.get('learned', ())) in ('use_form', 'no_record'):
+            return saved
+    return None
 
 
 def put_right(state):
     """Requests moved on by a reply that did not say so, looked at once for each set of rules: a receipt that came along with their mail to
     confirm took it off your list; an opt-out that leaves the deletion for later closed the request; a question about where
     you work, or for your phone's advertising ID, was answered as a refusal; a mail that sends you to their form, or asks for
-    that ID, closed the request as if they held nothing. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
+    that ID, closed the request as if they held nothing; a mail that sends you to their form, or says they hold nothing,
+    was taken for a plain receipt. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
     found = []
     for request in state['requests'].values():
         kept = [r for r in request.get('replies') or [] if r.get('kind') not in ('unconfirmed', 'unclear')]
@@ -775,6 +790,8 @@ def put_right(state):
             if saved and (not any(r['kind'] == 'received' and abs(r.get('at', 0) - saved['at']) <= replies.SAME_MOMENT for r in kept) or any('You confirmed your email' in line and line[:10] >= clock.day(saved['at']) for line in request['log'])):
                 saved = None
             wanted = ('click_link',)
+            if not saved and not any('form submitted' in line.lower() for line in request['log']):
+                saved, wanted = read_as_receipt(state, request, kept), ('use_form', 'no_record')
         else:
             saved = last if last['kind'] == (now if now in ('done', 'no_record') else 'refused') else None
             wanted = {'done': ('received',), 'no_record': ('use_form', 'wants_ad_id')}.get(now, ('wants_work', 'wants_ad_id'))

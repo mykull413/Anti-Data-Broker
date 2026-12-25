@@ -218,6 +218,13 @@ class FormCheckTests(FdbCase):
         self.assertEqual(request['state'], 'form')
         self.assertNotIn('request?email=', request.get('form_url', ''), 'opening it would tell them their mail was read')
 
+    def test_an_address_without_https_is_their_form_and_an_example_purchase_link_is_not(self):
+        broker = {'name': 'Broker 1', 'email': 'privacy@' + 'broker1.example.com', 'website': 'https://broker1.example.com'}
+        reply = ('The fastest way to make your request is to use our self-service tool located at www.broker1.example.com/optout. The address of a listing looks like: '
+                 'https://www.broker1.example.com/purchase?q=Doe%20Sample')
+        self.assertEqual(formcheck.form_link(reply, broker, {'email': 'avery@' + 'example.com'}), 'https://www.broker1.example.com/optout')
+        self.assertEqual(formcheck.form_link(reply.split('listing')[1], broker, {}), '')
+
     def test_the_form_a_reply_names_is_kept_but_never_a_link_made_for_you(self):
         broker, profile = self.form_broker(), self.state['profile']
         reply = ('To opt out of sales click here https://privacyportal.onetrust.com/webform/t/optout.\n'

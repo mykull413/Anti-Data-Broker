@@ -842,6 +842,14 @@ ONLY_BY_FORM = (r"\brequests? (?:must|can only|may only|need to|have to) be (?:s
                 r"|\brequire (?:that )?(?:you|individuals|consumers|people|everyone)? ?(?:to )?(?:submit|make|send|file) (?:[\w-]+ ){0,3}?requests? (?:through|via|using|on|at) (?:our|the) (?:[\w-]+ ){0,4}?(?:web ?form|form|portal)\b"
                 r"|\b(?:these|such|privacy|deletion) requests (?:cannot|can ?not|can[\'’]t|may not) be (?:made|submitted|sent|processed) (?:through|via|by|to|at|from) (?:e-?mail|this (?:e-?mail|address|inbox|mailbox)|[\w.+-]+@)"
                 r"|\bif you (?:wish|want|would like|need) to (?:submit|make|send) an? (?:[\w-]+ ){0,2}?(?:privacy|deletion|removal|data) request,? (?:please )?(?:follow|use|see) (?:the )?(?:directions|instructions|steps|process) (?:in|on|at) our (?:privacy|web)")
+# "We received your request. In order to fulfill it, please complete the following information here: ...", "your request was
+# not submitted in the manner required by our policy", "the fastest way to make your request is to use our self-service tool":
+# polite words around the same thing. A letter does nothing there until their page is filled in.
+THEIR_PAGE_FIRST = (r"\bplease (?:complete|fill (?:in|out)|enter|provide|submit) (?:the |your )?(?:(?:following|required|requested|necessary) )?(?:information|details|fields) (?:here\b|(?:at|on|via|using|through) (?:this (?:link|page|form)\b|https?://|www\.))"
+                    r"|\byour requests? (?:was|were|is|has|have) not (?:been )?(?:submitted|made|sent|received) (?:in|through|via|by|using) (?:the |a |an |one of (?:the|our) )?(?:manner|methods?|way|channels?|means) (?:required|described|specified|set (?:out|forth)|designated|approved|provided|outlined)\b"
+                    r"|\b(?:fastest|quickest|easiest|simplest|best) way to (?:make|submit|send|file|complete) (?:your|a|this|the) (?:[\w-]+ ){0,2}?requests? is (?:to use|to visit|to complete|to fill (?:in|out)|by using|through|via|using|with) (?:our|the|this) (?:[\w-]+,? ){0,4}?(?:tool|form|page|portal|web ?site)\b")
+# "No records found." as a whole sentence, about nothing else.
+NOTHING_FOUND_BARE = r"(?:^|(?<=[.!?;:] ))(?:there (?:were|was|are) )?no (?:matching )?(?:records?|data|information|match(?:es)?) (?:was |were )?found(?= *(?:[.!;]|$))"
 # The ID of your phone for adverts. Such a broker keeps nothing by name or email address, so only that finds you there.
 AD_ID = r"\b(?:(?:mobile )?advertis(?:ing|er|ement) (?:ids?|identifiers?)|(?:mobile|device) ad(?:vertising)? ids?|(?:mobile )?device (?:ids?|identifiers?)|maids?|gaid|idfa|technical identifiers?)\b"
 NEEDS_IT = (r"\b(?:we (?:need|require)|(?:you )?(?:must|need to|have to|will need to) (?:submit|provide|send|include|give)|please (?:re-?submit|provide|send|submit|include|(?:reply|respond)(?: to this e-?mail)? with)|without (?:the|your|an?)|did not include)\b")
@@ -881,7 +889,11 @@ def plainly(found, flat, holds_nothing):
         return 'wants_ad_id'
     if found == 'unclear' and re.search(HERE_BY_FORM, flat):
         return 'use_form'
+    if found in ('unclear', 'received') and re.search(THEIR_PAGE_FIRST, set_aside('use_form', flat)):
+        return 'use_form'
     if found in ('unclear', 'received') and holds_nothing is not None:
+        if re.search(NOTHING_FOUND_BARE, holds_nothing) and not re.search(STILL_LOOKING, holds_nothing):
+            return 'no_record'
         nothing = next((m for m in re.finditer(FOUND_NOTHING, holds_nothing) if re.search(A_DENIAL_OF_IT, m.group(0))), None)
         if nothing:
             start = max(holds_nothing.rfind(end, 0, nothing.start()) for end in '.!?;') + 1

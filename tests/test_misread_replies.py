@@ -27,6 +27,13 @@ AD_ID_PORTAL = ('Thank you for contacting us. An email address alone does not fi
 NOT_A_REFUSAL = ('Thank you for contacting us. This is not a refusal of your request. The identifier our data is organized by is the mobile advertising ID. '
                  'If you send us the identifier we can act on your request.')
 WORK_IN_BRACKETS = 'Thank you for contacting us. We hold business contacts only. To search our records, we require your corporate (work) email address.'
+FILL_IN_HERE = ('Thank you for writing. We received your request. In order to fulfil it, please complete the following information here: '
+                'https://moment.example/privacy-form Anything you enter is used only to take you out of our systems.')
+WRONG_MANNER = ('Dear Consumer, thank you for contacting us. If you wrote to opt out, your request was not submitted in the manner required by our privacy policy. '
+                'Anyone may opt out at any time on our website: https://moment.example/opt-out')
+FASTEST_WAY = ('Thank you for contacting us. The fastest and simplest way to make your request is to use our easy, self-service tool at www.moment.example/optout. '
+               'After that, look in your inbox and click the confirmation link to complete your request.')
+NOTHING_BARE = 'Thank you for your email. The request has been received and processed. No records found. Suppression applied.'
 
 
 class MisreadReplyTests(FdbCase):
@@ -348,6 +355,29 @@ class MisreadReplyTests(FdbCase):
             self.saved(text, 'no_record', '<n%d@x>' % len(text), self.now)
             self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': kind}], text)
             self.assertEqual(self.request['state'], state)
+
+    def test_polite_words_around_their_form_or_an_empty_search_are_not_a_receipt(self):
+        for kind, texts in {
+                'use_form': (FILL_IN_HERE, WRONG_MANNER, FASTEST_WAY),
+                'no_record': (NOTHING_BARE, 'We received your request. There were no matching records found.'),
+                'received': ('We received your request. If no records are found, we will tell you.', 'We received your request. No records found so far, and we are still searching.',
+                             'We received your request. The fastest way to reach us is to use our website.',
+                             'We received your request. For questions about your account, please visit our help page.')}.items():
+            for text in texts:
+                self.assertEqual(replies.classify(text), kind, text)
+
+    def test_put_right_what_was_taken_for_a_receipt(self):
+        for text, kind, state in ((WRONG_MANNER, 'use_form', 'form'), (NOTHING_BARE, 'no_record', 'no_record')):
+            self.request.pop('put_right', None)
+            self.request.update(state='acknowledged', replies=[], sent_at=self.now - 60)
+            self.saved(text, 'received', '<w%d@x>' % len(text), self.now)
+            self.saved('We received your request.', 'received', '<v%d@x>' % len(text), self.now + 60)
+            self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': kind}], text)
+            self.assertEqual(self.request['state'], state)
+        self.request.pop('put_right')
+        self.request.update(state='acknowledged', replies=[], log=['2026-12-25 Form submitted.'])
+        self.saved(WRONG_MANNER, 'received', '<z@x>', self.now)
+        self.assertEqual((inbound.put_right(self.state), self.request['state']), ([], 'acknowledged'), 'the form went in already')
 
     def test_one_that_holds_nothing_stays_closed(self):
         self.saved(NOTHING, 'no_record', '<n1@x>', self.now)
