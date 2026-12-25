@@ -28,6 +28,9 @@ class ReplyTests(FdbCase):
                      know + 'Before we can delete anything, we need a copy of your driver\'s license.'):
             self.assertEqual(replies.classify(text), 'wants_id', text)
         self.assertEqual(replies.classify(about + 'You can also submit your request through our web form: https://broker.example/privacy/ ' + know + until), 'received')
+        tools = 'using one of the following self-service tools: Our website: use the links at broker.example to opt out of data collection, limit use of your data, or make other choices.'
+        self.assertEqual(replies.classify('Thank you for contacting us about your privacy rights. We will process your email address. We strongly recommend also ' + tools), 'received')
+        self.assertEqual(replies.classify('Thank you for contacting us about your privacy rights. Please submit it ' + tools), 'use_form', 'the only way they name')
         self.assertEqual(replies.classify('We do not take requests by email. Please submit your request through our web form at https://broker.example/privacy/'), 'use_form')
         self.assertEqual(replies.classify(know + 'Your data has been deleted from our systems.'), 'done')
         self.assertNotIn(replies.classify(about + know), ('done', 'no_record'), 'what happens if a record matched says nothing was deleted')

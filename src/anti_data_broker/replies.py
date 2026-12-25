@@ -524,7 +524,8 @@ CODE_GIVEN = r'\bverification code\W{1,4}\d{4,10} verified\b'
 SIGN_IN_CODE = (r'\b(?:sign|log)(?:ging|ing)?[- ]?in\b[^.!?]{0,60}\bone[- ]time (?:pass)?(?:code|pin|password)\b'
                 r'|\bone[- ]time (?:pass)?(?:code|pin|password)\b[^.!?]{0,60}\b(?:sign|log)(?:ging|ing)?[- ]?in\b')
 # "You can also submit your request with our form" offers another way; the one you used already reached them.
-ALSO_BY_FORM = r'\byou (?:can|may|could) also (?:submit|make|send|file)\b(?:[^.!?;]|\.(?=\w))*'
+# So does "we strongly recommend also using one of the following self-service tools".
+ALSO_BY_FORM = r'\b(?:you (?:can|may|could) also (?:submit|make|send|file)|we (?:strongly |highly )?recommend also (?:using|visiting|submitting))\b(?:[^.!?;]|\.(?=\w))*'
 # "That does not mean we hold no information under another ID" and "if you have never lived in the United States, we hold
 # nothing on you" do not say they hold nothing on you.
 NOT_ON_YOU = (r"\b(?:does|do) not (?:mean|imply|indicate|confirm)\b[^.!?;]*"

@@ -896,6 +896,14 @@ def came_to(state, message):
     return next((a for a in mailboxes.own_addresses(state) if a.lower() in named), '')
 
 
+def answers_subject(request, subject):
+    """Whether this is "Re:" and the start of your letter's subject, long enough that nothing else begins so."""
+    plain = ' '.join(str(subject or '').lower().split())
+    start = re.sub(r'^(?:(?:re|aw|sv|antw)\s*:\s*)+', '', plain)
+    cut = re.sub(r'\s*(?:\.{3}|\u2026)$', '', start)
+    return start != plain and len(cut) >= SUBJECT_START and ' '.join(str(request.get('subject') or '').lower().split()).startswith(cut)
+
+
 def recent(message, days=30):
     return (came_at(message) or 0) > clock.now() - days * clock.DAY
 
@@ -946,6 +954,8 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     # A "confirm your email" after a form often does not say what it is about; it only shows you the link.
     if how == 'linked':
         form_reply = plainly not in ('', 'unclear') and bool(re.search(ABOUT_PRIVACY, text, re.I)) or by_form(sent[ref]) and plainly == 'click_link'
+    # So does one under your letter's own subject, cut off before the reference as some ticket systems do.
+    form_reply = form_reply or not bounce and how in ('domain', 'linked') and answers_subject(sent[ref], message['Subject'])
     if how in ('domain', 'service', 'linked') and ref not in full and not (bounce and carries_sent_id(sent[ref], full)) and not form_reply:
         whose = ', the broker\'s own domain,' if how == 'domain' else ', which you linked to ' + broker['name'] + ',' if how == 'linked' else ', a privacy-form service ' + broker['name'] + ' uses,'
         return {'ref': ref, 'broker': broker['name'], 'kind': 'unconfirmed', 'reads_as': replies.classify(text), 'subject': addresses.printable(message['Subject'])[:200], 'answer': None,
@@ -1092,6 +1102,9 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     if problem is not None:
         raise problem
     return out
+
+
+SUBJECT_START = 40  # letters of your subject a cut-off one must still have
 
 
 class Listed:

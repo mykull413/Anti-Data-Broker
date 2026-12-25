@@ -501,6 +501,20 @@ class InboxTests(FdbCase):
         with self.assertRaises(errors.Oops):
             inbound.link_sender(self.state, one['ref'], desk, undo=True)
 
+    def test_a_reply_under_your_subject_cut_off_before_the_reference_is_an_answer(self):
+        body = 'We need more information. Please send a copy of your driver\'s license.'
+        for cut, forged, kind in (('RE: {}', False, 'wants_id'), ('Re: RE: {}...', False, 'wants_id'), ('{}', False, 'unconfirmed'), ('RE: {}', True, 'unconfirmed'),
+                                  ('RE: State privacy', False, 'unconfirmed'), ('RE: Another subject that is long enough to count', False, 'unconfirmed')):
+            with self.subTest(cut=cut, forged=forged):
+                self.tearDown()
+                self.setUp()
+                one, _ = self.two_requests()
+                start = one['subject'].split(' [')[0]
+                self.assertGreater(len(start), inbound.SUBJECT_START)
+                Mailbox, _ = self.imap_server({'x': {b'1': self.raw_mail('privacy@' + 'group.example.com', cut.format(start), body, '<cut@x.example>',
+                                                                       headers={'Authentication-Results': 'mx.example.com; spf=fail; dkim=none; dmarc=fail'} if forged else {})}})
+                self.assertEqual([(i['ref'], i['kind']) for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], [(one['ref'], kind)])
+
     def test_linked_mail_about_something_else_or_not_really_theirs_changes_nothing(self):
         one, two = self.two_requests()
         desk = 'help@' + 'parent-group.example.net'
