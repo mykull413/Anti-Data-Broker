@@ -395,11 +395,12 @@ class HostTests(BridgeCase):
 class InstallTests(FdbCase):
     def test_the_add_on_file_holds_the_add_on(self):
         with zipfile.ZipFile(tbridge.build_xpi()) as xpi:
-            self.assertEqual(sorted(xpi.namelist()), ['background.js', 'manifest.json'])
+            self.assertEqual(sorted(xpi.namelist()), ['background.js', 'manifest.json', 'setup.html', 'setup.js'])
             manifest = json.loads(xpi.read('manifest.json'))
         self.assertEqual(manifest['browser_specific_settings']['gecko']['id'], tbridge.ADDON_ID)
         self.assertIn('nativeMessaging', manifest['permissions'])
-        for never in ('messagesMove', 'messagesDelete', 'messagesUpdate', 'messagesTags', 'accountsFolders'):
+        self.assertEqual(manifest['optional_permissions'], ['messages.send'], 'sending waits for your click')
+        for never in ('compose', 'compose.send', 'messagesMove', 'messagesDelete', 'messagesUpdate', 'messagesTags', 'accountsFolders'):
             self.assertNotIn(never, manifest['permissions'], 'it can only read, and send')
 
     def test_thunderbird_is_told_where_the_program_is(self):
@@ -449,72 +450,124 @@ NODE_TEST = r'''
 const box = {exports: {}};
 new Function('module', require('fs').readFileSync(process.argv[1], 'utf8'))(box);
 const {makeBridge} = box.exports;
-const calls = [], posted = [], busy = JSON.parse(process.argv[2] || '{}');
-let listener = null, disconnect = null;
+const calls = [], posted = [], plan = JSON.parse(process.argv[2]), answers = {};
+let listener = null, store = {}, mayBusy = plan.busy || 0;
+const began = Date.now(), next = () => new Promise((go) => setImmediate(go));
 const host = (m) => {
   posted.push(m);
-  const reply = {id: m.id};
-  if (m.type === 'hello') Object.assign(reply, {addresses: [{email: 'me@x.example', identityId: 'id1', accountId: 'a1', main: true}], days: 30, minutes: 10, max_bytes: 5000000});
-  if (m.type === 'known') reply['new'] = m.items.map((i) => i.id);
-  if (m.type === 'mail') reply.read = m.items.length;
-  if (m.type === 'outgoing') reply.letter = posted.filter((p) => p.type === 'outgoing').length === 1 ? {ref: 'req-1', label: 'request', to: 'privacy@broker.example', identity: 'me@x.example', subject: 's', body: 'b'}
-                                         : posted.filter((p) => p.type === 'outgoing').length === 2 ? {ref: 'req-2', label: 'request', to: 'privacy@broker.example', identity: 'nobody@x.example', subject: 's', body: 'b'} : null;
-  if (m.type === 'sent' || m.type === 'send_failed') reply.ok = true;
-  if (busy[m.type] > 0) { busy[m.type]--; for (const k of Object.keys(reply)) if (k !== 'id') delete reply[k]; reply.error = 'Another run of this tool is still working'; }
-  Promise.resolve().then(() => listener(reply));
+  if (m.type === 'hello') Promise.resolve().then(() => listener(mayBusy-- > 0 ? {id: 1, error: 'busy'} : {id: 1, addresses: ['me@x.example'], missing: [], sends: plan.sends || ''}));
+  if (m.answer) answers[m.answer] = m;
 };
-const record = (name, value) => (...args) => { calls.push(name); return Promise.resolve(typeof value === 'function' ? value(...args) : value); };
+const record = (name, value) => (...args) => { calls.push([name, ...args]); return Promise.resolve(typeof value === 'function' ? value(...args) : value); };
+const mail = [
+  {id: 1, headerMessageId: 'm1', size: 10, author: 'Broker <privacy@broker.example>', subject: 'Re: hello', date: new Date(5)},
+  {id: 2, headerMessageId: 'm2', size: 10, author: 'Shop <shop@x.example>', subject: 'Sale', date: new Date(6)},
+  {id: 3, headerMessageId: 'm3', size: 99e6, author: 'Big <big@x.example>', subject: 'Re: big', date: new Date(7)}];
+const letters = [{id: 9, headerMessageId: 'sent-0', subject: 'Reminder', recipients: ['Privacy <privacy@broker.example>']}];
 const api = new Proxy({
-  runtime: {connectNative: () => ({postMessage: host, onMessage: {addListener: (f) => { listener = f; }}, onDisconnect: {addListener: (f) => { disconnect = f; }}}),
-            getBrowserInfo: record('getBrowserInfo', {version: '140'}), getManifest: () => ({version: '1.0'})},
-  accounts: {list: record('accounts.list', [{id: 'a1', identities: [{id: 'id1', email: 'Me@x.example'}]}])},
-  folders: {query: record('folders.query', (q) => [{id: q.specialUse[0]}])},
-  messages: {query: record('messages.query', (q) => ({id: null, messages: q.folderId === 'inbox' ? [{id: 1, headerMessageId: 'm1', size: 10, author: 'Broker <privacy@broker.example>', subject: 'Re: req-1', date: new Date(0)}] : []})),
-             continueList: record('messages.continueList', {id: null, messages: []}), getRaw: record('messages.getRaw', 'From: a\r\n\r\nhi')},
-  storage: {local: {get: record('storage.get', {}), set: record('storage.set', undefined)}},
-  compose: {beginNew: record('compose.beginNew', {id: 5, windowId: 6}), sendMessage: record('compose.sendMessage', {headerMessageId: 'sent-1'})},
-  windows: {update: record('windows.update', {})},
-}, {get: (t, k) => t[k] || new Proxy({}, {get: (_, name) => (...a) => { calls.push('FORBIDDEN ' + String(k) + '.' + String(name)); return Promise.resolve(); }})});
-const timers = {setTimeout: (f) => { setImmediate(f); return 0; }, setInterval: () => 1, clearInterval: () => {}};
+  runtime: {connectNative: () => ({postMessage: host, onMessage: {addListener: (f) => { listener = f; }}, onDisconnect: {addListener: () => {}}}),
+            getBrowserInfo: record('getBrowserInfo', {version: '153.0'}), getManifest: () => ({version: '2.0'}), sendMessage: record('runtime.sendMessage')},
+  accounts: {list: record('accounts.list', [{id: 'a1', identities: [{id: 'id1', email: 'Me@x.example'}, {id: 'id2', email: 'other@x.example'}]}])},
+  permissions: {contains: record('permissions.contains', Boolean(plan.allowed))},
+  tabs: {create: record('tabs.create')},
+  folders: {query: record('folders.query', (q) => [{id: q.specialUse[0], path: '/' + q.specialUse[0]}])},
+  messages: {query: record('messages.query', (q) => ({id: q.folderId === 'inbox' ? 'more' : null, messages: q.folderId === 'inbox' ? mail.slice(0, 1) : q.folderId === 'sent' ? letters : []})),
+             continueList: record('messages.continueList', {id: null, messages: mail.slice(1)}),
+             getHeaders: record('messages.getHeaders', {'in-reply-to': ['<letter-2@x.example>']}),
+             getRaw: record('messages.getRaw', 'From: a\r\nReferences: <old@x.example>\r\n <letter-1@x.example>\r\n\r\nabout req-0123abcd'),
+             listInlineTextParts: record('messages.listInlineTextParts', [{content: 'Please  answer.\r\n'}]),
+             sendMessage: record('messages.sendMessage', () => plan.fails ? Promise.reject(new Error('the server said no')) : {headerMessageId: 'sent-1'})},
+  storage: {local: {get: record('storage.get', () => store), set: record('storage.set', (v) => { store = v; })}},
+}, {get: (t, k) => t[k] || new Proxy({}, {get: (_, name) => (...a) => { calls.push(['FORBIDDEN ' + String(k) + '.' + String(name)]); return Promise.resolve(); }})});
 // Thunderbird's timers refuse to be called as a method of another object; Node's do not, so make them refuse here.
-for (const name of ['setTimeout', 'setInterval', 'clearInterval', 'clearTimeout']) {
+for (const name of ['setTimeout', 'clearTimeout']) {
   const real = global[name];
-  global[name] = function (...args) { if (this !== undefined && this !== global) throw new TypeError(name + ' called on an object that does not implement interface Window'); return name === 'setTimeout' ? real(args[0], 0) : name === 'setInterval' ? 0 : undefined; };
+  global[name] = function (...args) { if (this !== undefined && this !== global) throw new TypeError(name + ' called on an object that does not implement interface Window'); return name === 'setTimeout' ? real(args[0], args[1] >= 60000 ? 60000 : 0) : real(...args); };
 }
-const over = async () => { const end = Date.now() + 20000; while (Date.now() < end && !posted.some((p) => p.type === 'done')) await new Promise((next) => setImmediate(next)); };
-makeBridge(api).start().then(over).then(() => {
-  console.log(JSON.stringify({calls, known: posted.find((p) => p.type === 'known').items, posted: posted.filter((p) => !p.stage).map((p) => Object.assign({}, p, {items: p.items && p.items.length}))}));
-});
+(async () => {
+  const bridge = makeBridge(api);
+  bridge.connect();
+  for (let n = 0; n < 200; n++) await next();
+  while (Date.now() < began + 100) await next();
+  let asked = 0;
+  for (const question of plan.ask || []) {
+    const ask = ++asked;
+    listener(Object.assign({ask}, question));
+    if (question.wait === false) continue;
+    for (let n = 0; n < 500 && !answers[ask]; n++) await next();
+  }
+  for (let n = 0; n < 500 && Object.keys(answers).length < asked; n++) await next();
+  console.log(JSON.stringify({calls, answers, posted: posted.filter((p) => p.type), store, state: await bridge.state()}));
+  process.exit(0);
+})();
 '''
 
 
+@unittest.skipUnless(shutil.which('node'), 'node is not installed')
 class AddonTests(FdbCase):
-    def test_the_add_on_reads_hands_over_and_sends_only_what_it_is_given(self):
-        if not shutil.which('node'):
-            self.skipTest('node is not installed')
-        done = subprocess.run(['node', '-e', NODE_TEST, str(ADDON / 'background.js')], capture_output=True, text=True, encoding='utf-8', timeout=60)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        result = json.loads(done.stdout)
-        kinds = [p['type'] for p in result['posted']]
-        self.assertEqual(kinds, ['hello', 'begin', 'report', 'known', 'mail', 'outgoing', 'sent', 'outgoing', 'send_failed', 'done'])
-        self.assertEqual(result['posted'][4]['account'], 'me@x.example')
-        self.assertEqual((result['posted'][2]['messages'], result['posted'][2]['fresh']), (1, 1))
-        self.assertEqual(result['known'], [{'id': 'm1', 'from': 'Broker <privacy@broker.example>', 'subject': 'Re: req-1', 'date': 0, 'fresh': True}],
-                         'only the sender and subject go to the tool until it asks for the message')
-        self.assertEqual(result['posted'][6]['headerMessageId'], 'sent-1')
-        self.assertIn('no account', result['posted'][8]['error'])
-        self.assertEqual(result['calls'].count('compose.sendMessage'), 1, 'the letter from an identity it does not have is never sent')
-        self.assertFalse([c for c in result['calls'] if c.startswith('FORBIDDEN')], 'nothing but reading and sending')
+    LETTER = {'do': 'send', 'key': 'req-1:request', 'account': 'me@x.example', 'from': 'me@x.example', 'to': 'privacy@broker.example', 'subject': 's', 'body': 'b'}
+    LIST = {'do': 'list', 'account': 'ME@x.example', 'folder': 'inbox', 'since': 1000, 'look_for': 20, 'max_bytes': 1000}
 
-    def test_the_add_on_asks_again_while_the_tool_is_busy(self):
-        if not shutil.which('node'):
-            self.skipTest('node is not installed')
-        done = subprocess.run(['node', '-e', NODE_TEST, str(ADDON / 'background.js'), json.dumps({'hello': 2, 'sent': 3})], capture_output=True, text=True, encoding='utf-8', timeout=60)
+    def play(self, *ask, **plan):
+        done = subprocess.run(['node', '-e', NODE_TEST, str(ADDON / 'background.js'), json.dumps(dict(plan, ask=ask))], capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         result = json.loads(done.stdout)
-        kinds = [p['type'] for p in result['posted']]
-        self.assertEqual(kinds, ['hello'] * 3 + ['begin', 'report', 'known', 'mail', 'outgoing'] + ['sent'] * 4 + ['outgoing', 'send_failed', 'done'])
-        self.assertEqual(result['calls'].count('compose.sendMessage'), 1, 'told four times, sent once')
+        self.assertFalse([c for c in result['calls'] if c[0].startswith('FORBIDDEN')], 'nothing but reading and sending')
+        self.count = lambda name: sum(c[0] == name for c in result['calls'])
+        return result
+
+    def test_it_says_which_addresses_it_has_and_again_while_the_tool_is_busy(self):
+        result = self.play(busy=2)
+        self.assertEqual([p['type'] for p in result['posted']], ['hello'] * 3)
+        self.assertEqual((result['posted'][0]['identities'][0], result['posted'][0]['can_send'], result['posted'][0]['version']), ({'id': 'id1', 'email': 'me@x.example', 'accountId': 'a1'}, False, '2.0'))
+        self.assertTrue(result['state']['connected'])
+        self.assertEqual(self.count('tabs.create'), 0, 'an address that is only read needs no page')
+
+    def test_it_lists_senders_and_subjects_and_looks_inside_replies_itself(self):
+        result = self.play(self.LIST, self.LIST, dict(self.LIST, all=True))
+        first, again, every = (result['answers'][str(n)]['messages'] for n in (1, 2, 3))
+        self.assertEqual([m['ident'] for m in first], ['m1', 'm2', 'm3'], 'every page of the list')
+        self.assertEqual((first[0]['from'], first[0]['quotes'], first[0]['answers'].split()), ('Broker <privacy@broker.example>', True, ['<old@x.example>', '<letter-1@x.example>']))
+        self.assertEqual((first[1]['answers'], first[1]['quotes'], first[2]['answers']), ('', False, ''), 'not a reply; too big')
+        self.assertEqual(first, again)
+        self.assertEqual(self.count('messages.getRaw'), 1, 'each reply is looked at once')
+        self.assertEqual(every[1]['answers'], '<letter-2@x.example>')
+        self.assertEqual(sorted(result['store']['looked']), ['m1', 'm2'], 'kept for when Thunderbird starts again')
+
+    def test_it_hands_over_a_message_asked_for(self):
+        result = self.play({'do': 'read', 'message': 1})
+        self.assertIn(b'about req-', base64.b64decode(result['answers']['1']['raw']))
+
+    def test_a_letter_goes_out_only_once_you_allowed_it(self):
+        result = self.play(self.LETTER, sends='me@x.example')
+        self.assertTrue(result['answers']['1']['before'])
+        self.assertIn('Allow sending', result['answers']['1']['error'])
+        self.assertEqual((self.count('messages.sendMessage'), self.count('tabs.create')), (0, 1), 'its page opened, for the click')
+        result = self.play(self.LETTER, dict(self.LETTER, account='nobody@x.example'), dict(self.LETTER, to='a@x.example, b@x.example'), sends='me@x.example', allowed=True)
+        self.assertEqual(result['answers']['1']['messageId'], 'sent-1')
+        self.assertIn('no account', result['answers']['2']['error'])
+        self.assertTrue(result['answers']['3']['before'])
+        self.assertEqual((self.count('messages.sendMessage'), self.count('tabs.create')), (1, 0))
+        sent = next(c for c in result['calls'] if c[0] == 'messages.sendMessage')
+        self.assertEqual((sent[1]['identityId'], sent[1]['to'], sent[2]), ('id1', ['privacy@broker.example'], {'mode': 'sendNow'}))
+
+    def test_the_same_letter_asked_twice_at_once_goes_once(self):
+        result = self.play(dict(self.LETTER, wait=False), self.LETTER, allowed=True)
+        self.assertEqual([result['answers'][n]['messageId'] for n in '12'], ['sent-1', 'sent-1'])
+        self.assertEqual(self.count('messages.sendMessage'), 1)
+
+    def test_a_letter_thunderbird_could_not_send_may_still_have_gone(self):
+        answer = self.play(self.LETTER, allowed=True, fails=True)['answers']['1']
+        self.assertEqual((answer['error'], answer['before']), ('the server said no', False))
+
+    def test_a_letter_whose_answer_was_lost_is_looked_for_in_sent(self):
+        find = {'do': 'find', 'key': 'k', 'to': 'privacy@broker.example', 'subject': 'Reminder', 'body': 'Please answer.', 'since': 0}
+        result = self.play(find, dict(find, body='Another letter.'), dict(find, to='desk@other.example'))
+        self.assertEqual([result['answers'][n]['messageId'] for n in '123'], ['sent-0', None, None])
+
+    def test_it_does_nothing_else_it_is_asked(self):
+        result = self.play({'do': 'delete', 'message': 1}, {'do': 'constructor'})
+        self.assertTrue(all('cannot do that' in result['answers'][n]['error'] for n in '12'))
 
 
 class SetupWaitTests(BridgeCase):
@@ -560,6 +613,9 @@ class SetupWaitTests(BridgeCase):
         self.assertEqual(said.count('no account for ' + YAHOO), 1)
         self.assertLess(said.index('3. Thunderbird must be running'), said.index('no account for'))
         self.assertNotIn('then restart', said.lower())
+
+    def test_the_steps_say_to_have_junk_checked_too(self):
+        self.assertIn('always check this folder', self.run_step([[YAHOO]])[1])
 
     def test_no_add_on_at_all_moves_on_after_the_wait(self):
         from anti_data_broker import install

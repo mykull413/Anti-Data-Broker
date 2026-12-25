@@ -51,7 +51,7 @@ Some brokers accept requests only through a form on their website. The **Form Su
 
 - **Your sending mailbox** is read every day. It is only read: nothing is moved, deleted or marked as read.
 - **Your other addresses**, the ones brokers already know you by, can be read too, so replies and "confirm your email" messages sent there are not missed.
-- **Thunderbird** handles every address you set to **Mozilla Thunderbird Add-on**. A small Anti Data Broker add-on reads those inboxes for the tool and can send your letters from the sending address.
+- **Thunderbird** handles every address you set to **Mozilla Thunderbird Add-on**. A small Anti Data Broker add-on reads those inboxes for the tool and, once you allow it, can send your letters from the sending address. It needs Thunderbird 153 or later, and [one setting for the Junk folder](windows/README.md#addresses-through-thunderbird).
 
 | They say | The tool does |
 |---|---|

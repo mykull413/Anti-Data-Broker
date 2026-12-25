@@ -19,7 +19,6 @@ import json
 import re
 import subprocess
 import sys
-import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,9 +54,7 @@ def assemble(new):
     data = (build_zip.BUILD / updater.ZIP).read_bytes()
     (out / updater.ZIP).write_bytes(data)
     (out / updater.SUM).write_text(hashlib.sha256(data).hexdigest() + '  ' + updater.ZIP + '\n', encoding='ascii')
-    with zipfile.ZipFile(out / tbridge.XPI, 'w', zipfile.ZIP_DEFLATED) as xpi:
-        xpi.writestr('manifest.json', json.dumps(tbridge.addon_manifest(), indent=2) + '\n')
-        xpi.write(tbridge.SOURCE / 'background.js', 'background.js')
+    tbridge.write_xpi(out / tbridge.XPI)
     (out / tbridge.UPDATES).write_text(json.dumps(tbridge.updates_file(tag), indent=2) + '\n', encoding='utf-8')
     return out
 

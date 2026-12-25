@@ -10,7 +10,7 @@ lock held only for the moment of writing, so nothing waits while you look for an
 import os
 import re
 
-from . import errors, mailboxes, outbound, prompts, storage, tbridge, winsys
+from . import errors, mailboxes, outbound, prompts, storage, tbmail, tbridge, winsys
 
 
 def look(state):
@@ -226,13 +226,15 @@ def thunderbird_steps(state, address):
     """After an address was given to Thunderbird outside Setup: what is left to do there, once."""
     tbridge.register()
     xpi, main, known = tbridge.build_xpi(), is_main(state, address), mailboxes.known(mailboxes.domain_of(address))
+    tbmail.poke()  # an add-on already there learns of it now
     print('\n' + address + ' now ' + ('sends and reads' if main else 'is read') + ' through the Mozilla Thunderbird Add-on.')
     if address not in ((look(state).get('thunderbird') or {}).get('accounts') or []):
         print('To finish, once:\n'
-              '  1. In Thunderbird (free, from https://www.thunderbird.net), add ' + address + ': Account Settings, then\n'
-              '     Add Mail Account. It signs in with ' + ('Google\'s' if known == mailboxes.GOOGLE else 'your provider\'s') + ' own window.\n'
+              '  1. In Thunderbird 153 or later (free, from https://www.thunderbird.net), add ' + address + ': Account Settings, then\n'
+              '     Add Mail Account. It signs in with ' + ('Google\'s' if known == mailboxes.GOOGLE else 'your provider\'s') + ' own window.\n' + tbridge.JUNK_STEP +
               '  2. Install the add-on if it is not there yet (or to update it): Add-ons Manager, the gear, Install Add-on From File:\n     ' + str(xpi) + '\n'
-              '  3. Restart Thunderbird. The dashboard, in "Your info and Settings", then says the add-on is connected.')
+              + ('  3. On the page the add-on opens in Thunderbird, press Allow sending: your letters go out there.\n' if main else '') +
+              '  ' + ('4' if main else '3') + '. Restart Thunderbird. The dashboard, in "Your info and Settings", then says the add-on is connected.')
     if known == mailboxes.PROTON:
         print(mailboxes.PROTON[1])
     if main:

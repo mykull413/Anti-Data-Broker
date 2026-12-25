@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from . import errors, mailboxes, mailsetup, moving, storage, tbridge, updater, winsys
+from . import errors, mailboxes, mailsetup, moving, storage, tbmail, tbridge, updater, winsys
 
 
 def ask(question, default=True):
@@ -137,8 +137,9 @@ def thunderbird_step(read_line=input, wait=THUNDERBIRD_WAIT):
     if not wanted:
         print('None of your addresses uses Thunderbird, so there is nothing to set up here.')
         return True
+    main = mailboxes.main_via_thunderbird(state)
     print('These go through Thunderbird: ' + ', '.join(wanted) + '.\n' + mailboxes.THUNDERBIRD_HELP + '\n'
-          'The add-on reads their Inbox and Junk folders' + (' and sends your letters from ' + state['profile']['email'] if mailboxes.main_via_thunderbird(state) else '') +
+          'The add-on reads their Inbox and Junk folders' + (' and sends your letters from ' + state['profile']['email'] if main else '') +
           '.\nIt never moves, deletes or marks your mail, and talks only to this tool, on this computer.')
     while not tbridge.thunderbird_exe():
         answer = read_line('\nThunderbird is not installed. Install it free from https://www.thunderbird.net, then press Enter (or type skip): ').strip().lower()
@@ -153,11 +154,12 @@ def thunderbird_step(read_line=input, wait=THUNDERBIRD_WAIT):
     xpi = tbridge.build_xpi()
     from . import extension
     copied = extension.to_clipboard(str(xpi))
-    print('\n  1. Open Thunderbird. Add each address above if it is not there yet: menu (three lines), Account Settings,\n'
-          '     Account Actions, Add Mail Account. Sign in in the window your provider shows.\n'
+    print('\n  1. Open Thunderbird (version 153 or later). Add each address above if it is not there yet: menu (three lines), Account Settings,\n'
+          '     Account Actions, Add Mail Account. Sign in in the window your provider shows.\n' + tbridge.JUNK_STEP +
           '  2. Install the add-on: menu, Add-ons and Themes, the gear button, Install Add-on From File, and choose\n'
           '     ' + str(xpi) + ('\n     (that path is copied: paste it in the file box)' if copied else '') + '\n'
-          '     Thunderbird asks to let it read your mail, send mail and talk to this program: Add.\n'
+          '     Thunderbird asks to let it read your mail and talk to this program: Add.\n'
+          + ('     Then a page opens in Thunderbird: press Allow sending, so that your letters can go out.\n' if main else '') +
           '  3. Thunderbird must be running for Anti Data Broker to read and write your emails. It is best to leave it\n'
           '     running in the background for the daily routine task.\n'
           '\nWaiting for the add-on to connect (up to ' + str(wait // 60) + ' minutes)...')
@@ -168,15 +170,20 @@ def thunderbird_step(read_line=input, wait=THUNDERBIRD_WAIT):
                 current = storage.load()
                 tbridge.ask_hello(current)
                 storage.save(current)
+            tbmail.poke()
             asked = time.time()
         info = storage.load().get('thunderbird') or {}
         if info.get('seen_at', 0) >= started - 1:
             missing = [a for a in wanted if a not in (info.get('accounts') or [])]
-            if not missing:
+            may_not = main and not missing and info.get('can_send') is False
+            if not missing and not may_not:
                 pause(READ_FOR - (time.time() - started))  # time to read the steps above
                 print('The add-on is connected: ' + ', '.join(wanted) + '.')
                 return True
-            if missing != told:  # said once, under the steps: this keeps checking, and an added account counts
+            if may_not and told != 'send':
+                print('\nThe add-on is connected. ' + tbridge.MAY_NOT_SEND)
+                told = 'send'
+            if missing and missing != told:  # said once, under the steps: this keeps checking, and an added account counts
                 print('\nThe add-on is connected, but Thunderbird has no account for ' + ', '.join(missing) + '.\n'
                       'Add it in Thunderbird (step 1). No restart needed: this notices within a minute.')
                 told = missing

@@ -9,7 +9,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, mailsetup, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbridge, tracker, updater, winsys
+from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, mailsetup, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbmail, tbridge, tracker, updater, winsys
 
 
 def pick_place(default, guess=''):
@@ -316,7 +316,8 @@ def do_forms(state, limit=10, match=''):
 
 def do_send(state, limit=20):
     person.need_profile(state)
-    if mailboxes.main_via_thunderbird(state):
+    through = mailboxes.main_via_thunderbird(state)
+    if through and not tbmail.direct(state):
         tracker.send_all(state, limit)
         waiting = len(tracker.to_send(state, limit))
         if waiting:
@@ -325,12 +326,13 @@ def do_send(state, limit=20):
         else:
             print('Nothing is waiting to be sent.')
         return
-    if not outbound.smtp_host(person.need_profile(state)):  # a provider it does not know (issue #44): ask, the way it asks for the password
+    if not through and not outbound.smtp_host(person.need_profile(state)):  # a provider it does not know (issue #44): ask, the way it asks for the password
         host = prompts.ask('Sending (SMTP) server for ' + addresses.email_domain(state['profile']['email']) + ', from your provider\'s help pages (Enter if you do not know it)')
         if host:  # never guessed; kept for this run only, so "inbox" in the same session finds it too
             os.environ['FDB_SMTP_HOST'] = host
-    outbound.check_sign_in(state['profile'])
-    password = None if os.environ.get('FDB_SMTP_PASS') or not outbound.smtp_host(state['profile']) else prompts.read_prompt('App password for ' + state['profile']['email'] + ' (not saved): ', secret=True)
+    if not through:
+        outbound.check_sign_in(state['profile'])
+    password = None if through or os.environ.get('FDB_SMTP_PASS') or not outbound.smtp_host(state['profile']) else prompts.read_prompt('App password for ' + state['profile']['email'] + ' (not saved): ', secret=True)
     done = tracker.send_all(state, limit, password)
     print(('Sent: ' + ', '.join(done) + '\nThe clock is running. They hate that.') if done else 'Nothing is waiting to be sent.')
     if tracker.held(state):
@@ -393,6 +395,8 @@ def do_inbox(state):
     missing = []
     found = inbound.inbox(state, None if mailboxes.main_via_thunderbird(state) or not inbound.imap_host(person.need_profile(state)) or os.environ.get('FDB_SMTP_PASS') else prompts.read_prompt('App password for ' + state['profile']['email'] + ' (not saved): ', secret=True), missing=missing)
     print('\n\n'.join(item['broker'] + ': ' + item['meaning'] for item in found) or 'No new replies.')
+    for line in tbmail.problems():
+        print('\n' + line)
     if missing:
         print('\n' + inbound.MISSING_FOLDERS + ', '.join(missing))
     if any(item['answer'] and item['answer'].get('to', True) for item in found):

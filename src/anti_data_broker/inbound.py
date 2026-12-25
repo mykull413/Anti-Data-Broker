@@ -1042,9 +1042,11 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     own mail domain and names the request, or is a bounce that names the address the letter goes to now and says the
     letter failed. Mail from the broker's domain that does not name the request, such as a receipt from a company you
     are also a customer of, is listed for you to read and changes nothing."""
+    from . import tbmail
     ctx = reading_context(state)
     profile, out, seen, mine, sent, domains = ctx['profile'], [], ctx['seen'], ctx['mine'], ctx['sent'], ctx['domains']
-    main_here = not mailboxes.main_via_thunderbird(state)  # else Thunderbird's add-on hands that mailbox's mail over itself
+    main_here = not mailboxes.main_via_thunderbird(state)  # else it is read below, through Thunderbird
+    through = [a for a in mailboxes.via_thunderbird(state) if lookups or a == mailboxes.main_address(state)] if tbmail.direct(state) else []  # an older add-on hands their mail over itself
     host = imap_host(profile) if main_here else ''
     problem, watch = None, timings.Stopwatch('inbox check')
     try:
@@ -1079,9 +1081,21 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
             watch.write(type(problem).__name__ if problem is not None else '')
     else:
         watch.write(type(problem).__name__ if problem is not None else '')
+    if through:
+        try:
+            tbmail.read_yours(state, through, ctx, out)
+        except errors.Oops as failed:
+            if main_here:  # your main mailbox was read all the same
+                tbmail.WRONG.append(str(failed))
+            else:
+                problem = problem or failed
     if problem is not None:
         raise problem
     return out
+
+
+class Listed:
+    """A mailbox that lists its own messages, instead of answering a mail server's commands: see tbmail.Box."""
 
 
 class Skip(Exception):
@@ -1217,11 +1231,33 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     linked = linked_senders(state, sent)
     by_link = {ref for refs in linked.values() for ref in refs}
     first = min((answers_from(r) if ref in by_link else r['sent_at'] or clock.now() for ref, r in sent.items()), default=0)
-    status, found_ids = box.search(None, 'SINCE', imap_day(first)) if sent else ('OK', [b''])
-    numbers = (found_ids[0] or b'').split() if status == 'OK' and found_ids else []
     wanted = []
     ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'passed': passed_over(state), 'seen': seen, 'earlier': keep.earlier(state),
            'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}
+    for number, head, arrived, quoting in (box.heads(first) if sent else []) if isinstance(box, Listed) else imap_heads(box, first, sent):
+        try:  # header lines no parser takes are passed over, and the rest still looked at
+            chosen = choose(ctx, head, arrived, quoting, lookup)
+        except Exception:
+            continue
+        if chosen:
+            wanted.append((chosen[0], number, chosen[1], chosen[2]))
+    for ref, number, how, fallback in wanted:
+        raw = box.whole(number) if isinstance(box, Listed) else next((item[1] for item in box.fetch(number, '(BODY.PEEK[])')[1] if isinstance(item, tuple)), None)
+        if raw is None:  # a server may send no body: try again next time
+            continue
+        try:
+            found = read_message(state, profile, sent, mine, seen, ref, how, raw, fallback, lookup)
+        except Exception as problem:  # one odd message never stops the rest, nor every run after it
+            found = unreadable(state, sent, seen, ref, raw, problem)
+        if found:
+            out.append(found)
+
+
+def imap_heads(box, first, sent):
+    """The messages in the folder selected now that came since `first`: (number, header lines, when it came, whether it
+    quotes a reference in its text) for each."""
+    status, found_ids = box.search(None, 'SINCE', imap_day(first)) if sent else ('OK', [b''])
+    numbers = (found_ids[0] or b'').split() if status == 'OK' and found_ids else []
     # Mail that carries a reference only in its text: a privacy service's "your request is complete" quotes it there.
     try:
         status, texts = box.search(None, 'SINCE', imap_day(first), 'TEXT', 'req-') if numbers else ('NO', None)
@@ -1232,24 +1268,12 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
         for item in box.fetch(b','.join(numbers[start:start + 500]), '(INTERNALDATE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT MESSAGE-ID IN-REPLY-TO REFERENCES)])')[1]:
             if not isinstance(item, tuple):  # a server may slip another message's flag change in
                 continue
-            try:  # header lines no parser takes are passed over, and the rest still looked at
+            try:
                 head, arrived = email.message_from_bytes(item[1], policy=email.policy.default), imaplib.Internaldate2tuple(item[0])
-                number = item[0].split()[0]
-                chosen = choose(ctx, head, time.mktime(arrived) if arrived else None, number in quoting, lookup)
+                one = (item[0].split()[0], head, time.mktime(arrived) if arrived else None, item[0].split()[0] in quoting)
             except Exception:
                 continue
-            if chosen:
-                wanted.append((chosen[0], number, chosen[1], chosen[2]))
-    for ref, number, how, fallback in wanted:
-        raw = next((item[1] for item in box.fetch(number, '(BODY.PEEK[])')[1] if isinstance(item, tuple)), None)
-        if raw is None:  # a server may send no body: try again next time
-            continue
-        try:
-            found = read_message(state, profile, sent, mine, seen, ref, how, raw, fallback, lookup)
-        except Exception as problem:  # one odd message never stops the rest, nor every run after it
-            found = unreadable(state, sent, seen, ref, raw, problem)
-        if found:
-            out.append(found)
+            yield one
 
 
 SPAM_NAMES = ('bulk', 'spam', 'junk', 'bulk mail', 'junk e-mail', 'junk email', '[gmail]/spam')

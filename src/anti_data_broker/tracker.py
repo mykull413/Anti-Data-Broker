@@ -215,9 +215,13 @@ def send_all(state, limit=20, password=None):
     """Send what is waiting: follow-ups first, then first letters, up to the limit. Each one is recorded the moment
     the mail server accepts it and the record is saved, so stopping half way never sends anything twice.
     An address the server refuses is a bounce, as if they had written back, and never holds up the rest.
-    When your address sends through Thunderbird, this asks the add-on to send them, and returns nothing yet."""
+    When your address sends through Thunderbird, it sends them now; an add-on before 2.0 is asked to, and this returns
+    nothing yet."""
+    from . import tbmail
     profile = person.need_profile(state)
     if mailboxes.main_via_thunderbird(state):
+        if tbmail.direct(state):
+            return tbmail.send(state, limit)
         if to_send(state, limit):
             state['tb_send'] = {'limit': max(0, limit), 'asked_at': int(clock.now()), 'tried': []}
         storage.save(state)
@@ -485,6 +489,7 @@ def routine(state, limit=20, send=False, read=False):
     """Everything that needs no decision from you, in one go: refresh the broker list, write the next letters,
     write reminders for brokers that are late, rebuild your pages, and send if you asked for that. Safe to run
     as often as you like and built to be put on a schedule; it never writes to the same broker twice."""
+    from . import tbmail
     person.need_profile(state)
     done = {'new_brokers': 0, 'letters_written': 0, 'forms_waiting': 0, 'reminders_written': 0, 'complaints_ready': 0, 'sent': [], 'notes': []}
     try:
@@ -499,10 +504,11 @@ def routine(state, limit=20, send=False, read=False):
     if read:
         try:
             missing = []
-            done['replies_read'] = len(inbound.inbox(state, missing=missing))
+            done['replies_read'] = len(inbound.inbox(state, missing=missing)) + (tbmail.background_replies(state) if tbmail.direct(state) else 0)
             done['notes'].append(inbound.replies_line(done['replies_read']))
             done['notes'] += [item['broker'] + ': the request form inside their privacy policy is now ' + pages.forms_place() + '.' for item in formcheck.find_forms_in_policies(state)]
             done['notes'] += formwatch.look_ahead(state)
+            done['notes'] += tbmail.problems()
             if missing:
                 done['notes'].append(inbound.MISSING_FOLDERS + ', '.join(missing))
         except Exception as problem:  # whatever went wrong there, the rest of the run still happens
@@ -512,7 +518,14 @@ def routine(state, limit=20, send=False, read=False):
     done['reminders_written'], done['complaints_ready'] = len(chased['reminders']), len(chased['complaints'])
     done['waiting_to_send'], done['send_page'], done['forms_page'] = len(records.unsent(state)), pages.send_page(state), pages.forms_page(state)
     if send:
-        if mailboxes.main_via_thunderbird(state):
+        if mailboxes.main_via_thunderbird(state) and tbmail.direct(state):
+            try:
+                done['sent'] = send_all(state, max(limit, 20))
+            except errors.Oops as problem:  # Thunderbird closed or refused: the rest of the run still counts
+                done['sent'] = getattr(problem, 'done', [])
+                done['notes'].append(str(problem))
+            done['waiting_to_send'] = len(records.unsent(state))
+        elif mailboxes.main_via_thunderbird(state):
             send_all(state, max(limit, 20))
             if done['waiting_to_send']:
                 done['notes'].append(THUNDERBIRD_SENDS)

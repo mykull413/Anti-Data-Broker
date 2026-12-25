@@ -1,16 +1,20 @@
 {
   "manifest_version": 2,
   "name": "Anti Data Broker",
-  "version": "1.6",
-  "description": "Reads replies from data brokers in your mail and sends your deletion letters for the Anti Data Broker tool on this computer. It never moves, deletes or marks your mail.",
+  "version": "2.0",
+  "description": "Reads replies from data brokers in your mail, and sends your deletion letters if you allow it, for the Anti Data Broker tool on this computer. It never moves, deletes or marks your mail.",
   "browser_specific_settings": {
     "gecko": {
       "id": "thunderbird-bridge@anti-data-broker.invalid",
-      "strict_min_version": "128.0"
+      "strict_min_version": "153.0"
     }
   },
   "background": {
     "scripts": ["background.js"]
   },
-  "permissions": ["nativeMessaging", "accountsRead", "messagesRead", "compose", "compose.send", "storage"]
+  "browser_action": {
+    "default_title": "Anti Data Broker"
+  },
+  "permissions": ["nativeMessaging", "accountsRead", "messagesRead", "storage"],
+  "optional_permissions": ["messages.send"]
 }

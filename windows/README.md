@@ -272,14 +272,21 @@ To add one later, press **+ New email** beside **Other email addresses**, in **Y
 
 Every address you set to **Mozilla Thunderbird Add-on** is handled by **Thunderbird**, the free mail app from https://www.thunderbird.net. It works exactly as with an app password. Thunderbird signs in with the provider's own window, and the tool's **Anti Data Broker add-on** for Thunderbird does the rest:
 
-- It shows the tool the sender and subject of the mail in those addresses' **Inbox and Junk** folders, and hands over the messages the tool picks, as an inbox check in Gmail does. Replies are read exactly as Gmail replies are. A sender you later say is a broker's is picked up at the next round.
-- **Check inbox** and **Send** act right away: the add-on checks every 30 seconds whether you pressed one (on this computer only), and the button waits up to two and a half minutes to show what Thunderbird read and sent. Thunderbird is started, minimised, if it is closed.
-- If the sending address is one of these, it also **sends your letters** from it, automatically, as the tool does with Gmail. One letter at a time, only the ones the tool hands it, and each is recorded with its message ID.
+- It shows the tool the sender and subject of the mail in those addresses' **Inbox and Junk** folders, and which letter a message answers, and hands over the messages the tool picks, as an inbox check in Gmail does. Replies are read exactly as Gmail replies are.
+- While Thunderbird is open, new mail is also read by itself, within a minute or so.
+- **Check inbox** and **Send** ask Thunderbird directly and act right away. Thunderbird is started, minimised, if it is closed.
+- If the sending address is one of these, it also **sends your letters** from it, automatically, as the tool does with Gmail. One letter at a time, only the ones the tool hands it, and each is recorded with its message ID. Thunderbird asks you to agree to this once: on the page the add-on opens, press **Allow sending**. If Thunderbird closes halfway through a letter, the tool looks for it in your Sent folder before it sends it again.
 - It never moves, deletes, flags or marks a message, and it talks only to the tool, on this computer. Nothing listens on the network.
+- It needs Thunderbird 153 or later. An older Thunderbird keeps the add-on it has, which still works but is slower to start.
+
+Thunderbird checks only the Inbox for new mail by itself, and some brokers' mail lands in Junk. So do this once for each address in Thunderbird:
+
+1. Right-click its **Junk** folder (it may be called **Spam** or **Bulk**) and choose **Properties**.
+2. Tick **When getting new messages for this account, always check this folder**, and press **OK**.
 
 Setup (step 4) checks Thunderbird is installed, builds the add-on, and shows you how to add each address in Thunderbird and install the add-on from its file. It then waits for the add-on to connect. The daily run starts Thunderbird minimised when it is not open. Thunderbird has to be open for mail to be read and letters to go; the dashboard shows when the add-on last connected, and anything that went wrong.
 
-To send yourself a test letter through Thunderbird, and later see whether it went:
+To send yourself a test letter through Thunderbird:
 
 ```powershell
 .\Setup.cmd tbtest

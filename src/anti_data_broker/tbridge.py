@@ -1,6 +1,10 @@
 """The bridge to Thunderbird, for every address you reach through it instead of with an app password: the suggested way
 for any address but a Gmail one, whatever its provider. It reads and sends exactly as with an app password.
 
+Here: the messages between the add-on and this program, installing the add-on, its log and its place on the dashboard.
+Our add-on from version 2.0 is asked directly: tbmail.py. An earlier one, which Thunderbird keeps where it is too old
+for 2.0, asks for its work itself, every 30 seconds: that is most of this file.
+
 Thunderbird signs in to them with the provider's own window. Our add-on for it hands their mail to the tool and sends
 the tool's letters from the address of your requests. They talk the way browsers let add-ons talk to a program on the
 same computer ("native messaging"): Thunderbird starts this program itself and passes messages over its input and
@@ -149,14 +153,24 @@ def mail(state, message):
             found.append(result.get('broker', '') + ': ' + str(result.get('meaning', ''))[:300])
     reader = bridge(state).setdefault('addresses', {}).setdefault(address, {})
     reader.update(last_read=int(clock.now()), problem='')
+    note_found(state, address, found)
+    return {'read': len(message.get('items') or []), 'found': len(found)}
+
+
+def took(state, address, results, by_itself):
+    """What was read from an address through the add-on from 2.0. `by_itself`: not in an inbox check of yours."""
+    note_found(state, address, [r.get('broker', '') + ': ' + str(r.get('meaning', ''))[:300] for r in results], by_itself)
+
+
+def note_found(state, address, found, count=True):
     if found:
-        bridge(state)['replies'] = bridge(state).get('replies', 0) + len(found)  # for the daily run's total
+        if count:
+            bridge(state)['replies'] = bridge(state).get('replies', 0) + len(found)  # for the daily run's total
         tally(state, 'replies', len(found))
         log('Read from ' + address + ':\n  ' + '\n  '.join(found))
         bridge(state)['found'] = (bridge(state).get('found') or [])[-49:] + [clock.day(clock.now()) + ' ' + line for line in found][-50:]
         for line in found:
             news(state, line)
-    return {'read': len(message.get('items') or []), 'found': len(found)}
 
 
 def letter_key(item):
@@ -270,7 +284,8 @@ def wake_up(state, what):
     """Ask the add-on for a round now (it asks every 30 seconds whether one is wanted). Returns when, or None when no
     address goes through Thunderbird."""
     global ASKED
-    if not mailboxes.via_thunderbird(state):
+    from . import tbmail
+    if not mailboxes.via_thunderbird(state) or tbmail.direct(state):  # that one is asked directly, by the command itself
         return None
     asked = clock.now()
     ask = state.get('tb_wake') or {}
@@ -468,7 +483,8 @@ def serve(stdin=None, stdout=None):
 
 
 def answer_all(stdin, stdout):
-    log('Thunderbird started the bridge.')
+    from . import extension, tbmail
+    first = True
     while True:
         try:
             message = read_frame(stdin)
@@ -478,6 +494,11 @@ def answer_all(stdin, stdout):
         except Exception as problem:
             trouble('Could not read from Thunderbird: ' + (str(problem) or type(problem).__name__)[:200])
             return 1
+        if first:
+            if message and message.get('type') == 'hello' and extension.version(message.get('version')) >= extension.version(tbmail.FIRST):
+                return tbmail.serve(stdin, stdout, message)
+            log('Thunderbird started the bridge.')
+            first = False
         if message is None:
             log_with_steps('Thunderbird closed the bridge.')
             return 0
@@ -517,10 +538,15 @@ def build_xpi():
     where.mkdir(parents=True, exist_ok=True)
     version = addon_version()
     target = where / ('anti-data-broker-' + version + '.xpi')  # Thunderbird may hold an earlier one open
+    write_xpi(target)
+    return target
+
+
+def write_xpi(target):
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as out:
         out.writestr('manifest.json', json.dumps(addon_manifest(), indent=2) + '\n')
-        out.write(SOURCE / 'background.js', 'background.js')
-    return target
+        for name in ('background.js', 'setup.html', 'setup.js'):
+            out.write(SOURCE / name, name)
 
 
 XPI = 'anti-data-broker.xpi'  # the add-on's file in every GitHub release
@@ -648,6 +674,12 @@ def start_minimised(run=subprocess.run, popen=subprocess.Popen):
     return STARTED
 
 
+# Thunderbird fetches new mail for the Inbox alone unless told otherwise, and we know of no way for an add-on to change that.
+JUNK_STEP = ('     Then right-click its Junk folder (it may be called Spam or Bulk), Properties, and tick "When getting new\n'
+             '     messages for this account, always check this folder". Some brokers\' mail lands there.\n')
+MAY_NOT_SEND = 'Thunderbird may not send your letters yet. In Thunderbird, press the Anti Data Broker button, then Allow sending.'
+
+
 def status(state):
     """For the dashboard: your addresses through Thunderbird, when the add-on last spoke, and what is wrong."""
     wanted = mailboxes.via_thunderbird(state)
@@ -660,6 +692,9 @@ def status(state):
         problem = problem or 'The Thunderbird add-on has not connected yet. Run Setup.cmd for the steps.'
     elif clock.now() - seen > QUIET_DAYS * clock.DAY:
         problem = problem or 'Thunderbird has not been open for ' + str(int((clock.now() - seen) // clock.DAY)) + ' days, so nothing was read or sent through it.'
+    main = mailboxes.main_address(state)
+    if not problem and main in wanted and info.get('can_send') is False:
+        problem = MAY_NOT_SEND
     ask = state.get('tb_send')
     return {'addresses': [{'email': a, 'last_read': ((info.get('addresses') or {}).get(a) or {}).get('last_read', 0)} for a in wanted],
             'seen_at': seen, 'problem': problem, 'waiting': len(tracker.to_send(state, ask.get('limit', 0))) if ask else 0,
@@ -687,6 +722,9 @@ def test_result(state):
 
 def do_test(state):
     """The hidden "tbtest" command: ask for a test letter, or say how the last one went."""
+    from . import tbmail
+    if tbmail.direct(state):
+        return tbmail.send_test(state)
     test = state.get('tb_test')
     if test and (test.get('message_id') or test.get('error')):
         state.pop('tb_test')

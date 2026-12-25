@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Anti Data Broker</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 24px; }
+  #status { font-weight: 600; }
+  button { font: inherit; padding: 8px 18px; }
+</style>
+</head>
+<body>
+<h1>Anti Data Broker</h1>
+<p id="status" role="status">Connecting...</p>
+<ul id="addresses"></ul>
+<div id="sending" hidden>
+  <p id="why"></p>
+  <button id="allow" type="button">Allow sending</button>
+</div>
+<p>This add-on works only for the Anti Data Broker program on this computer. It never moves, deletes or marks your mail.</p>
+<script src="setup.js"></script>
+</body>
+</html>
