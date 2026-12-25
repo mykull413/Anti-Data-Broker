@@ -6,6 +6,8 @@ Data brokers collect your name, addresses, emails, phone number, relatives and h
 
 Anti Data Broker does that for you on your Windows PC. It writes each broker a deletion letter that quotes your law, sends it from your own email, reads their replies, answers their excuses, and reminds them when they are late. You check in on a dashboard.
 
+**[Try the live demo](https://mykull413.github.io/Anti-Data-Broker-DEMO/)** in your browser. The person, brokers and emails in it are made up, and nothing is sent.
+
 **[Download the latest version](https://github.com/mykull413/Anti-Data-Broker/releases/latest)** (`AntiDataBroker.zip`)
 
 ## What you need
