@@ -70,7 +70,7 @@ The box at the top holds everything about you and how the program works. It stay
 
 **Program settings**: whether new versions install by themselves, whether the broker lists update by themselves, whether companies that sell work contacts are written to, and how long to wait before asking a broker again.
 
-- **Ask brokers again after** is 180 days unless you change it, from 30 to 730. Brokers may buy your data again, so one that deleted it, or said it had none, is asked again that many days after you last asked. It gets a new letter, or its form comes back to **Forms** if it takes no email. The page tells you how many are due with the number you type. New letters keep to the most per run.
+- **Ask brokers again after** is 180 days unless you change it, from 30 to 730. Brokers may buy your data again, so one that deleted it, or said it had none, is asked again that many days after you last asked. It gets a new letter, or its form comes back to **Forms** if it takes no email. When you save, the page tells you how many are due now. New letters keep to the most per run.
 
 **Daily task**, below them:
 

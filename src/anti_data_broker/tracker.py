@@ -81,8 +81,8 @@ def may_ask(state, key, broker, place, want=''):
 
 
 def could_ask_again(state):
-    """The days since each finished broker was last asked, for those a new letter or form can go to: the settings page counts
-    from these how many a number of days would make due now."""
+    """The days since each finished broker was last asked, for those a new letter or form can go to: "reask"
+    counts from these how many are due."""
     place = (state['profile'] or {}).get('place', '')
     return sorted(days for key, days in days_closed(state).items() if days is not None and key in state['brokers'] and (state['brokers'][key].get('email') or addresses.form_url(state['brokers'][key])) and may_ask(state, key, state['brokers'][key], place))
 

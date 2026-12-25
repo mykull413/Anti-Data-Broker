@@ -701,7 +701,7 @@ def snapshot():
         'mail': mail_panel(state),
         'thunderbird': thunderbird_panel(state),
         'changes': history.recent(state),
-        'reask': {'days': tracker.again_days(state), 'closed': tracker.could_ask_again(state)},
+        'reask': {'days': tracker.again_days(state)},
         'update': {'auto': updater.is_on(state), 'lists': roster.auto_lists(state), 'help': 'https://github.com/' + updater.repo() + '/issues' if updater.repo() else '', 'source': bool(updater.repo()), 'restart': updater.running_old()},
         'mail_on': bool(os.environ.get('FDB_SMTP_PASS')) or mailboxes.main_via_thunderbird(state), 'log': latest_log(), 'today': clock.day(now),
     }
@@ -1590,12 +1590,12 @@ function settingsBox(){
   if(!reaskEdited)$('ra').value=data.reask.days;
   reaskSay();
 }
-// How long after a broker finished your request it is asked again, and how many that makes due now.
+// How long after a broker finished your request it is asked again.
 function reaskSay(){
-  const n=v('ra'),fine=/^[1-9]\d*$/.test(n)&&+n>=%LEAST_AGAIN%&&+n<=%MOST_AGAIN%,same=n===String(data.reask.days),due=data.reask.closed.filter(d=>d>=+n).length;
+  const n=v('ra'),fine=/^[1-9]\d*$/.test(n)&&+n>=%LEAST_AGAIN%&&+n<=%MOST_AGAIN%,same=n===String(data.reask.days);
   $('rsave').disabled=!fine||same;$('rdrop').disabled=same;
   $('rnote').textContent=!fine?'Pick a number of days from %LEAST_AGAIN% to %MOST_AGAIN%.':
-    'Brokers may buy your data again. One that deleted it, or had none, is asked again this long after you last asked: by a new letter, or in Forms if it takes no email. '+(same?due?'Due now: '+due+'.':'None is due yet.':'With '+n+' days, '+(due||'none')+' would be due now.')}
+    'Brokers may buy your data again after deleting it, this is how long we wait until we ask again.'}
 async function saveReask(){const r=await go('reask',{days:v('ra')});if(r&&!r.code){reaskEdited=false;settingsBox()}}
 // One line for each time of day the task runs, with Remove, and + Add time below them.
 function dailyTimes(times){
