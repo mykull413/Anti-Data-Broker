@@ -33,6 +33,8 @@ WRONG_MANNER = ('Dear Consumer, thank you for contacting us. If you wrote to opt
                 'Anyone may opt out at any time on our website: https://moment.example/opt-out')
 FASTEST_WAY = ('Thank you for contacting us. The fastest and simplest way to make your request is to use our easy, self-service tool at www.moment.example/optout. '
                'After that, look in your inbox and click the confirmation link to complete your request.')
+YOU_OR_AN_AGENT = ('Thank you for contacting us. If you write to exercise a privacy right, whether as the individual or as an authorized agent acting for someone, '
+                   'these requests must be submitted through our secure portal: https://moment.example/portal Emails to this address are not processed.')
 NOTHING_BARE = 'Thank you for your email. The request has been received and processed. No records found. Suppression applied.'
 
 
@@ -358,9 +360,9 @@ class MisreadReplyTests(FdbCase):
 
     def test_polite_words_around_their_form_or_an_empty_search_are_not_a_receipt(self):
         for kind, texts in {
-                'use_form': (FILL_IN_HERE, WRONG_MANNER, FASTEST_WAY),
+                'use_form': (FILL_IN_HERE, WRONG_MANNER, FASTEST_WAY, YOU_OR_AN_AGENT),
                 'no_record': (NOTHING_BARE, 'We received your request. There were no matching records found.'),
-                'received': ('We received your request. If no records are found, we will tell you.', 'We received your request. No records found so far, and we are still searching.',
+                'received': ('We received your request. Requests sent as an authorized agent must be submitted through our portal.', 'We received your request. If no records are found, we will tell you.', 'We received your request. No records found so far, and we are still searching.',
                              'We received your request. The fastest way to reach us is to use our website.',
                              'We received your request. For questions about your account, please visit our help page.')}.items():
             for text in texts:

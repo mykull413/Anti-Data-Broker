@@ -563,8 +563,9 @@ NO_RECORD_OF_US += r'|' + OUTSIDE_REGION
 # "Without identifiable information we are unable to locate your record" says what they lack; no search came up empty.
 NO_RECORD_OF_US += r'|(?:^|(?<=[.!?;:] ))without (?:any |the |this |that |such |your )?(?:[\w-]+ ){0,3}?(?:information|details|identifiers|data)\b[^.!?;]*'
 # A form's answers quoted back ("verification code 1234567 verified on ...") ask for no code: it was given already.
-# Where someone else's agent sends a request is no new address for yours.
-AGENTS_SEND_TO = r'\b(?:authori[sz]ed agent (?:requests?|submissions?)|(?:if you are|as) an authori[sz]ed agent)\b(?:[^.!?;]|\.(?=\w)){0,500}'
+# Where someone else's agent sends a request is no new address for yours. "Whether as the individual or as an authorized
+# agent, requests must go through our portal" speaks to you as well, and stays.
+AGENTS_SEND_TO = r'\b(?:authori[sz]ed agent (?:requests?|submissions?)|(?:if you are|(?<!\bor )(?<!\bwhether )as) an authori[sz]ed agent)\b(?:[^.!?;]|\.(?=\w)){0,500}'
 CODE_GIVEN = r'\bverification code\W{1,4}\d{4,10} verified\b'
 # "Use this one-time code to sign in" is about an account, not your request.
 SIGN_IN_CODE = (r'\b(?:sign|log)(?:ging|ing)?[- ]?in\b[^.!?]{0,60}\bone[- ]time (?:pass)?(?:code|pin|password)\b'
