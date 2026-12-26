@@ -666,7 +666,7 @@ class UnregisterTests(FdbCase):
 
     def test_only_this_copys_registration_is_removed(self):
         mine = str(tbridge.folder() / (tbridge.HOST_NAME + '.json'))
-        for named, removed in ((mine, True), (mine.upper(), True), ('C:\\Other\\data\\thunderbird\\' + tbridge.HOST_NAME + '.json', False), (None, False)):
+        for named, removed in ((mine, True), (mine.upper(), os.name == 'nt'), ('C:\\Other\\data\\thunderbird\\' + tbridge.HOST_NAME + '.json', False), (None, False)):
             with self.subTest(named=named):
                 reg = FakeRegistry(named)
                 self.assertEqual(tbridge.unregister(reg), removed)

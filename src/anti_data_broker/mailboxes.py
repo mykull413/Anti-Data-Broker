@@ -190,19 +190,19 @@ def remove(state, address):
     return gone is not None
 
 
-def test_login(host, address, secret, connect=None):
+def test_login(host, address, secret, connect=None, main=False):
     """Sign in and look at the inbox, read-only. Raises errors.Oops saying what went wrong."""
     import imaplib
-    from . import inbound
+    from . import inbound, outbound
     try:
-        with inbound.reach(connect or imaplib.IMAP4_SSL, host) as box:
+        with inbound.reach(connect or imaplib.IMAP4_SSL, host, main=main) as box:
             box.login(address, secret)
             if box.select('INBOX', readonly=True)[0] != 'OK':
                 raise errors.Oops('Signed in, but the inbox would not open.')
     except imaplib.IMAP4.error as problem:
         raise errors.Oops(host + ' said no (' + str(problem)[:120] + '). Check the app password, and that mail apps (IMAP) are allowed in that account\'s settings.')
     except OSError as problem:
-        raise errors.Oops('Could not reach ' + host + ' (' + str(problem)[:120] + ').')
+        raise errors.Oops('Could not reach ' + host + ' (' + outbound.why(problem) + ').')
 
 
 def other_addresses(profile):
@@ -222,12 +222,14 @@ THUNDERBIRD_HELP = ('Thunderbird (free, from https://www.thunderbird.net) signs 
 
 
 def default_way(address):
-    """The way suggested for an address. Only a suggestion: either can be chosen."""
-    return 'direct' if domain_of(address) in GMAIL else 'thunderbird'
+    """The way suggested for an address. Only a suggestion: either can be chosen. The add-on works on Windows alone."""
+    return 'direct' if domain_of(address) in GMAIL or not storage.windows() else 'thunderbird'
 
 
 def choices(address):
     """The two ways as shown wherever one is chosen, the suggested one marked: [('direct', 'App Password (default)'), ...]"""
+    if not storage.windows():
+        return [WAYS[0]]
     return [(how, label + (' (default)' if how == default_way(address) else '')) for how, label in WAYS]
 
 
@@ -240,8 +242,12 @@ def route(state, address):
     """'direct' (the tool signs in itself, with an app password), 'thunderbird', or 'none' (you chose not to read it)."""
     address = str(address).strip().lower()
     chosen = (state.get('routes') or {}).get(address)
+    if chosen == 'thunderbird' and not storage.windows():  # your records were copied here from a Windows PC
+        return 'direct'
     if chosen in ('direct', 'thunderbird', 'none'):
         return chosen
+    if not storage.windows():
+        return 'direct'
     # Set up before the choice was recorded for every address: it stays the way it was.
     found = known(domain_of(address))
     if found == PROTON:
@@ -269,6 +275,8 @@ def way(state, address):
 def set_route(state, address, how):
     if how not in ('direct', 'thunderbird', 'none'):
         raise errors.Oops('An address is reached with an app password or through Thunderbird.')
+    if how == 'thunderbird' and not storage.windows():
+        raise errors.Oops('The Thunderbird add-on works on Windows only. Use an app password here.')
     state.setdefault('routes', {})[str(address).strip().lower()] = how
 
 

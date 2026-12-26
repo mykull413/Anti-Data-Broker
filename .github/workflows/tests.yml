@@ -1,7 +1,7 @@
 name: Tests
 
-# Every push and every pull request runs the whole test suite on Windows, the only system Anti Data Broker runs on,
-# with the Python the download ships (3.14) and an older one. The suite includes the leak check: a change that adds a
+# Every push and every pull request runs the whole test suite on Windows, with the Python the download ships (3.14) and
+# an older one, and on Linux, where it runs from the command line (linux/README.md). The suite includes the leak check: a change that adds a
 # path from someone's computer, a real email address, a phone number or a key fails here.
 
 on:
@@ -28,6 +28,8 @@ jobs:
             python: '3.14'
           - os: windows-latest
             python: '3.12'
+          - os: ubuntu-latest
+            python: '3.14'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:

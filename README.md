@@ -12,7 +12,7 @@ Anti Data Broker does that for you on your Windows PC. It writes each broker a d
 
 ## What you need
 
-- Windows 10 or 11. Nothing else to install: the Python that runs it comes inside the folder.
+- Windows 10 or 11. Nothing else to install: the Python that runs it comes inside the folder. It also runs on Linux from the command line, as an experiment: see the [Linux guide](linux/README.md).
 - An email address to send the letters from. A new free Gmail account made just for this is best, so broker replies stay out of your own inbox. Any other address can be used too, whatever its provider. For each address you choose **App Password** (the default for Gmail; Setup shows you how to make one) or **Mozilla Thunderbird Add-on** (the default for every other address), which uses the free [Thunderbird](https://www.thunderbird.net) mail app. Gmail is the only provider known to work with app passwords so far, but you can try one for any address.
 - Chrome, Edge or Opera, for the forms some brokers insist on.
 

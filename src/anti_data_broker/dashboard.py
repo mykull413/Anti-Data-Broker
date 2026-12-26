@@ -332,7 +332,7 @@ def open_window(name, address=''):
         line += [address, 'app-password']
     words = ' '.join(line)
     if os.name != 'nt':
-        return {'command': name, 'code': 0, 'output': 'Run this in a terminal: python anti_data_broker.py ' + words}
+        return {'command': name, 'code': 0, 'output': 'Run this in a terminal: python3 anti_data_broker.py ' + words}
     script = ('$env:PYTHONPATH = ' + ps_quote(str(PACKAGE_PARENT)) + '; Set-Location -LiteralPath ' + ps_quote(str(PROJECT)) + '; & '
               + ' '.join(ps_quote(part) for part in tool_command(line, console=True)))
     subprocess.Popen(['powershell.exe', '-NoExit', '-NoProfile', '-Command', script], cwd=str(PROJECT), creationflags=subprocess.CREATE_NEW_CONSOLE)
@@ -725,7 +725,7 @@ def mail_panel(state):
         problem = reader.get('problem', '') if how == 'direct' else ''
         if how == 'direct' and address == main and (not os.environ.get('FDB_SMTP_PASS') or state.get('password_for', address) != address):
             problem = 'No app password is saved for it yet.'
-        rows.append({'address': address, 'main': address == main, 'how': how, 'choices': mailboxes.choices(address) if address in own else [],
+        rows.append({'address': address, 'main': address == main, 'how': how, 'choices': mailboxes.choices(address) if address in own and (storage.windows() or address == main) else [],
                      'usual': mailboxes.default_way(address), 'problem': problem, 'read': ago(read) if read else ''})
     return rows
 
@@ -840,7 +840,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 # its own tab only. A reload asks for "/" bare: this page, with no data in it, finds the key the tab kept and goes back
 # in. A tab that never had it (or a dashboard started again since, on a new key) gets GONE.
 GONE = ('<!DOCTYPE html><meta charset="utf-8"><title>Anti Data Broker Dashboard</title>'
-        '<p style="font:16px system-ui;margin:40px">This dashboard page has expired. Open the dashboard again from its desktop shortcut.</p>')
+        '<p style="font:16px system-ui;margin:40px">This dashboard page has expired. '
+        + ('Open the dashboard again from its desktop shortcut.' if storage.windows() else 'Use the address the dashboard command printed last.') + '</p>')
 AGAIN = GONE.replace('<p ', '<script>try{const k=sessionStorage.getItem("adbKey");if(k)location.replace("/?t="+encodeURIComponent(k))}catch(x){}</script><p ', 1)
 
 
@@ -905,7 +906,8 @@ def serve(port=0, open_browser=True):
     storage.only_you(known, 0o600)
     print('The dashboard is running on this computer only.' + chr(10) + ('It can send and read mail with your saved app password.' + chr(10)
           if os.environ.get('FDB_SMTP_PASS') else 'It sends and reads mail through Thunderbird.' + chr(10) if through_thunderbird(main=True)
-          else 'No app password here: sending and reading mail are off. Run Setup.cmd to save one.' + chr(10))
+          else 'No app password here: sending and reading mail are off. ' + ('Run Setup.cmd to save one.' if storage.windows()
+                else 'Set FDB_SMTP_PASS first: see linux/README.md.') + chr(10))
           + 'Open: ' + address + chr(10) + 'Close its tab, press Stop on the page, close this window, or press Ctrl+C, to stop it.')
     threading.Thread(target=look_up_daily, daemon=True).start()
     TABS.update(open=0, since=None)
@@ -976,7 +978,7 @@ a.btn{text-decoration:none;display:inline-block}a.btn[hidden]{display:none}a.bm{
 td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size:12px}
 .fhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.fhead button.nav{padding:2px 10px;font-size:12px}
 </style></head><body>
-<header><h1>Anti Data Broker Dashboard</h1><div class="who" id="who">Loading...</div><button style="margin-left:auto" onclick="stopIt()" title="Close the dashboard program; open it again from its desktop shortcut">Stop the dashboard</button></header>
+<header><h1>Anti Data Broker Dashboard</h1><div class="who" id="who">Loading...</div><button style="margin-left:auto" onclick="stopIt()" title="Close the dashboard program%REOPEN%">Stop the dashboard</button></header>
 <main>
 <section style="display:grid;gap:18px;align-content:start">
   <div class="card" id="updated" hidden><b>Anti Data Broker was updated.</b> Restart the dashboard to use the new version. <button class="primary" onclick="restartIt()">Restart the dashboard</button></div>
@@ -1001,7 +1003,7 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
     <div class="row" style="align-items:flex-start"><span>Run at</span><div id="dtimes"></div></div>
     <div class="row"><label for="dm">Most new letters per run</label><input class="num" id="dm" oninput="dailyEdited=true;dailySay()"><button id="dsave" onclick="saveDaily()" disabled>Save</button><button id="ddrop" onclick="dailyEdited=false;settingsBox()" disabled>Cancel changes</button></div>
     <div class="muted small" id="dtotal"></div></div>
-    <div class="muted small" id="dailynone" hidden>No daily run is set up. Run Setup.cmd to create one.</div></details>
+    <div class="muted small" id="dailynone" hidden>%NODAILY%</div></details>
   <div class="card"><h2>Daily run log <span class="muted" id="logname"></span></h2><div class="row" id="dailyoff" hidden><b style="color:var(--warn)">The daily task is off.</b> <button onclick="go('schedule',{switch:'on'})">Turn it on</button></div><pre class="out" id="log"></pre></div>
   <div class="tiles" id="tiles"></div>
   <div class="card" id="formsbox" hidden>
@@ -1637,4 +1639,5 @@ document.addEventListener('visibilitychange',look);
 function hold(){if(!$('who'))return;const s=new WebSocket('ws://'+location.host+'/api/tab?t='+encodeURIComponent(KEY));s.onclose=()=>setTimeout(hold,2000)}
 hold();
 load();const looker=setInterval(look,5000);
-</script></body></html>'''.replace('%SETTABLE%', json.dumps(manage.STATUSES)).replace('%MOST_TIMES%', str(winsys.MOST_TIMES)).replace('%LEAST_AGAIN%', str(tracker.LEAST_AGAIN)).replace('%MOST_AGAIN%', str(tracker.MOST_AGAIN))
+</script></body></html>'''.replace('%REOPEN%', '; open it again from its desktop shortcut' if storage.windows() else '').replace(
+    '%NODAILY%', 'No daily run is set up. Run Setup.cmd to create one.' if storage.windows() else 'Cron starts the daily run here, if you set it up: change it with crontab -e.').replace('%SETTABLE%', json.dumps(manage.STATUSES)).replace('%MOST_TIMES%', str(winsys.MOST_TIMES)).replace('%LEAST_AGAIN%', str(tracker.LEAST_AGAIN)).replace('%MOST_AGAIN%', str(tracker.MOST_AGAIN))

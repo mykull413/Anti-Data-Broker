@@ -181,12 +181,13 @@ def do_details(state, given):
         if mailboxes.route(state, main) == 'thunderbird':
             mailsetup.NEW[:] = [main]  # what is left to do in Thunderbird is said once your records are let go
         else:
-            said.append('Your letters go out from ' + main + ' once you give it an app password: under Your email addresses, press New app password.')
+            said.append('Your letters go out from ' + main + ' once you give it an app password: ' + ('under Your email addresses, press New app password.' if storage.windows() else
+                        'put it in your settings file as FDB_SMTP_PASS, then run: python3 anti_data_broker.py mailbox ' + main))
         if had and had[0] not in own:
             said.append('Replies to letters already sent still go to ' + had[0] + ', which is not read any more. To have it read, add it to your other email addresses.')
     for address in [a for a in added if a != main and mailboxes.reached(state, a) != 'direct']:
         mailboxes.set_route(state, address, 'none')  # nothing is read before you say how
-        said.append(address + ' is not read yet. Choose how under Your email addresses.')
+        said.append(address + (' is not read yet. Choose how under Your email addresses.' if storage.windows() else ' goes in your letters, but is not read on this system.'))
     for address in [a for a in had[1:] if a not in own]:
         mailboxes.set_route(state, address, 'none')
         said.append(address + ' is no longer read.')
@@ -208,7 +209,8 @@ def do_schedule(at, limit=None):
     if limit is not None and not 1 <= int(limit) <= 500:
         raise errors.Oops('The most new letters per run is a number from 1 to 500.')
     if not now:
-        raise errors.Oops('There is no daily run to change. Run Setup.cmd to create one.')
+        raise errors.Oops('There is no daily run to change. Run Setup.cmd to create one.' if storage.windows() else
+                          'The daily run is started by cron here, so change it there (crontab -e). See linux/README.md.')
     times, limit, on = times or now['times'], int(limit or now['limit']), words == 'on' or words != 'off' and now['on']
     winsys.make_task(limit, times, on)
     when = 'every day at ' + ', '.join(times)
@@ -659,7 +661,9 @@ def do_mailbox(state, address='', how=''):
     if not address:
         for each in mailboxes.own_addresses(saved):
             print(each + (' (your address for requests: sends and reads)' if each == main else ' (read only)') + ': ' + mailboxes.way(saved, each)
-                  + '\n    Choices: ' + ' or '.join(label for _, label in mailboxes.choices(each)))
+                  + ('\n    Choices: ' + ' or '.join(label for _, label in mailboxes.choices(each)) if storage.windows() else ''))
+        if not storage.windows():
+            return print('\nTest the app password of ' + main + ': mailbox ' + main)
         print('\nChange one: mailbox ADDRESS\nOr without the question: mailbox ADDRESS app-password   or   mailbox ADDRESS thunderbird')
         return
     address = address.strip().lower()

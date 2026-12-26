@@ -14,7 +14,7 @@ import socket
 import ssl
 import time
 
-from . import addresses, clock, errors, formcheck, keep, mailboxes, outbound, person, records, replies, timings
+from . import addresses, clock, errors, formcheck, keep, mailboxes, outbound, person, records, replies, storage, timings
 
 
 def reading_server(sending):
@@ -26,7 +26,7 @@ def reading_server(sending):
 
 def imap_host(profile):  # the reading server is the sending server's twin: smtp.example.com, imap.example.com
     outbound.check_sign_in(profile)
-    host = os.environ.get('FDB_IMAP_HOST') or outbound.saved_servers(profile).get('imap') or reading_server(outbound.smtp_host(profile))
+    host = outbound.own_server('IMAP')[0] or outbound.saved_servers(profile).get('imap') or reading_server(outbound.smtp_host(profile))
     if not host:
         raise errors.Oops('I do not know your provider\'s mail server. Run "mailbox" with your address to set it up, or paste replies with "reply".')
     return host
@@ -35,15 +35,41 @@ def imap_host(profile):  # the reading server is the sending server's twin: smtp
 MAILBOX_WAIT = 120  # seconds of silence from the mail server before the run gives up
 
 
-def reach(connect, host, watch=None, where=''):
+def own_login(address, secret):
+    """The name and password that sign in to read the address your letters go out from: your own settings come first."""
+    return outbound.setting('IMAP', 'USER') or outbound.setting('SMTP', 'USER') or address, os.environ.get('FDB_IMAP_PASS') or secret
+
+
+def own_box(connect, host):
+    """The reading server of the address your letters go out from, with the port and encryption you set, if you did."""
+    own, mode = outbound.own_server('IMAP')[1], outbound.security('IMAP')
+    port, context = outbound.port_number('IMAP', own) if own else 0, outbound.trusted()
+    if mode != 'starttls':
+        return connect(host, *[port] if port else [], ssl_context=context)
+    box = (imaplib.IMAP4 if connect is imaplib.IMAP4_SSL else connect)(host, port or 143)
+    try:  # nothing is signed in to, or read, before the connection is encrypted
+        if box.starttls(ssl_context=context)[0] != 'OK':
+            raise imaplib.IMAP4.error('the server would not encrypt the connection')
+    except BaseException:
+        box.shutdown()
+        raise
+    return box
+
+
+def reach(connect, host, watch=None, where='', main=False):
     """The connection to your mailbox, with a limit on how long the server may stay silent. One run works at a time, so
-    a server that never answers must not hold up every run after it. With `watch`, each command is timed for the log."""
+    a server that never answers must not hold up every run after it. With `watch`, each command is timed for the log.
+    `main`: it is the address your letters go out from, which your own mail server settings are for."""
+    if main:
+        opened, options = own_box, (connect, host)
+    else:
+        opened, options = lambda: connect(host, ssl_context=ssl.create_default_context()), ()
     before = socket.getdefaulttimeout()
     socket.setdefaulttimeout(MAILBOX_WAIT)  # the connection made now keeps this limit for as long as it lives
     try:
         if watch is None:
-            return connect(host, ssl_context=ssl.create_default_context())
-        return timings.TimedBox(watch.timed(where + 'connect', connect, host, ssl_context=ssl.create_default_context()), watch, where)
+            return opened(*options)
+        return timings.TimedBox(watch.timed(where + 'connect', opened, *options), watch, where)
     finally:
         socket.setdefaulttimeout(before)
 
@@ -226,7 +252,7 @@ def provider_domains(profile):
     """The domains your own mail provider writes from: your addresses', your sending and reading servers' (mail.example.org
     is example.org's), and their sister domains."""
     found = {addresses.email_domain(address) for address in person.own_emails(profile)}
-    for host in (outbound.smtp_host(profile), os.environ.get('FDB_IMAP_HOST'), outbound.saved_servers(profile).get('imap')):
+    for host in (outbound.smtp_host(profile), outbound.own_server('IMAP')[0], outbound.saved_servers(profile).get('imap')):
         labels = str(host or '').strip().strip('.').lower().split('.')
         if len(labels) >= 2:
             found.add('.'.join(labels[1:] if len(labels) >= 3 else labels))
@@ -1079,8 +1105,8 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     try:
         if not main_here:
             raise Skip()
-        with reach(connect, host, watch) as box:
-            box.login(os.environ.get('FDB_SMTP_USER') or profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '')
+        with reach(connect, host, watch, main=True) as box:
+            box.login(*own_login(profile['email'], password or os.environ.get('FDB_SMTP_PASS') or ''))
             for folder in mail_folders():
                 # A folder the server does not have answers NO and is passed over.
                 if box.select(imap_folder(folder), readonly=True)[0] != 'OK':
@@ -1095,7 +1121,7 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     except Skip:
         pass
     except imaplib.IMAP4.error as said:
-        problem = errors.Oops('Your mailbox said no (' + str(said)[:120] + '). It wants an app password, and mail-app access (IMAP) switched on in your email settings. ' + outbound.USE_THUNDERBIRD)
+        problem = errors.Oops('Your mailbox said no (' + str(said)[:120] + '). It wants an app password, and mail-app access (IMAP) switched on in your email settings.' + (' ' + outbound.USE_THUNDERBIRD if storage.windows() else ''))
     except Exception as failed:  # the other addresses are still read; then this is raised as it was
         problem = failed
     finally:  # mail already acted on stays recorded when a run stops partway; read again, a refusal would count twice
@@ -1341,7 +1367,8 @@ def read_other_addresses(state, profile, sent, mine, seen, domains, out, connect
             continue
         secret = mailboxes.password(address)
         if not secret:
-            reader['problem'] = 'No saved app password on this computer: run Setup.cmd again to add it.'
+            reader['problem'] = ('No saved app password on this computer: run Setup.cmd again to add it.' if storage.windows()
+                                 else 'Other addresses cannot be read on this system.')
             continue
         try:
             with reach(connect, reader['host'], watch, 'other mailbox: ') as box:

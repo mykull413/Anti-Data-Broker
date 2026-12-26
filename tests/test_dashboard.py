@@ -185,7 +185,7 @@ class ServerTest(FdbCase):
             self.assertNotIn(private, page)
         status, page = self.ask('GET', '/?t=wrong')
         self.assertEqual(status, 403)
-        self.assertIn('desktop shortcut', page)
+        self.assertIn('dashboard page has expired', page)
         self.assertEqual(self.ask('GET', '/', {'Host': 'evil.example:' + str(self.port)})[0], 403)
         self.assertEqual(self.ask('GET', '/api/state')[0], 403)
 

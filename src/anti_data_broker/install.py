@@ -37,6 +37,9 @@ def install(limit=None, at=None):
     """The guided setup. Returns 0 when it finished, 1 when it stopped. A daily run already there keeps the times and the
     number of letters you gave it, unless `limit` or `at` say otherwise."""
     from . import cli  # cli imports this module
+    if not storage.windows():
+        print('This setup is for Windows. Here, run: python3 anti_data_broker.py setup   (the steps are in linux/README.md)')
+        return 1
     top = storage.install_folder() or winsys.launcher().parent
     print('\n  ' + winsys.APP_NAME + '\n  Asks data brokers to delete what they hold about you, and keeps after them until they do.\n'
           '  Everything you type stays on this computer, in ' + str(storage.home()) + '\n\n' + policy_notice())
@@ -284,7 +287,7 @@ def daily(limit=40):
         words = words[:3]
     write('==== ' + time.strftime('%Y-%m-%dT%H:%M:%S') + '  ' + ' '.join(words))
     if len(words) == 3:
-        write('No saved app password: run Setup.cmd first. Running without sending.')
+        write(('No saved app password: run Setup.cmd first.' if storage.windows() else 'No app password: set FDB_SMTP_PASS (see linux/README.md).') + ' Running without sending.')
     env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
     try:
         with subprocess.Popen(winsys.program(*words, windowless=True), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,

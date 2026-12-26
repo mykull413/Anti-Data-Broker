@@ -10,7 +10,7 @@ lock held only for the moment of writing, so nothing waits while you look for an
 import os
 import re
 
-from . import errors, mailboxes, outbound, prompts, storage, tbmail, tbridge, winsys
+from . import errors, inbound, mailboxes, outbound, prompts, storage, tbmail, tbridge, winsys
 
 
 def look(state):
@@ -50,12 +50,14 @@ def saved_password(state, address):
         return mailboxes.password(address)
     if look(state).get('password_for', address) != address:  # it belongs to the address that sent before this one
         return None
-    return winsys.read_password()
+    return winsys.read_password() if storage.windows() else os.environ.get('FDB_SMTP_PASS')
 
 
 def choose(state, address):
     """Ask which of the two ways. Enter keeps the one in use, or takes the default for an address not set up yet."""
     now, ways = mailboxes.reached(look(state), address), mailboxes.choices(address)
+    if len(ways) == 1:
+        return ways[0][0]
     keys = [how for how, _ in ways]
     usual = now if now in keys else mailboxes.default_way(address)
     print('\nHow should the program ' + ('read and send' if is_main(state, address) else 'read') + ' mail for ' + address + '?')
@@ -74,11 +76,11 @@ def ask_server(question, guess):
     """A mail server name you type, or '' when you want Thunderbird instead."""
     while True:
         host = typed(question + ' [' + guess + ']: ', guess).lower()
-        if host in ('t', 'thunderbird'):
+        if host in ('t', 'thunderbird') and storage.windows():
             return ''
         if re.fullmatch(mailboxes.HOST, host):
             return host
-        print('That does not look like a mail server name, such as ' + guess + '. Type T to use Thunderbird instead.')
+        print('That does not look like a mail server name, such as ' + guess + '.' + (' Type T to use Thunderbird instead.' if storage.windows() else ''))
 
 
 def servers(state, address, given='', again=None):
@@ -89,7 +91,9 @@ def servers(state, address, given='', again=None):
     found = dict(mailboxes.find_servers(address), typed=False)
     if main:  # what you set yourself, then what worked before, comes first
         saved = outbound.saved_servers(look(state)['profile'])
-        own_imap, own_smtp, own_port = (os.environ.get('FDB_' + name) or '' for name in ('IMAP_HOST', 'SMTP_HOST', 'SMTP_PORT'))
+        (own_imap, _), (own_smtp, own_port) = outbound.own_server('IMAP'), outbound.own_server('SMTP')
+        if own_imap:  # your own server, whoever the domain belongs to
+            found['help'] = ''
         found['imap'] = own_imap or saved.get('imap') or found['imap']
         if own_smtp or saved.get('smtp'):
             found.update(smtp=own_smtp or saved['smtp'], port=None if own_smtp else saved.get('port'))
@@ -99,7 +103,7 @@ def servers(state, address, given='', again=None):
         given = given or (mailboxes.readers(look(state)).get(address) or {}).get('host', '')
     found['imap'] = given or found['imap']
     if found['help'] and not again:
-        print('\n' + found['help'])
+        print('\n' + found['help'] + ('\n(The Thunderbird add-on works on Windows only.)' if 'Thunderbird' in found['help'] and not storage.windows() else ''))
     if found['imap'] and (found['smtp'] or not main):
         return found
     if not again and not found['help'] and yes('\nThe program does not know the mail server of ' + domain + '. Look it up in Thunderbird\'s public list of providers? Only "'
@@ -113,8 +117,8 @@ def servers(state, address, given='', again=None):
     need_imap, need_smtp = not found['imap'], main and not found['smtp']
     if need_imap or need_smtp:
         print('\nThe program needs the name of your provider\'s mail server. The provider\'s help pages list it: search for its name\n'
-              'and "' + ' and '.join(['IMAP'] * need_imap + ['SMTP'] * need_smtp) + ' server". Press Enter to try the name in brackets, or type T to use Thunderbird instead:\n'
-              'it finds the servers itself.')
+              'and "' + ' and '.join(['IMAP'] * need_imap + ['SMTP'] * need_smtp) + ' server". Press Enter to try the name in brackets'
+              + (', or type T to use Thunderbird instead:\nit finds the servers itself.' if storage.windows() else '.'))
         found['typed'] = True
     if need_imap:
         found['imap'] = ask_server('Reading (IMAP) server', (again or {}).get('imap') or 'imap.' + domain)
@@ -131,19 +135,22 @@ def test(state, address, found, secret):
     """Sign in to the reading server, read-only, and for the address of your requests to the sending server too.
     Nothing is sent. Raises errors.Oops saying what went wrong."""
     main = is_main(state, address)
-    user = os.environ.get('FDB_SMTP_USER') or address if main else address
     try:
-        mailboxes.test_login(found['imap'], user, secret)
-        if main:
-            found['port'] = outbound.test_login(found['smtp'], found['port'], user, secret)
+        if not main:
+            mailboxes.test_login(found['imap'], address, secret)
+        else:
+            mailboxes.test_login(found['imap'], *inbound.own_login(address, secret), main=True)
+            found['port'] = outbound.test_login(found['smtp'], found['port'], outbound.setting('SMTP', 'USER') or address, secret)
     except UnicodeError:
         raise errors.Oops('That password has characters a mail server does not take. An app password is plain letters and digits.') from None
 
 
 def keep(state, address, found, secret):
-    """The test passed: save the password (encrypted), the servers and the choice."""
+    """The test passed: save the password (encrypted; on Windows only), the servers and the choice."""
     main = is_main(state, address)
-    if main:
+    if not storage.windows():
+        os.environ['FDB_SMTP_PASS'] = secret  # for this run alone: it is written nowhere
+    elif main:
         winsys.save_password(secret)
     else:
         mailboxes.save_password(address, secret)
@@ -168,11 +175,13 @@ def app_password(state, address, server=''):
     """Set an address up with an app password: the servers, the password, a test, and Thunderbird when it fails.
     Returns 'direct', 'thunderbird' (you chose it instead), or None: left as it was."""
     main = is_main(state, address)
+    if not main and not storage.windows():
+        raise errors.Oops('On this system only the address your letters go out from can be read, not your other addresses.')
     print('\nAn app password is a code you make in your email account\'s security settings, just for this program. It is not\n'
           'your normal password. Gmail is the only provider known to work so far, but you can try one for any address.')
     found = servers(state, address, server)
     secret = saved_password(state, address) if found else None
-    if secret and yes('An app password is already saved for ' + address + '. Replace it?', False):
+    if secret and storage.windows() and yes('An app password is already saved for ' + address + '. Replace it?', False):
         secret = None
     while found:
         if not secret:
@@ -181,7 +190,8 @@ def app_password(state, address, server=''):
             elif not found['help']:
                 print(mailboxes.ASK_PROVIDER)
             print('Paste it below (right-click pastes). Nothing shows as you type; that is normal. It is saved encrypted, so only\n'
-                  'your Windows account on this PC can read it. No app password? Just press Enter.')
+                  'your Windows account on this PC can read it. No app password? Just press Enter.' if storage.windows() else
+                  'Paste it below. Nothing shows as you type; that is normal. It is only tested now, not saved.')
             secret = ''.join(typed('App password for ' + address + ': ', secret=True).split())
         if secret:
             print('Testing it: signing in to ' + found['imap'] + (' and ' + found['smtp'] if main else '') + '. Nothing is sent or changed...')
@@ -192,10 +202,19 @@ def app_password(state, address, server=''):
             else:
                 keep(state, address, found, secret)
                 print('It works. ' + address + (' sends and reads with its app password.' if main else ' is read with its app password. Nothing is ever sent from it.'))
+                if not storage.windows():
+                    print('For the daily run, put it in your settings file as FDB_SMTP_PASS: see linux/README.md.')
                 return 'direct'
             secret = None
         else:
             print('\nNo app password was typed.')
+        if not storage.windows():
+            if not yes('Try again?', False):
+                print('No app password is set up yet. When you have one: python3 anti_data_broker.py mailbox ' + address)
+                return None
+            if found['typed']:
+                found = servers(state, address, server, again=found)
+            continue
         print('\nThe Mozilla Thunderbird Add-on can do this instead, and needs no app password.\n'
               '  1. Use the Mozilla Thunderbird Add-on for ' + address + '\n  2. Try an app password again\n  3. Leave it as it was')
         answer = ''
@@ -265,5 +284,8 @@ def follow_up():
     """After "setup" on its own: how to reach each new address."""
     new, NEW[:] = list(NEW), []
     for address in new:
+        if not storage.windows() and not is_main(None, address):
+            print('\n' + address + ' goes in your letters, but replies sent to it are not read: on this system only ' + mailboxes.main_address(look(None)) + ' is.')
+            continue
         if (set_up(None, address) if is_main(None, address) else offer(None, address)) == 'thunderbird':
             thunderbird_steps(None, address)

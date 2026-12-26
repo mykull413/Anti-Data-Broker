@@ -33,8 +33,12 @@ class FdbCase(unittest.TestCase):
         env = mock.patch.dict(os.environ, {'FDB_HOME': self.folder.name})
         env.start()
         self.addCleanup(env.stop)
-        for key in ('FDB_SMTP_HOST', 'FDB_SMTP_PORT', 'FDB_SMTP_SSL', 'FDB_SMTP_PASS', 'FDB_SMTP_USER', 'FDB_IMAP_HOST', 'FDB_IMAP_FOLDERS'):
+        for key in ('FDB_SMTP_HOST', 'FDB_SMTP_PORT', 'FDB_SMTP_SSL', 'FDB_SMTP_PASS', 'FDB_SMTP_USER', 'FDB_IMAP_HOST', 'FDB_IMAP_FOLDERS',
+                    'FDB_SMTP_SECURITY', 'FDB_IMAP_PORT', 'FDB_IMAP_SECURITY', 'FDB_IMAP_USER', 'FDB_IMAP_PASS', 'FDB_MAIL_CA_FILE'):
             os.environ.pop(key, None)
+        windows = mock.patch.object(storage, 'windows', return_value=True)  # the tests on Linux too, unless one says otherwise
+        windows.start()
+        self.addCleanup(windows.stop)
         self.state = storage.load()
         # The tests build their own lists; the platform file shipped with the tool is used only by the tests that say so.
         self.platforms, registry.APPS_LIST = registry.APPS_LIST, Path(self.folder.name, 'no-platforms.json')

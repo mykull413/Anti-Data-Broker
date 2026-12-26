@@ -23,6 +23,12 @@ def only_you(path, mode):
         pass
 
 
+def windows():
+    """Whether this is Windows. Elsewhere (Linux, experimental) there is no Setup.cmd, saved app password, daily task or
+    Thunderbird add-on: the password comes from FDB_SMTP_PASS and cron starts the daily run. See linux/README.md."""
+    return os.name == 'nt'
+
+
 MARKER = 'Setup.cmd'  # the file at the top of an Anti Data Broker folder; the data folder sits beside it
 
 

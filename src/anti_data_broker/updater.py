@@ -193,7 +193,7 @@ def install(state, fetcher=fetch, top=None):
     top = top or program_folder()
     if top is None:
         return ('Anti Data Broker ' + found['version'] + ' is out. This copy runs from a project folder, so it is updated there, '
-                'not from GitHub: ' + found['page'])
+                'not from GitHub: ' + found['page'] + ('' if storage.windows() else '\nTo update it: git pull'))
     files = unpack(fetcher(found['zip']), fetcher(found['sum'], most=1024).decode('ascii', 'replace'))
     got = new_version(files)
     if version(got) <= version(VERSION):

@@ -30,7 +30,7 @@ class FlowCase(FdbCase):
                 self.fail('a question too many: ' + question)
             return self.answers.pop(0)
 
-        def reading(host, address, secret, connect=None):
+        def reading(host, address, secret, connect=None, main=False):
             self.tested.append((host, address, secret))
             if host in self.refuse or secret in self.refuse:
                 raise errors.Oops(host + ' said no.')
