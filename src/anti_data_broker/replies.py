@@ -86,6 +86,10 @@ MARKED_COMPLETE = (r'\b(?:(?:we have|we\'ve) (?:now |since |already )?(?:marked 
                    r'|taken (?:the |appropriate |necessary |required |requested )?action (?:as )?per ' + A_REQUEST + r')'
                    r'|(?:this|your|the) (?:(?:privacy|deletion|removal|erasure|data) )?request (?:has been|was) (?:now |since |already )?marked (?:as )?(?:complete|completed|processed))'
                    r'(?: (?:with|using|based on) the (?:information|details) (?:you )?provided)?(?= *(?:[.!?;]|$))')
+# "Your request to opt out of the sale of your information has been processed. No further action is needed": an opt-out alone
+# leaves the deletion open, but here they say they are finished. Not where a deletion is mentioned: that may still be to come.
+OPT_OUT_FINISHED = (r'^(?!.*\b(?:delet|eras))(?=.*\brequest to opt[- ]?out\b[^.!?;]{0,120}?\bhas been (?:processed|completed)(?= *[.!;]))'
+                    r'.*\bno (?:further|additional|other) action is (?:needed|required|necessary)(?: (?:for|on|regarding) (?:this|your) request| (?:from|by) you| on your (?:part|end))?(?= *(?:[.!;]|$))')
 # What a broker's reply usually means. Checked in this order; the first match wins.
 # A German reply that nothing about you was found: "konnten wir keinen aktiven, auf die u. g. Person eindeutig zuordenbaren
 # Datensatz in unseren aktuell verarbeiteten Beständen feststellen". No other rule here reads German, so nothing else would
@@ -846,11 +850,16 @@ ONLY_BY_FORM = (r"\brequests? (?:must|can only|may only|need to|have to) be (?:s
 # "We received your request. In order to fulfill it, please complete the following information here: ...", "your request was
 # not submitted in the manner required by our policy", "the fastest way to make your request is to use our self-service tool":
 # polite words around the same thing. A letter does nothing there until their page is filled in.
+# "If you wish to exercise your rights, you can contact us via one of the below methods: ... click here": links only. With an
+# address of theirs among the methods, a letter may still count.
+ONE_OF_THEIR_LINKS = r"|\bif you (?:wish|want|would like) to exercise (?:any |your |the )?(?:[\w-]+ ){0,3}?rights?\b[^.!?;]{0,80}?,? (?:please |you (?:can|may|must) )?(?:contact us|submit (?:a|your) request) (?:via|through|using|by) (?:one|any) of the (?:(?:below|following) (?:methods|links|options)|(?:methods|links|options) below)\b(?=[^@]{0,300}?\bclick here\b)(?![^.!?;]{0,300}@)"
 THEIR_PAGE_FIRST = (r"\bplease (?:complete|fill (?:in|out)|enter|provide|submit) (?:the |your )?(?:(?:following|required|requested|necessary) )?(?:information|details|fields) (?:here\b|(?:at|on|via|using|through) (?:this (?:link|page|form)\b|https?://|www\.))"
                     r"|\byour requests? (?:was|were|is|has|have) not (?:been )?(?:submitted|made|sent|received) (?:in|through|via|by|using) (?:the |a |an |one of (?:the|our) )?(?:manner|methods?|way|channels?|means) (?:required|described|specified|set (?:out|forth)|designated|approved|provided|outlined)\b"
-                    r"|\b(?:fastest|quickest|easiest|simplest|best) way to (?:make|submit|send|file|complete) (?:your|a|this|the) (?:[\w-]+ ){0,2}?requests? is (?:to use|to visit|to complete|to fill (?:in|out)|by using|through|via|using|with) (?:our|the|this) (?:[\w-]+,? ){0,4}?(?:tool|form|page|portal|web ?site)\b")
+                    r"|\b(?:fastest|quickest|easiest|simplest|best) way to (?:make|submit|send|file|complete) (?:your|a|this|the) (?:[\w-]+ ){0,2}?requests? is (?:to use|to visit|to complete|to fill (?:in|out)|by using|through|via|using|with) (?:our|the|this) (?:[\w-]+,? ){0,4}?(?:tool|form|page|portal|web ?site)\b" + ONE_OF_THEIR_LINKS)
 # "No records found." as a whole sentence, about nothing else.
 NOTHING_FOUND_BARE = r"(?:^|(?<=[.!?;:] ))(?:there (?:were|was|are) )?no (?:matching )?(?:records?|data|information|match(?:es)?) (?:was |were )?found(?= *(?:[.!;]|$))"
+# "We received your request, but do not have these details in our system."
+NOT_THESE_DETAILS = r"\b(?:do|does) not have (?:any of )?(?:these|those|your) (?:details|identifiers|records?|(?:personal )?(?:information|data)) (?:in|on|within) our (?:systems?|records|databases?|files)(?= *(?:[.!;]|$))"
 # The ID of your phone for adverts. Such a broker keeps nothing by name or email address, so only that finds you there.
 AD_ID = r"\b(?:(?:mobile )?advertis(?:ing|er|ement) (?:ids?|identifiers?)|(?:mobile|device) ad(?:vertising)? ids?|(?:mobile )?device (?:ids?|identifiers?)|maids?|gaid|idfa|technical identifiers?)\b"
 NEEDS_IT = (r"\b(?:we (?:need|require)|(?:you )?(?:must|need to|have to|will need to) (?:submit|provide|send|include|give)|please (?:re-?submit|provide|send|submit|include|(?:reply|respond)(?: to this e-?mail)? with)|without (?:the|your|an?)|did not include)\b")
@@ -876,7 +885,9 @@ WORK_DETAIL = (r"\b(?:is there|do you have) (?:a |an )?(?:company|employer|(?:wo
                r"|\bwe (?:ask you for|need|require) (?:a|an|your) (?:work|business|corporate|professional)(?: \((?:work|business|corporate|professional)\))? e-?mail(?: address)?\b")
 # "This request must be resubmitted while logged in": a letter does nothing there, only asking from inside your account.
 LOG_IN_FIRST = (r"\brequests? (?:must|needs? to|has to|have to|can only|may only) be (?:re-?)?(?:submitted|made|sent|completed) (?:while|when|once|after|by) (?:you are |you have |being )?(?:logged|signed|logging|signing)[ -]?in\b"
-                r"|\b(?:must|need to|have to|please|can only) (?:first )?(?:log|sign) ?in to (?:your|the) (?:[\w.-]+ ){0,2}?account (?:here )?(?:to|and|in order to) (?:exercise your right to |submit (?:a|your) request to |request )?(?:delet|eras|remov)")
+                r"|\b(?:must|need to|have to|please|can only) (?:first )?(?:log|sign) ?in to (?:your|the) (?:[\w.-]+ ){0,2}?account (?:here )?(?:to|and|in order to) (?:exercise your right to |submit (?:a|your) request to |request )?(?:delet|eras|remov)"
+                # They act only on mail from the address your account with them is under.
+                r"|\bwe(?: will|[\'’]ll)? (?:need|require) an? e-?mail (?:sent )?(?:directly )?from the (?:e-?mail )?address (?:that )?you use to (?:log|sign) ?in\b")
 # "Your opt-out is done. A deletion is reviewed and processed separately": the deletion is still to come.
 REST_LATER = r"\b(?:delet\w*|eras\w*)\b(?:[^.!?]|\.(?=\w)){0,300}?\b(?:will be|is being|are being) (?:[\w-]+ (?:and|or) )?(?:reviewed|processed|handled|addressed) separately\b"
 # Another mail is on its way that asks you to confirm.
@@ -893,7 +904,7 @@ def plainly(found, flat, holds_nothing):
     if found in ('unclear', 'received') and re.search(THEIR_PAGE_FIRST, set_aside('use_form', flat)):
         return 'use_form'
     if found in ('unclear', 'received') and holds_nothing is not None:
-        if re.search(NOTHING_FOUND_BARE, holds_nothing) and not re.search(STILL_LOOKING, holds_nothing):
+        if re.search(NOTHING_FOUND_BARE + '|' + NOT_THESE_DETAILS, holds_nothing) and not re.search(STILL_LOOKING, holds_nothing):
             return 'no_record'
         nothing = next((m for m in re.finditer(FOUND_NOTHING, holds_nothing) if re.search(A_DENIAL_OF_IT, m.group(0))), None)
         if nothing:
@@ -947,8 +958,8 @@ def classify(text, learned=(), *, letter='', company=''):
         if found in ('unclear', 'received') and re.search(IDENTITY_LINK + '|' + CONFIRM_HERE, flat):
             return 'click_link'
         return 'done' if found in ('unclear', 'received') and only_marked_complete() else found
-    def only_marked_complete():  # a ticket marked complete, with no demand or refusal anywhere in the reply
-        return (re.search(MARKED_COMPLETE, words_for('done') or '') and not re.search(REST_LATER, flat)
+    def only_marked_complete():  # a ticket marked complete, or an opt-out they call finished, with no demand or refusal anywhere in the reply
+        return ((re.search(MARKED_COMPLETE, words_for('done') or '') or words_for('done') is not None and re.search(OPT_OUT_FINISHED, flat)) and not re.search(REST_LATER, flat)
                 and not any(kind in HOLDS_OPEN and re.search(asks, words_for(kind) or '') for kind, asks in REPLY_RULES))
     def first_rule():
         fallback = 'unclear'

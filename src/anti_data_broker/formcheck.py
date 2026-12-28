@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import VERSION, addresses, clock, errors, person, records, templates, timings
+from . import VERSION, addresses, clock, errors, laws, person, records, templates, timings
 
 
 # Companies that run privacy request forms for many brokers. A link in a broker's reply is kept, and a form page is
@@ -72,8 +72,14 @@ def home_page(url, broker):
     return parsed.path.strip('/').lower() in ('', 'index.html', 'index.htm', 'index.php', 'home') and not parsed.query and bare(str(url)) == main
 
 
+# Help-desk services where each company has an address of its own (broker.zendesk.com): what stands in front says whose it is.
+HELPDESKS = ('zendesk.com', 'freshdesk.com', 'zohodesk.com', 'helpscoutapp.com', 'gorgias.help', 'kayako.com', 'happyfox.com', 'helpshift.com')
+
+
 def registered_domain(host):
     parts = str(host).lower().strip('.').split('.')
+    if len(parts) > 2 and '.'.join(parts[-2:]) in HELPDESKS:
+        return '.'.join(parts[-3:])
     return '.'.join(parts[-3:] if len(parts) > 2 and len(parts[-1]) == 2 and parts[-2] in ('co', 'com', 'org', 'net', 'gov', 'ac') else parts[-2:])
 
 
@@ -167,6 +173,11 @@ def unwrapped(url):
     return found if re.match(r'https://[^\s"<>]+$', found) else url
 
 
+# Words before a link that say whom it is for: people who act for somebody else, or people in Europe.
+FOR_AN_AGENT = r"\bagents?(?:[\'’]s?)? (?:portal|form|request)|\bfor (?:an |authori[sz]ed )?agents?\b|\bon behalf of\b"
+FOR_EUROPE = r'\b(?:gdpr|eu|uk|eea|european union|united kingdom)\b'
+
+
 def form_link(text, broker, profile, ref='', elsewhere=False):
     """The form a reply sends you to, if it names one we may read, or, with `elsewhere`, one on a site that is not known
     to be theirs, where the words before it plainly hand you a form. A link carrying your email address or the request's
@@ -190,6 +201,7 @@ def form_link(text, broker, profile, ref='', elsewhere=False):
                   # Words just before it that hand you a form ("submit a request through our portal at:"), and a path that is one.
                   + 3 * bool(re.search(r'portal|web ?form|request form|submit (?:a|your) (?:\w+ )?request|(?:fill|complete) (?:out |in )?(?:the|our|this)', before[-90:]))
                   + 2 * bool(re.search(FORM_WORD + r'|request|portal|dsar|rights|opt-?out|do-?not-?sell|delet|erasure', path))
+                  - 6 * bool(re.search(FOR_AN_AGENT, before)) - 2 * bool(str(profile.get('country') or '').strip().lower() in laws.US_NAMES and re.search(FOR_EUROPE, before) and not re.search(r'\bccpa\b', before))
                   # Their privacy policy is where the registry already points: the reply cites it, it is not the form (issue: AppLovin).
                   - 4 * bool(re.search(r'polic(?:y|ies)\W{0,3}$', before) or POLICY_PATH.search(path)))
         if points > score:

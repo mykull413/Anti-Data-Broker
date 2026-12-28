@@ -13,6 +13,7 @@ import re
 import socket
 import ssl
 import time
+import urllib.parse
 
 from . import addresses, clock, errors, formcheck, keep, mailboxes, outbound, person, records, replies, storage, timings
 
@@ -91,7 +92,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email', 'log_in', 'wants_work', 'wants_ad_id')
-LEFT_RULES = 9  # counts up when read_left_alone_again learns more
+LEFT_RULES = 10  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -216,10 +217,6 @@ def form_just_used(state, sent, found):
     return waiting[0] if len(waiting) == 1 else ''
 
 
-# Help-desk services where a company answers from a name of its own: a broker.zendesk.com address.
-HELPDESKS = ('zendesk.com', 'freshdesk.com', 'zohodesk.com', 'helpscoutapp.com', 'gorgias.help', 'kayako.com', 'happyfox.com', 'helpshift.com')
-
-
 def company_name(domain, whole=False):
     """The company's own part of a domain: broker.tv -> broker, broker.co.uk -> broker. '' when there is none.
     `whole`: only when the domain is just that name and its ending (privacy.broker.com has more in front)."""
@@ -233,7 +230,7 @@ def company_name(domain, whole=False):
 def helpdesk_names(domain):
     """The help-desk addresses a company with this mail domain may answer from: broker.tv -> broker.zendesk.com, ..."""
     name = company_name(domain)
-    return ['%s.%s' % (name, desk) for desk in HELPDESKS] if len(name) >= 4 and domain not in SHARED_MAIL else []
+    return ['%s.%s' % (name, desk) for desk in formcheck.HELPDESKS] if len(name) >= 4 and domain not in SHARED_MAIL else []
 
 
 def sister_domain(sender_domain, home):
@@ -274,6 +271,17 @@ def fails_sender_checks(message):
     lines = message.get_all('Authentication-Results') or []
     top = ' '.join(str(lines[0]).lower().split()) if lines else ''
     return bool(re.search(r'\bdmarc=fail\b', top) or re.search(r'\bspf=(?:fail|softfail)\b', top) and not re.search(r'\bdkim=pass\b', top))
+
+
+def sends_to_own_form(request, broker, message, kind):
+    """Whether mail that failed the sender checks can still be believed when it says to use the broker's form. Their mailing
+    list rewrites the mail and breaks the check. It must name the broker's own domain as its sender, answer the very ID your
+    letter went out with, which only those it reached know, and link to the broker's own site: nothing is closed by it."""
+    answered = ' '.join(str(message[k] or '') for k in ('In-Reply-To', 'References')).lower()
+    own = [d for d in formcheck.their_domains(broker) if d not in SHARED_MAIL]
+    hosts = [urllib.parse.urlsplit(link).hostname or '' for link, _ in links_in(message)]
+    return (kind == 'use_form' and any(under(addresses.plain_domain(addresses.sender(message['From'])), d) for d in own)
+            and carries_sent_id(request, answered) and any(under(host, d) for host in hosts for d in own))
 
 
 def believed_bounce(profile, request, broker, sender, full, forged=False):
@@ -714,10 +722,13 @@ def read_left_alone_again(state):
             knows = (saved['kind'] == 'unclear' and kind in ('use_form', 'no_record', 'wants_details', 'wants_work', 'log_in')
                      or saved['kind'] in ('unclear', 'unconfirmed') and not by_form(request) and kind in ('wants_work', 'wants_ad_id')
                      or saved['kind'] == 'unconfirmed' and not by_form(request) and kind == 'use_form' and bool(re.search(replies.NOT_BY_EMAIL, words, re.I))
-                     or saved['kind'] == 'unconfirmed' and by_form(request) and kind in ('no_record', 'done'))
+                     or saved['kind'] == 'unconfirmed' and by_form(request) and kind in ('no_record', 'done')
+                     # An answer from their own domain that did not name your letter, once left alone and now read as a receipt.
+                     or saved['kind'] == 'unconfirmed' and request['state'] == 'sent' and not by_form(request) and saved.get('how') == 'domain' and kind == 'received' and bool(re.search(ABOUT_PRIVACY, words, re.I)))
+            own_form = saved['kind'] == 'unconfirmed' and not by_form(request) and sends_to_own_form(request, broker, message, kind)
             asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE + '|' + replies.ACTION_VERIFY, words, re.I) or replies.reply_word(words)[0] or by_form(request) and replies.verify_code(words)[0])
             # A receipt, or a new address, that says something plainer further on. Only while nothing but receipts came after it.
-            plainer = (saved['kind'] in ('received', 'moved') and (kind in ('no_record', 'use_form', 'wants_ad_id', 'wants_work', 'log_in') or kind == 'click_link' and bool(re.search(replies.CONFIRM_HERE, words, re.I)))
+            plainer = (saved['kind'] in ('received', 'moved') and (kind in ('done', 'no_record', 'use_form', 'wants_ad_id', 'wants_work', 'log_in') or kind == 'click_link' and bool(re.search(replies.CONFIRM_HERE, words, re.I)))
                        and all(r.get('kind') in ('received', 'unclear', 'unconfirmed') for r in request['replies'][request['replies'].index(saved) + 1:]))
             theirs = theirs or plainer and saved.get('how') in ('replied', 'subject')  # it answered your own letter
             asks = asks or plainer and kind == 'click_link'
@@ -725,7 +736,7 @@ def read_left_alone_again(state):
                 continue  # you did since
             if request['state'] == 'verify_email' and not (asks and saved['at'] > max((r['at'] for r in request['replies'] if r.get('kind') == 'click_link'), default=0)):
                 continue  # only a newer link takes the place of the one you have
-            if not theirs or fails_sender_checks(message) or not (asks or knows or plainer or each or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
+            if not theirs or fails_sender_checks(message) and not own_form or not (asks or knows or plainer or each or own_form or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
                 continue
             records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again.')
             saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message), to=came_to(state, message), at=came_at(message))['kind']
@@ -1003,7 +1014,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
         whose = ', the broker\'s own domain,' if how == 'domain' else ', which you linked to ' + broker['name'] + ',' if how == 'linked' else ', a privacy-form service ' + broker['name'] + ' uses,'
         return {'ref': ref, 'broker': broker['name'], 'kind': 'unconfirmed', 'reads_as': replies.classify(text), 'subject': addresses.printable(message['Subject'])[:200], 'answer': None,
                 'meaning': 'Mail came from ' + sender + whose + ' but it does not name your request, so I changed nothing: it could be about something else, such as an account you hold with them. Read it yourself; if it answers your request, paste it with "reply".'}
-    if forged and not bounce:
+    if forged and not bounce and not sends_to_own_form(sent[ref], broker, message, plainly):
         return {'ref': ref, 'broker': broker['name'], 'kind': 'unconfirmed', 'reads_as': replies.classify(text), 'subject': addresses.printable(message['Subject'])[:200], 'answer': None,
                 'meaning': 'Mail that says it is from ' + (sender or 'an unknown address') + ' did not pass your mail provider\'s checks that it really comes from that domain, so I changed nothing. '
                            'Read it yourself; if you are sure it is theirs, paste it with "reply".'}

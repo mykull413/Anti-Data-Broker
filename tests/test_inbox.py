@@ -515,6 +515,25 @@ class InboxTests(FdbCase):
                                                                        headers={'Authentication-Results': 'mx.example.com; spf=fail; dkim=none; dmarc=fail'} if forged else {})}})
                 self.assertEqual([(i['ref'], i['kind']) for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], [(one['ref'], kind)])
 
+    def test_a_form_sent_by_their_own_mailing_list_counts_and_a_deletion_does_not(self):
+        for body, kind, state in (('Please submit your request through our privacy portal: https://www.group-site.example/my-choices/', 'use_form', 'form'),
+                                  ('We have deleted your personal information.', 'unconfirmed', 'sent')):
+            with self.subTest(kind=kind):
+                self.tearDown()
+                self.setUp()
+                one, _ = self.two_requests()
+                Mailbox, _ = self.imap_server({one['ref']: {b'1': self.raw_mail('privacy@' + 'group.example.com', 'Re: ' + one['subject'], body, '<list@x.example>', headers={
+                    'Authentication-Results': 'mx.example.com; dkim=pass; spf=pass; dmarc=fail', 'In-Reply-To': '<letter-one@example.com>'})}})
+                self.assertEqual([i['kind'] for i in inbound.inbox(self.state, 'app-password-for-test', Mailbox)], [kind])
+                self.assertEqual(one['state'], state)
+
+    def test_another_company_on_the_same_help_desk_is_not_this_broker(self):
+        one, _ = self.two_requests()
+        self.state['brokers']['g-1']['email'] = 'privacy@' + 'group-desk.zendesk.com'
+        Mailbox, _ = self.imap_server({'x': {b'1': self.raw_mail('support@' + 'other-company.zendesk.com', 'Your deletion request', 'We have received your privacy request.', '<other@x.example>')}})
+        self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [])
+        self.assertEqual((one['state'], one.get('replies') or []), ('sent', []))
+
     def test_linked_mail_about_something_else_or_not_really_theirs_changes_nothing(self):
         one, two = self.two_requests()
         desk = 'help@' + 'parent-group.example.net'

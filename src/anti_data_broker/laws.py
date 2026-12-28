@@ -188,7 +188,7 @@ _COUNTRIES = {
     'philippines': ('philippines', 'the philippines', 'republic of the philippines', 'ph', 'phl', 'pilipinas'),
     'south_korea': ('south korea', 'korea', 'republic of korea', 'korea republic of', 'korea south', 'kr', 'kor', 'rok', '대한민국', '한국'),
 }
-_US = ('us', 'usa', 'united states', 'united states of america', 'america')
+US_NAMES = ('us', 'usa', 'united states', 'united states of america', 'america')
 
 
 def _plain(text):
@@ -204,7 +204,7 @@ def guess_place(country, region=''):
     country, region = _plain(country), _plain(region)
     if not country:
         return ''
-    if country in _US:
+    if country in US_NAMES:
         if not region:
             return ''
         if region in ('ca', 'california', 'calif'):
