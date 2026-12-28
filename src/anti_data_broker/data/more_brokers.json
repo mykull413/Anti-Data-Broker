@@ -3820,7 +3820,13 @@
   "NepalYP (Nepal Business Directory)",
   "BizDire Nepal",
   "NepaIndex",
-  "Birauta.com"
+  "Birauta.com",
+  "Results Management Group (RMG Thailand)",
+  "B2C Email List (b2cemaillist.com)",
+  "Luna Park Media",
+  "Companydatabase",
+  "Marketing Expert 1",
+  "WaveLeads"
  ],
  "dead": {
   "americantresurytaxsolutions@gmail.com": "Checked 2026-11-29. Gmail answers 550 5.1.1: the account does not exist. Texas lists it for American Treasury Tax Solutions; see \"found\".",
@@ -3841,7 +3847,8 @@
   "privcy@theswarm.com": "Checked 2026-12-05. California lists this address for Swarm Holdings, Inc. with a letter missing: its privacy policy and the Oregon and Texas registries all give privacy@theswarm.com. Reported in issue 80.",
   "support@meadleybrothers.com": "Checked 2026-12-15. Texas lists the general support mailbox of My Lead Hawk, LLC (Meadley Bros.). Its contact page offers it for questions about lists, files and accounts, and it answers a privacy request with an order-support auto-reply. Its privacy policy names another address for deletion and opt-out requests; see \"found\".",
   "tgonzalez@maxmind.com": "Checked 2026-12-01. It is one employee's own work mailbox, not read for privacy requests. MaxMind wrote that day asking that requests stop going there and go to privacy@maxmind.com, which opens a ticket for its privacy team. Its privacy policy gives privacy@maxmind.com for privacy questions, rights requests and appeals.",
-  "consumer.documents@lexisnexisrisk.com": "Checked 2026-12-20. LexisNexis Risk Solutions lists online, postal and phone requests on its consumer privacy page. The three registries list this documents mailbox. Use the published privacy choices in \"found\"."
+  "consumer.documents@lexisnexisrisk.com": "Checked 2026-12-20. LexisNexis Risk Solutions lists online, postal and phone requests on its consumer privacy page. The three registries list this documents mailbox. Use the published privacy choices in \"found\".",
+  "licensing.erm@corelogic.com": "Checked 2026-12-24. Texas lists this mailbox for CoreLogic Solutions, LLC. The company answers a privacy request that it is only for communications with state regulators and that it does not accept privacy requests by email. Reported in issue 278; see \"found\"."
  },
  "found": {
   "ca-1501": {
@@ -4294,6 +4301,11 @@
   }
  },
  "left_out": {
+  "ca-1043": {
+   "name": "Explorium Inc.",
+   "checked": "2026-12-25",
+   "why": "Read 2026-12-25. https://www.explorium.ai/privacy/ says it has ceased operations and deleted the data it held, and that opt-out and deletion requests can no longer be submitted."
+  },
   "or-data-00266": {
    "name": "PEEKYOU LLC",
    "checked": "2026-11-29",
@@ -4438,6 +4450,16 @@
    "name": "PubMatic Inc.",
    "checked": "2026-12-20",
    "why": "PubMatic requested that named letters stop. Its advertising choices use cookies and mobile advertising identifiers."
+  },
+  "ca-1574": {
+   "name": "Cuebiq Group, LLC",
+   "checked": "2026-12-24",
+   "why": "Cuebiq answers that it has no name, address or phone number, only the mobile advertising ID of a device, and cannot check a request without it (issue 199). Its request form asks for that ID."
+  },
+  "ca-1013": {
+   "name": "Vistar Media Inc.",
+   "checked": "2026-12-24",
+   "why": "Vistar answers a named letter by asking for a mobile device identifier (issue 199). Its privacy notice says it generally has no names or email addresses connected to the device records it holds."
   }
  }
 }
