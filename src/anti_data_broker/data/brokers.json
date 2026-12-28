@@ -4605,7 +4605,6 @@
    "website": "https://alumnius.net"
   },
   "more-amazinghiring": {
-   "business": true,
    "email": "",
    "name": "AmazingHiring, Inc.",
    "rights_url": "https://amazinghiring.com/gdpr-form",
@@ -4734,7 +4733,7 @@
   },
   "more-b2b-datenbank-de": {
    "business": true,
-   "email": "connect@b2b-datenbank.de",
+   "email": "datenschutz@b2b-datenbank.de",
    "name": "B2B-Datenbank.de",
    "only": [
     "eu"
@@ -4813,6 +4812,7 @@
    "website": "https://bayparcels.com"
   },
   "more-bedirect-kg": {
+   "business": true,
    "email": "datenschutz@bedirect.de",
    "name": "beDirect GmbH & Co. KG",
    "only": [
@@ -5376,7 +5376,6 @@
    "website": "https://www.datatrac.co.uk"
   },
   "more-datavanta": {
-   "business": true,
    "email": "",
    "name": "Datavanta",
    "only": [
@@ -6158,6 +6157,16 @@
    "source": "reported, with evidence",
    "website": "https://listsa.co.za"
   },
+  "more-live-data-solutions": {
+   "email": "dpo@livedata-solutions.com",
+   "name": "Live Data Solutions",
+   "only": [
+    "eu"
+   ],
+   "rights_url": "",
+   "source": "reported, with evidence",
+   "website": "https://www.livedata-solutions.com"
+  },
   "more-lloyd-james-media-resident": {
    "email": "compliance@lloydjames.com",
    "name": "Lloyd James Media Ltd (RESIDENT)",
@@ -6824,6 +6833,7 @@
    "website": "https://www.ramper.com.br"
   },
   "more-rb-information-services": {
+   "business": true,
    "email": "ruediger.birkenbach@rbinformationservices.de",
    "name": "RB Information Services",
    "only": [
@@ -7259,6 +7269,16 @@
    "rights_url": "",
    "source": "reported, with evidence",
    "website": "https://www.weendeal.com"
+  },
+  "more-wellpack": {
+   "email": "contact_rgpd@wellpack.fr",
+   "name": "Wellpack",
+   "only": [
+    "eu"
+   ],
+   "rights_url": "",
+   "source": "reported, with evidence",
+   "website": "https://wellpack.fr"
   },
   "more-wyty": {
    "email": "",
