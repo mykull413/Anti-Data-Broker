@@ -55,19 +55,40 @@ COLLECT = r'''(() => {
   window.__fdb = [];
   // A drop-down styled by Select2, Chosen, Selectize and the like hides the real list and shows a look-alike beside it.
   const behind = el => el.tagName === 'SELECT' && !el.multiple && el.parentElement && shown(el.parentElement);
+  const boxed = 'input:not([type=hidden]), select, textarea, [role=combobox]';
   const near = el => { // the label of a drop-down built from scratch: often a <label> just above it, tied to nothing
-    for (let n = el.parentElement, up = 0; n && up < 3; up++, n = n.parentElement) { const l = n.querySelector('label'); if (l && !l.contains(el)) return txt(l.innerText).slice(0, 200); }
+    for (let n = el.parentElement, up = 0; n && up < 3; up++, n = n.parentElement) {
+      const free = [...n.querySelectorAll('label')].filter(l => !l.contains(el) && !(l.control && l.control !== el));
+      const l = free.filter(l => l.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop() || (n.querySelectorAll(boxed).length < 2 ? free[0] : null); // the one above it, not the first on the form
+      if (l) return txt(l.innerText).slice(0, 200); }
     return ''; };
+  const beside = el => { // a question in plain text, for a Yes / No list with no label at all
+    const before = el.previousElementSibling;
+    if (before && !before.matches(boxed) && !before.querySelector(boxed) && txt(before.innerText)) return txt(before.innerText).slice(0, 200);
+    for (let n = el.parentElement, up = 0; n && up < 4 && n.querySelectorAll(boxed).length < 2; up++, n = n.parentElement) {
+      const c = n.cloneNode(true); c.querySelectorAll('select, input, script, style, [role=listbox]').forEach(x => x.remove());
+      if (txt(c.textContent)) return txt(c.textContent).slice(0, 200);
+      const b = n.previousElementSibling; if (b && !b.matches(boxed) && !b.querySelector(boxed) && txt(b.innerText)) return txt(b.innerText).slice(0, 200); }
+    return ''; };
+  const yesNo = el => ['yes', 'no'].every(w => [...el.options].some(o => txt(o.text).toLowerCase().indexOf(w) === 0));
+  const named = el => { const l = own(el); return el.tagName === 'SELECT' && yesNo(el) && /^(?:$|\W*(?:please )?(?:select|choose|pick)\b)/i.test(l) ? near(el) || beside(el) || l : l || near(el); };
+  const showing = el => { // what a drop-down built from scratch shows now: some keep it outside the box you type in
+    if (el.tagName !== 'INPUT') return txt(el.innerText);
+    for (let n = el, up = 0; n && up < 5; up++, n = n.parentElement) { const t = n === el ? txt(el.value) : n.querySelector('label') || n.querySelectorAll(boxed).length > 1 ? '' : txt(n.innerText); if (t) return t.slice(0, 200); }
+    return ''; };
+  // Whether an answer was picked, by you or by an earlier press of the button, and did not come with the page.
+  const chosen = el => !!el.__fdbSet || (el.tagName === 'SELECT' ? el.selectedIndex !== Math.max(0, [...el.options].findIndex(o => o.defaultSelected)) : !!el.checked && !el.defaultChecked);
   for (const el of all('input, textarea, select')) {
     const type = (el.type || el.tagName).toLowerCase();
     if (['hidden', 'submit', 'button', 'reset', 'image', 'password', 'search'].includes(type) || el.disabled || el.readOnly || !(shown(el) || behind(el))) continue;
     window.__fdb.push(el);
     const select = el.tagName === 'SELECT', role = (el.getAttribute('role') || '').toLowerCase();
+    const combo = !select && (role === 'combobox' || el.getAttribute('aria-autocomplete') === 'list' || el.getAttribute('aria-haspopup') === 'listbox');
     fields.push({i: window.__fdb.length - 1, tag: el.tagName.toLowerCase(), type: type, name: el.name || el.id || '',
-                 label: own(el) || near(el) || txt(el.name || el.id || ''), group: (type === 'radio' || type === 'checkbox') ? question(el) : '',
+                 label: named(el) || txt(el.name || el.id || ''), group: (type === 'radio' || type === 'checkbox') ? question(el) : '',
                  required: el.required || el.getAttribute('aria-required') === 'true', filled: (type === 'checkbox' || type === 'radio') ? el.checked : select ? el.selectedIndex > 0 : !!el.value,
                  options: select ? [...el.options].map(o => txt(o.text)) : [], values: select ? [...el.options].map(o => txt(o.value)) : [],
-                 combo: !select && (role === 'combobox' || el.getAttribute('aria-autocomplete') === 'list' || el.getAttribute('aria-haspopup') === 'listbox')});
+                 shows: select ? txt((el.options[el.selectedIndex] || {}).text) : combo ? showing(el) : '', chosen: combo || chosen(el), combo: combo});
   }
   // Drop-downs built from scratch: a box you click that pops up a list. Their choices only exist once it is open.
   for (const el of all('[role=combobox], [aria-haspopup=listbox]')) {
@@ -76,7 +97,7 @@ COLLECT = r'''(() => {
     window.__fdb.push(el);
     const label = own(el), shows = txt(el.innerText);
     fields.push({i: window.__fdb.length - 1, tag: 'combo', type: 'combo', name: el.id || '', label: (label && label !== shows ? label : near(el)) || label,
-                 group: '', required: el.getAttribute('aria-required') === 'true' || /(?:^|[^t] )\(?required\)?$|\*$/i.test(near(el) || label), filled: false, options: [], values: [], combo: true});
+                 group: '', required: el.getAttribute('aria-required') === 'true' || /(?:^|[^t] )\(?required\)?$|\*$/i.test(near(el) || label), filled: false, options: [], values: [], shows: showing(el), chosen: true, combo: true});
   }
   const kinds = [['Cloudflare', 'iframe[src*="challenges.cloudflare"], iframe[src*="turnstile"], .cf-turnstile, #challenge-form, #cf-challenge-running'],
                  ['hCaptcha', 'iframe[src*="hcaptcha"], .h-captcha'], ['reCAPTCHA', 'iframe[src*="recaptcha"], .g-recaptcha'], ['CAPTCHA', '[data-sitekey]']];
@@ -123,6 +144,7 @@ APPLY = r'''((plan) => {
     el.dispatchEvent(new Event('input', {bubbles: true}));
     el.dispatchEvent(new Event('change', {bubbles: true}));
     if ('option' in step) choose(el);
+    if ('option' in step || 'check' in step) el.__fdbSet = true;
     el.blur();
     outline(el, '#16a34a');
     done++;
@@ -185,6 +207,19 @@ ASKS_SELF = (r'\b(?:are you|is this|is the|was this)\b.{0,60}\byour ?self\b|^\W*
 ASKS_MORE = (r'\bif\b|\bnot\b|\baware\b|\bauthori[sz]ed to\b|\bemploye|\bcontact|\bresid|\bcitizen|\blocated\b|\bliv(?:e|es|ing)\b|\bage\b|\bolder\b|\bover\b|\bminor\b|\bchild'
              r'|\bgovernment|\breporting\b|\bcertify|\bswear|\bperjury')
 YES, NO = r'^\W*(?:yes|y|true)\b', r'^\W*(?:no|n|false)\b'
+# One Yes / No question for each thing you can ask for. Your letters ask them to delete and to stop selling, so those two get
+# Yes, and the other two No. The question has to be the request itself: "Have you asked us to delete it before?" is not.
+ASKED_FOR = (r'^\W*(?:\d+\W+)?(?:(?:would you like|do you (?:want|wish)|are you (?:asking|requesting)|i(?: am|.m)? (?:want|would like|wish|request|requesting|asking)|please|request|right|exercise (?:my|your) right)\b\W*'
+             r'(?:(?:for )?(?:us|you)\b\W*)?(?:to\b\W*)?)?(?:the right to\b\W*)?')
+ABOUT_YOU = r'(?:(?:my|your|the|all|of|personal|data|information|records?)\b\W*){0,5}'
+REQUESTS = {
+    'delete': ASKED_FOR + ABOUT_YOU + r'(?:delet|eras|remov)\w*',
+    'opt out': ASKED_FOR + r'(?:opt\w*.?out\b|(?:do not|don.t|stop) (?:sell|shar)|limit (?:the )?(?:use|sale))',
+    'correct': ASKED_FOR + ABOUT_YOU + r'(?:correct|rectif|fix|amend|update)\w*\b(?=.{0,40}\b(?:data|information|records?|details|mistakes?|errors?|inaccura\w*)\b|\W*$)',
+    'know': ASKED_FOR + ABOUT_YOU + r'(?:(?:tell me|know|access|disclose|see|view|confirm)\b.{0,60}\b(?:data|information|records?|you (?:hold|have)|collect\w*)\b|(?:know|access|portability)\W*$|(?:provide|send|give|receive|get|obtain)\b.{0,20}\b(?:copy|what|categories)\b)'}
+ASKS_ELSE = {'delete': r'\bcorrect|\brectif|\baccess|\bknow\b|\bcopy\b', 'opt out': r'\bcorrect|\brectif|\baccess|\bknow\b|\bcopy\b', 'correct': r'\bdelet|\beras|\bremov|\bopt\w*.?out', 'know': r'\bdelet|\beras|\bremov|\bopt\w*.?out|\bcorrect'}
+NOT_PLAIN = r'\bif\b|\bunderstand|\baware\b|\balready\b|\bprevious|\bbefore\b|\bhave you (?:ever |asked|made|sent|submitted)|\baccounts?\b|\bresid|\bcertify|\bi agree|\bagent\b|\bbehalf of\b'
+SAYS_NO = 'It says No to "{}". Change it to Yes if that is not what you want.'
 # A list that only exists once it is open is asked for one of these, word for word.
 SELF_WORDS = ['Myself', 'Self', 'For myself', 'Consumer', 'The consumer', 'I am the consumer', 'Individual', 'Data subject', 'The data subject', 'Consumer (myself)', 'Consumer (self)', 'On my own behalf']
 ROLE = r'\brelationship\b|\bbehalf\b|\bi am\b|\bwho (?:are you|is)\b|\bagent\b|\bsubmitting\b'
@@ -431,6 +466,51 @@ def own_option(field, want):
     return None
 
 
+def request_kind(question):
+    """Which request a Yes / No question stands for: 'delete', 'opt out', 'correct', 'know', or '' when it is not plainly one."""
+    text = question.lower()
+    if re.search(NOT_PLAIN, text) or len(re.findall(r'\byes\b', text)) > 1 or any(re.search(r'\b' + name.lower() + r'\b', text) for name in REGIONS):
+        return ''
+    return next((kind for kind, pattern in REQUESTS.items() if re.search(pattern, text) and not re.search(ASKS_ELSE[kind], text)), '')
+
+
+def request_answers(fields):
+    """The step for each Yes / No question about what you ask for, by field: None to leave it as it is, a text for a note.
+    An answer you picked stays. No is only said on a form that can also be told Yes to deleting or opting out."""
+    asked = {}  # one entry per question: its kind, its wording and its fields
+    for f in fields:
+        if f['type'] == 'radio' and (re.search(YES, f['label'].lower()) or re.search(NO, f['label'].lower())):
+            key, question = 'radio ' + (f['name'] or f['group']), f['group']
+        elif f['tag'] == 'combo' or f.get('combo') or f['tag'] == 'select' and all(sum(bool(re.search(p, o.lower())) for o in f['options']) == 1 for p in (YES, NO)):
+            key, question = f['i'], f['label']
+        else:
+            continue
+        entry = asked.setdefault(key, {'kind': '', 'question': '', 'fields': []})
+        entry['fields'].append(f)
+        if not entry['kind']:
+            entry['kind'], entry['question'] = request_kind(question), question
+    if not any(entry['kind'] in ('delete', 'opt out') for entry in asked.values()):
+        return {}
+    out = {}
+    for entry in asked.values():
+        if not entry['kind']:
+            continue
+        said = 'yes' if entry['kind'] in ('delete', 'opt out') else 'no'
+        for f in entry['fields']:
+            radio = f['type'] == 'radio'
+            shown = [o['label'] for o in entry['fields'] if o['filled'] and o.get('chosen')] if radio else [f['shows']] if f.get('shows') and f.get('chosen') else []
+            shown = [o.lower() for o in shown if re.search(YES, o.lower()) or re.search(NO, o.lower())]
+            if shown:
+                out[f['i']] = SAYS_NO.format(entry['question'][:90]) if said == 'yes' and re.search(NO, shown[0]) else None
+            elif radio:
+                out[f['i']] = {'i': f['i'], 'check': True} if re.search(YES if said == 'yes' else NO, f['label'].lower()) else None
+            elif f['tag'] == 'select':
+                out[f['i']] = {'i': f['i'], 'option': next(n for n, o in enumerate(f['options']) if re.search(YES if said == 'yes' else NO, o.lower()))}
+            else:
+                out[f['i']] = {'i': f['i'], 'pick': [said.capitalize()], 'type': said.capitalize(), 'label': f['label'][:90], 'exact': True}
+    return out
+
+
 def form_emails(profile):
     """(the address a form gets for replies, your other addresses). Replies go to the mailbox the tool reads, so a
     "confirm your email" or "deleted" lands where the dashboard sees it; the addresses brokers know you by are named
@@ -466,6 +546,7 @@ def plan(fields, profile, body):
     names = {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}
     steps, left, radios_set, body_box, more_emails = [], [], set(), None, -1
     parts, birthday = birth_parts(fields), profile.get('birthday')
+    answers = request_answers(fields)
     for field in fields:
         label, group, kind = field['label'], field['group'], field['type']
         part = parts.get(field['i'])
@@ -482,6 +563,15 @@ def plan(fields, profile, body):
             elif not field['filled']:
                 left.append('It asks for part of your date of birth: "' + label[:60] + '". Fill it in only if you are willing to.')
                 steps.append({'i': field['i'], 'mark': True})
+            continue
+        if field['i'] in answers:  # Yes or No to one of the things you can ask for
+            answer = answers[field['i']]
+            if isinstance(answer, str):
+                if answer not in left:
+                    left.append(answer)
+                answer = {'i': field['i'], 'mark': True}
+            if answer:
+                steps.append(answer)
             continue
         if kind in ('checkbox', 'radio'):
             text = (label + ' ' + group).lower()
@@ -626,6 +716,27 @@ const ownOption = (f, want) => { const options = f.options.map(o => o.toLowerCas
   if (want !== 'who' && (!at(R.agent).length || at(R.del).length || at(R.optOut).length)) return null;
   for (const p of [R.self, R.consumer]) { const n = firstOption(options, o => has(p, o) && !has(R.agent, o)); if (n !== null) return n; }
   return null; };
+const requestKind = question => { const l = question.toLowerCase();
+  if (has(R.notPlain, l) || (l.match(/\byes\b/g) || []).length > 1 || R.places.some(p => has('\\b' + p + '\\b', l))) return '';
+  return Object.keys(R.requests).filter(k => has(R.requests[k], l) && !has(R.asksElse[k], l))[0] || ''; };
+const requestAnswers = fields => { const asked = new Map(), yn = o => has(R.yes, o.toLowerCase()) || has(R.no, o.toLowerCase()), wants = e => e.kind === 'delete' || e.kind === 'opt out', out = {};
+  for (const f of fields) { let key, question;
+    if (f.type === 'radio' && yn(f.label)) { key = 'radio ' + (f.name || f.group); question = f.group; }
+    else if (f.tag === 'combo' || f.combo || f.tag === 'select' && [R.yes, R.no].every(p => f.options.filter(o => has(p, o.toLowerCase())).length === 1)) { key = f.i; question = f.label; }
+    else continue;
+    if (!asked.has(key)) asked.set(key, {kind: '', question: '', fields: []});
+    const e = asked.get(key); e.fields.push(f);
+    if (!e.kind) { e.kind = requestKind(question); e.question = question; } }
+  const all = [...asked.values()];
+  if (!all.some(wants)) return out;
+  for (const e of all) { if (!e.kind) continue; const said = wants(e) ? 'Yes' : 'No', p = said === 'Yes' ? R.yes : R.no;
+    for (const f of e.fields) { const radio = f.type === 'radio';
+      const shown = (radio ? e.fields.filter(o => o.filled && o.chosen).map(o => o.label) : f.shows && f.chosen ? [f.shows] : []).filter(yn);
+      if (shown.length) out[f.i] = said === 'Yes' && has(R.no, shown[0].toLowerCase()) ? R.saysNo.replace('{}', () => e.question.slice(0, 90)) : null;
+      else if (radio) out[f.i] = has(p, f.label.toLowerCase()) ? {i: f.i, check: true} : null;
+      else if (f.tag === 'select') out[f.i] = {i: f.i, option: firstOption(f.options, o => has(p, o))};
+      else out[f.i] = {i: f.i, pick: [said], type: said, label: f.label.slice(0, 90), exact: true}; } }
+  return out; };
 const monthIn = o => { for (const w of o.toLowerCase().match(/[a-z]{3,}/g) || []) { const n = R.months.findIndex(m => m.indexOf(w) === 0); if (n >= 0) return n + 1; } return 0; };
 const datePart = options => { const numbers = new Set(options.map(o => o.trim()).filter(o => /^(?:\d{1,2}|(?:19|20)\d\d)$/.test(o)).map(Number));
   const to = n => numbers.size === n && [...numbers].every(x => x >= 1 && x <= n);
@@ -648,6 +759,7 @@ const birthWords = (part, iso) => { const number = birthNumber(part, iso), m = p
 const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {}; let bodyBox = null, moreEmails = -1;
   const wants = fields.filter(f => ['checkbox', 'radio', 'file'].indexOf(f.type) < 0 && (f.tag === 'input' || f.tag === 'textarea')).map(whatText);
   const V = Object.assign({}, V0, {email: wants.indexOf('body') >= 0 || wants.indexOf('other email') >= 0 ? V0.email : V0['known email']});
+  const answers = requestAnswers(fields);
   const parts = birthParts(fields), iso = V.birth && V.birth.iso;
   for (const f of fields) { const label = f.label, group = f.group, kind = f.type, part = parts[f.i];
     if (part) { const index = iso && f.tag === 'select' ? birthOption(f.options, part, iso) : null; // one piece of your date of birth
@@ -655,6 +767,10 @@ const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {};
       else if (iso && (f.tag === 'combo' || f.combo)) { if (!f.filled) steps.push({i: f.i, pick: birthWords(part, iso), type: birthWords(part, iso)[0], label: label.slice(0, 90)}); }
       else if (iso && f.tag === 'input') { if (!f.filled) steps.push({i: f.i, value: birthNumber(part, iso)}); }
       else if (!f.filled) { left.push('It asks for part of your date of birth: "' + label.slice(0, 60) + '". Fill it in only if you are willing to.'); steps.push({i: f.i, mark: true}); }
+      continue; }
+    if (f.i in answers) { let answer = answers[f.i]; // Yes or No to one of the things you can ask for
+      if (typeof answer === 'string') { if (left.indexOf(answer) < 0) left.push(answer); answer = {i: f.i, mark: true}; }
+      if (answer) steps.push(answer);
       continue; }
     if (kind === 'checkbox' || kind === 'radio') { const text = (label + ' ' + group).toLowerCase(), option = label.toLowerCase();
       if (has(R.resident, text)) { const said = R.notForYou.replace('{}', (group || label).slice(0, 90)) + 'leave this form and press "Form not for my state" in the dashboard.';
@@ -787,7 +903,7 @@ def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
             'self': SELF, 'agent': AGENT, 'myBehalf': MY_BEHALF, 'consumer': CONSUMER, 'asksAgent': ASKS_AGENT, 'asksSelf': ASKS_SELF, 'asksMore': ASKS_MORE, 'yes': YES, 'no': NO,
-            'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
+            'requests': REQUESTS, 'asksElse': ASKS_ELSE, 'notPlain': NOT_PLAIN, 'saysNo': SAYS_NO, 'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
 

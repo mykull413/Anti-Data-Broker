@@ -207,6 +207,56 @@ class PlanTest(FdbCase):
                                field(2, 'Yes', type='radio', group='Are you an authorized agent?'), field(3, 'No', type='radio', group='Are you an authorized agent?')], PROFILE)
         self.assertEqual((got, left), ({}, []))
 
+    FOUR = ['Delete My Data', 'Opt-Out (Stop Selling or Sharing my Personal Information)', 'Correct My Personal Information Using the Details on This Form',
+            'Tell Me What Personal Information You Hold About Me and Where It Has Been Shared']
+
+    def lists(self, *labels, options=('Select', 'Yes', 'No'), **more):
+        return [dict(field(n, label, tag='select', type='select-one', options=options, required=True), **more) for n, label in enumerate(labels)]
+
+    def test_one_yes_or_no_list_for_each_request(self):
+        for options, yes, no in ((('Select', 'Yes', 'No'), 1, 2), (('NO', 'YES'), 1, 0)):
+            got, left = self.both(self.lists(*self.FOUR, options=options), PROFILE)
+            self.assertEqual(([got[n]['option'] for n in range(4)], left), ([yes, yes, no, no], []))
+        got, left = self.both([field(n, label, tag='combo', type='combo', combo=True) for n, label in enumerate(self.FOUR)], PROFILE)
+        self.assertEqual(([got[n]['pick'] for n in range(4)], left), ([['Yes'], ['Yes'], ['No'], ['No']], []))
+        radios = [field(2 * n + k, option, type='radio', group=label if k == 0 else 'Yes No', name='q' + str(n), required=True) for n, label in enumerate(self.FOUR) for k, option in enumerate(('Yes', 'No'))]
+        got, left = self.both(radios, PROFILE)
+        self.assertEqual((sorted(got), left), ([0, 2, 5, 7], []))
+
+    def test_other_wordings_of_the_four(self):
+        for kind, labels in {'delete': ['Would you like us to delete your data?', 'Request to delete my personal information *', '1. Data deletion', 'Right to Delete', 'Do you want your personal information removed?'],
+                             'opt out': ['Do Not Sell or Share My Personal Information', 'Would you like to opt out?', 'Do you want us to stop selling your data?', 'Opt-out of sale'],
+                             'correct': ['Right to Correct', 'Would you like to correct your personal information?', 'Fix mistakes in my data'],
+                             'know': ['Right to know', 'Access my personal information', 'Do you want to know what data we have about you?', 'Send me a copy of my data']}.items():
+            for label in labels:
+                self.assertEqual(formfill.request_kind(label), kind, label)
+
+    def test_a_question_that_only_mentions_a_request_is_left_to_you(self):
+        for label in ('Have you asked us to delete your data before?', 'Do you understand that deletion is permanent?', 'Delete my account', 'Delete or correct my data', 'Do you want to keep your data?',
+                      'If we cannot delete your data, should we opt you out?', 'Opt out (Oregon residents)', 'Is your information correct?', 'Do not delete my data', 'Can we contact you?'):
+            self.assertEqual(formfill.request_kind(label), '', label)
+            got, left = self.both(self.lists(label), PROFILE)
+            self.assertEqual((got[0].get('mark'), len(left)), (True, 1), label)
+
+    def test_no_is_only_said_beside_a_yes(self):
+        got, left = self.both(self.lists(*self.FOUR[2:]), PROFILE)
+        self.assertEqual(([got[n].get('mark') for n in range(2)], len(left)), ([True, True], 2))
+
+    def test_an_answer_you_picked_stays(self):
+        fields = self.lists(*self.FOUR)
+        fields[3].update(shows='Yes', filled=True, chosen=True)
+        got, left = self.both(fields, PROFILE)
+        self.assertEqual((sorted(got), left), ([0, 1, 2], []))
+        fields[0].update(shows='No', filled=True, chosen=True)
+        got, left = self.both(fields, PROFILE)
+        self.assertTrue(got[0]['mark'])
+        self.assertIn('It says No to "Delete My Data"', left[0])
+        fields[0]['chosen'] = False  # it came with the page
+        self.assertEqual(self.both(fields, PROFILE)[0][0]['option'], 1)
+        picked = [dict(field(k, o, type='radio', group='Tell me what data you have', name='t'), filled=k == 1, chosen=k == 1) for k, o in enumerate(('No', 'Yes'))]
+        got, _ = self.both(picked + [field(9, 'Delete my data', tag='select', type='select-one', options=['Yes', 'No'])], PROFILE)
+        self.assertEqual(sorted(got), [9])
+
     def test_a_sworn_statement_is_yours_to_tick(self):
         got, left = self.steps([field(0, 'I declare under penalty of perjury that I am the consumer', type='checkbox', required=True)])
         self.assertTrue(got[0]['mark'])
