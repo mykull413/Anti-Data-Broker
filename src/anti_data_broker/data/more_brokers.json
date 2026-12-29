@@ -102,7 +102,8 @@
    "only": [
     "eu"
    ],
-   "checked": "2026-12-02"
+   "business": true,
+   "checked": "2026-12-25"
   },
   {
    "name": "BigDataCorp",
@@ -751,7 +752,8 @@
    "only": [
     "eu"
    ],
-   "checked": "2026-12-02"
+   "business": true,
+   "checked": "2026-12-25"
   },
   {
    "name": "Reverse Australia",
@@ -1200,7 +1202,6 @@
    "only": [
     "india"
    ],
-   "business": true,
    "checked": "2026-12-22"
   },
   {
@@ -2175,6 +2176,26 @@
    "checked": "2026-12-08"
   },
   {
+   "name": "Live Data Solutions",
+   "email": "dpo@livedata-solutions.com",
+   "website": "https://www.livedata-solutions.com",
+   "evidence": "https://www.livedata-solutions.com/politique-de-confidentialite",
+   "only": [
+    "eu"
+   ],
+   "checked": "2026-12-24"
+  },
+  {
+   "name": "Wellpack",
+   "email": "contact_RGPD@wellpack.fr",
+   "website": "https://wellpack.fr",
+   "evidence": "https://wellpack.fr/politique-de-confidentialite/",
+   "only": [
+    "eu"
+   ],
+   "checked": "2026-12-24"
+  },
+  {
    "name": "Assurland",
    "email": "donneespersonnelles@assurland.com",
    "website": "https://www.assurland.com",
@@ -2280,19 +2301,18 @@
    "website": "https://amazinghiring.com",
    "rights_url": "https://amazinghiring.com/gdpr-form",
    "evidence": "https://amazinghiring.com/privacy-policy",
-   "business": true,
-   "checked": "2026-12-21"
+   "checked": "2026-12-25"
   },
   {
    "name": "B2B-Datenbank.de",
-   "email": "connect@b2b-datenbank.de",
+   "email": "datenschutz@b2b-datenbank.de",
    "website": "https://www.b2b-datenbank.de",
-   "evidence": "https://www.b2b-datenbank.de/",
+   "evidence": "https://b2b-datenbank.de/datenschutz",
    "only": [
     "eu"
    ],
    "business": true,
-   "checked": "2026-12-11"
+   "checked": "2026-12-25"
   },
   {
    "name": "N.F.O Software Development Ltd. (me.app)",
@@ -3851,6 +3871,20 @@
   "licensing.erm@corelogic.com": "Checked 2026-12-24. Texas lists this mailbox for CoreLogic Solutions, LLC. The company answers a privacy request that it is only for communications with state regulators and that it does not accept privacy requests by email. Reported in issue 278; see \"found\"."
  },
  "found": {
+  "ca-1401": {
+   "name": "TrueData Solutions, Inc.",
+   "email": "privacy@twinedata.com",
+   "rights_url": "https://twinedata.com",
+   "checked": "2026-12-25",
+   "why": "https://www.truedata.co says the registered company now operates as Twine Data, Inc. and takes opt-out, access and deletion requests at this address."
+  },
+  "or-data-00461": {
+   "name": "PEBBLEPOST INC",
+   "email": "privacy@verastance.com",
+   "rights_url": "https://www.pebblepost.com/privacy-policy",
+   "checked": "2026-12-25",
+   "why": "The registry misspells its site as pebbepost.com. The policy at https://www.pebblepost.com/privacy-policy, now under the name Verastance, gives this address."
+  },
   "ca-1501": {
    "name": "Agile Education Marketing, LLC",
    "email": "personal_data_opt_out@agile-ed.com",
@@ -4056,6 +4090,12 @@
    "rights_url": "https://consumer.risk.lexisnexis.com/privacy",
    "checked": "2026-12-20",
    "why": "The consumer privacy page links to the online form for deletion and opt-out requests and gives postal and phone alternatives. Check which identity details the chosen request requires before proceeding."
+  },
+  "tx-20260143": {
+   "name": "CoreLogic Solutions, LLC",
+   "rights_url": "https://www.cotality.com/legal/online-privacy-portal",
+   "checked": "2026-12-24",
+   "why": "CoreLogic is now Cotality. https://www.cotality.com/legal/privacy-policy takes requests to know, delete, correct and opt out through this portal, or by phone for California residents. The registry lists a mailbox for state regulators."
   }
  },
  "same": {
