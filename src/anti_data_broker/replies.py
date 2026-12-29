@@ -88,7 +88,9 @@ MARKED_COMPLETE = (r'\b(?:(?:we have|we\'ve) (?:now |since |already )?(?:marked 
                    r'(?: (?:with|using|based on) the (?:information|details) (?:you )?provided)?(?= *(?:[.!?;]|$))')
 # "Your request to opt out of the sale of your information has been processed. No further action is needed": an opt-out alone
 # leaves the deletion open, but here they say they are finished. Not where a deletion is mentioned: that may still be to come.
-OPT_OUT_FINISHED = (r'^(?!.*\b(?:delet|eras))(?=.*\brequest to opt[- ]?out\b[^.!?;]{0,120}?\bhas been (?:processed|completed)(?= *[.!;]))'
+# "Your Opt-Out Request was resolved."
+OPT_OUT_FINISHED = (r'^(?!.*\b(?:delet|eras)).*\byour opt[- ]?out request (?:was|has been) (?:resolved|completed|fulfilled)(?= *(?:[.!;]|$))|'
+                    r'^(?!.*\b(?:delet|eras))(?=.*\brequest to opt[- ]?out\b[^.!?;]{0,120}?\bhas been (?:processed|completed)(?= *[.!;]))'
                     r'.*\bno (?:further|additional|other) action is (?:needed|required|necessary)(?: (?:for|on|regarding) (?:this|your) request| (?:from|by) you| on your (?:part|end))?(?= *(?:[.!;]|$))')
 # What a broker's reply usually means. Checked in this order; the first match wins.
 # A German reply that nothing about you was found: "konnten wir keinen aktiven, auf die u. g. Person eindeutig zuordenbaren
@@ -1134,6 +1136,15 @@ def without_our_words(text, letters):
     return reply
 
 
+def above_the_quote(request, text):
+    """What a reply says above the message it quotes, for a request that reached them another way than by this program, such
+    as their contact form: the words quoted there are your own, and the program has no copy to take out."""
+    if request.get('sent_at'):
+        return text
+    above = re.split(r'(?im)^[ \t>*_]*(?:From|Von|De)\s*:.{3,300}\n(?:[ \t>*_]*\n)?[ \t>*_]*(?:Sent|Date|Gesendet|Envoy\xe9|Enviado)\s*:|^[ \t>]*On .{8,200} wrote:', str(text), maxsplit=1)[0]
+    return above if len(above.split()) >= 8 else text
+
+
 # --- Answers for only part of what the letter gave ------------------------------------------------------------------
 
 # A confirmation can name one of the addresses the broker was given and say nothing of the rest. These say it covers them all.
@@ -1394,11 +1405,15 @@ def take_reply(state, ref, text, links, to, at):
         tracker.mark_sent(state, [ref])
         noted = ' (It was still down as not sent. Their reply says it reached them, so it is recorded as sent now.)'
     rounds.answered(request, to, text, mailboxes.own_addresses(state))
-    theirs = without_our_words(text, our_letters(state, request))
+    theirs = without_our_words(above_the_quote(request, text), our_letters(state, request))
     broker = state['brokers'][request['broker']]
     kind = classify(theirs, state.get('learned', ()), letter=request['body'], company=broker['name'])
     if kind == 'click_link' and re.search(SURVEY, theirs, re.I):
         kind = 'unclear'
+    if request['state'] == 'id_wall' and not request.get('sent_at') and kind in inbound.FORM_KINDS:
+        # Their form was closed to you, and they answer all the same: you reached them another way, their contact form say.
+        request.update(state='sent', sent_at=at or clock.now(), due_at=(at or clock.now()) + laws.DEADLINE_DAYS[request['law']] * clock.DAY)
+        records.log(request, 'They answered a request you made another way. They have until ' + clock.day(request['due_at']) + '.')
     if kind == 'click_link' and form_not_confirm(state, request, theirs, text, links):
         kind = 'use_form'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}

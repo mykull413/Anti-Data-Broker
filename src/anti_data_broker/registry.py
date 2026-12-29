@@ -247,7 +247,8 @@ def gather(old=None, fetcher=None, conditional=True, files=None):
 
 def corrections():
     """What people found when a registry was wrong, kept in more_brokers.json: "dead", "found", "same" and "left_out".
-    Our own lists may also have "pages": the page a broker really takes requests at, where the registries name an old or a general one.
+    Our own lists may also have "pages": the page a broker really takes requests at, where the registries name an old or a general one,
+    and "domains": other domains a broker answers from, such as the one of its old name, as its own pages show.
     Those in our own lists are added and win, and a broker of our own is not left out because more_brokers.json says so."""
     file = brokerlists.path(MORE_LIST)
     out = json.loads(file.read_text(encoding='utf-8')) if file.exists() else {}
@@ -255,7 +256,7 @@ def corrections():
         own = json.loads(file.read_text(encoding='utf-8'))
         kept = {'more-' + name_key(b.get('name', '')).replace(' ', '-') for b in own.get('brokers') or []}
         out['left_out'] = {key: why for key, why in (out.get('left_out') or {}).items() if key not in kept}
-        for group in ('dead', 'found', 'same', 'left_out', 'pages'):
+        for group in ('dead', 'found', 'same', 'left_out', 'pages', 'domains'):
             out[group] = {**(out.get(group) or {}), **(own.get(group) or {})}
     return out
 
@@ -307,6 +308,9 @@ def usable(brokers):
     for key, fix in (fixes.get('pages') or {}).items():
         if key in out and addresses.web_address(fix.get('rights_url')):
             out[key]['rights_url'] = addresses.web_address(fix['rights_url'])
+    for key, fix in (fixes.get('domains') or {}).items():
+        if key in out:
+            out[key]['domains'] = [str(d).strip().lower() for d in fix.get('domains') or ()]
     return out
 
 

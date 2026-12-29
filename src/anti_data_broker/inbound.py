@@ -544,7 +544,7 @@ def link_sender(state, ref, address, undo=False):
         raise errors.Oops('That address only reports mail that could not be delivered; it is not a broker\'s.')
     if form_service(said):
         raise errors.Oops('That address belongs to a form service many brokers share, so it cannot stand for one of them. Its mail is read already when it names the broker.')
-    if not request.get('sent_at') and not records.form_waiting(request):
+    if not request.get('sent_at') and not records.form_waiting(request) and request['state'] != 'id_wall':
         raise errors.Oops('Nothing has been sent to ' + name + ' yet, so no email can be its answer.')
     owner = broker_of_sender(state, said)
     if owner and owner != key:
@@ -1071,7 +1071,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     # again to a corrected address has not bounced. A server still trying ("Action: delayed") has not given up.
     if bounce and (broker.get('email') or '\0').lower() not in full:
         return None
-    text = words_of(message, part, body)
+    text = replies.above_the_quote(sent[ref], words_of(message, part, body))
     actions = re.findall(r'^action:\s*([a-z]+)', full, re.M)
     if bounce and actions and 'failed' not in actions:
         return {'ref': ref, 'broker': broker['name'], 'kind': 'delayed', 'answer': None, 'meaning': 'Your mail server has not delivered the letter yet and is still trying. Nothing changed; if it gives up, that bounce will be read.'}
@@ -1265,17 +1265,19 @@ def reading_context(state):
     # A form you have not marked submitted counts only once you linked an address to its broker, or just after you opened it.
     unmarked = {ref: r for ref, r in state['requests'].items() if ref not in sent and records.form_waiting(r)
                 and (any('@' in said for said in (state.get('also_from') or {}).get(r['broker'], ())) or ref in fresh_forms(state, {ref: r}))}
-    for ref, request in sent.items():
+    # A broker whose only form wants an ID may still answer you: you may have asked through its contact form.
+    walled = {ref: r for ref, r in state['requests'].items() if ref not in sent and r['state'] == 'id_wall'}
+    for ref, request in [*sent.items(), *walled.items()]:
         broker = state['brokers'][request['broker']]
         found = {addresses.email_domain(broker.get('email'))}
         found |= set(helpdesk_names(addresses.email_domain(broker.get('email'))))
         found |= {d for d in (state.get('also_from') or {}).get(request['broker'], ()) if '@' not in d}  # domains you said are theirs too
-        if by_form(request):  # a form-only broker may have no letter address: its own website domains count
+        if by_form(request) or ref in walled:  # a form-only broker may have no letter address: its own website domains count
             found |= {d for d in formcheck.their_domains(broker) if not any(under(d, host) for host in formcheck.FORM_HOSTS)}
         for domain in sorted(d for d in found if d):
             if request['state'] not in CLOSED and domain not in SHARED_MAIL | {a.split('@')[-1] for a in mine} and ref not in domains.get(domain, []):
                 domains.setdefault(domain, []).append(ref)
-    sent.update(unmarked)
+    sent.update({**unmarked, **walled})
     by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
     return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
 
@@ -1334,7 +1336,7 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
         return None
     ref = next((r for r in re.findall(r'req-[0-9a-f]{8}', str(head['Subject']).lower()) if r in sent), None)
     answers = {ctx['by_id'][i] for i in re.findall(r'<([^<>]+)>', (str(head['In-Reply-To'] or '') + ' ' + str(head['References'] or '')).lower()) if i in ctx['by_id']}
-    refs = [r for r in ctx['domains'].get(addresses.plain_domain(sender), []) if not arrived or arrived >= sent[r]['sent_at'] - clock.DAY]
+    refs = [r for r in ctx['domains'].get(addresses.plain_domain(sender), []) if not arrived or arrived >= (sent[r]['sent_at'] or answers_from(sent[r])) - clock.DAY]
     if ref:
         return ref, 'subject', None
     if len(answers) == 1:  # a reply to your letter, whatever its subject and wherever it comes from
@@ -1394,7 +1396,7 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     # downloaded again. Nothing that came before a letter is an answer to it.
     linked = linked_senders(state, sent)
     by_link = {ref for refs in linked.values() for ref in refs}
-    first = min((answers_from(r) if ref in by_link else r['sent_at'] or clock.now() for ref, r in sent.items()), default=0)
+    first = min((answers_from(r) if ref in by_link or r['state'] == 'id_wall' else r['sent_at'] or clock.now() for ref, r in sent.items()), default=0)
     wanted = []
     ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': seen, 'earlier': keep.earlier(state),
            'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}

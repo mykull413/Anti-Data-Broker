@@ -1,8 +1,9 @@
 """Which request a mail is about when it does not say: privacy services, shared addresses and outside help desks."""
 import time
 from email.message import EmailMessage
+from unittest import mock
 
-from anti_data_broker import inbound, replies, tracker
+from anti_data_broker import inbound, registry, replies, tracker
 
 from tests.support import FdbCase
 
@@ -73,3 +74,32 @@ class WhichBrokerTests(FdbCase):
     def test_details_that_do_not_match_are_a_refusal_not_a_receipt(self):
         said = 'The details you gave during verification do not match the records we have on file for you so we could not process your deletion request. If this is wrong, please submit another privacy request.'
         self.assertEqual(replies.classify('Privacy Request Denied\n' + said), 'refused')
+
+    def test_a_broker_that_answers_from_its_old_name_the_list_knows(self):
+        request, other = self.requests(('New Name Inc', 'privacy@' + 'newname.example.com', ''), ('Other Example', 'privacy@' + 'other.example.net', ''))
+        said = 'We are writing in response to your request. Your Opt-Out Request was resolved. We also passed it on to third parties.'
+        self.assertIsNone(self.mail('privacy@' + 'oldname.example.org', 'Old Name Privacy Request', said))
+        with mock.patch.object(registry, 'corrections', return_value={'domains': {request['broker']: {'domains': ['oldname.example.org']}}}):
+            self.state['brokers'][request['broker']].update(registry.usable({request['broker']: self.state['brokers'][request['broker']]})[request['broker']])
+        found = self.mail('privacy@' + 'oldname.example.org', 'Old Name Privacy Request', said, '<m2@x.example>')
+        self.assertEqual((found['ref'], request['state'], other['state']), (request['ref'], 'done', 'sent'))
+        self.assertNotEqual(replies.classify('Your opt-out request was resolved. Your deletion request is still being looked at.'), 'done')
+
+    def walled(self):
+        request = self.requests(('Acme Strategy', '', 'https://acmestrategy.com'))[0]
+        request.update(state='id_wall', via='form', sent_at=0, due_at=0, log=[time.strftime('%Y-%m-%d', time.localtime(time.time() - 5 * 86400)) + '  Form sheet written.'])
+        return request
+
+    def test_an_answer_from_a_broker_whose_form_wanted_an_id(self):
+        """You wrote through their contact form, which the program knows nothing of; your words come back quoted."""
+        request = self.walled()
+        self.assertIsNone(self.mail('remove@' + 'another.example.org', 'Re: Website Lead', 'We will process your opt-out request.'))
+        found = self.mail('remove@' + 'acmestrategy.com', 'Re: Website Lead', 'Thank you for contacting us. You do not need a notarized form to opt out. We will process your opt-out request with the name you provided.\n\n'
+                          'From: Website <noreply@' + 'acmestrategy.com>\nSent: Wednesday, December 16, 2026 1:55 AM\nTo: Orders\nSubject: Website Lead\n\nThe form requires a file upload. I will not send an identity document.', '<m2@x.example>')
+        self.assertEqual((found['kind'], request['state']), ('received', 'acknowledged'))
+        self.assertGreater(request['due_at'], time.time())
+
+    def test_ordinary_mail_from_such_a_broker_changes_nothing(self):
+        request = self.walled()
+        self.mail('news@' + 'acmestrategy.com', 'Our winter offers', 'Look at our new mailing lists.')
+        self.assertEqual((request['state'], request['sent_at']), ('id_wall', 0))

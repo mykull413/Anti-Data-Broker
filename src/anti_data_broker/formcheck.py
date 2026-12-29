@@ -90,10 +90,10 @@ def google_form(url):
 
 
 def their_domains(broker):
-    """The broker's own domains: its mail domain and the sites in its record. A Google Form in its record does not make
+    """The broker's own domains: its mail domain, the sites in its record and those the list adds ("domains"). A Google Form in its record does not make
     all of google.com theirs."""
     sites = [addresses.web_address(broker.get(k)) for k in ('website', 'rights_url')]
-    return ({registered_domain(addresses.email_domain(broker.get('email')))} | {registered_domain(urllib.parse.urlsplit(site).hostname or '') for site in sites if not GOOGLE_FORMS.match(site)}) - {''}
+    return ({registered_domain(addresses.email_domain(broker.get('email')))} | {registered_domain(urllib.parse.urlsplit(site).hostname or '') for site in sites if not GOOGLE_FORMS.match(site)} | set(broker.get('domains') or ())) - {''}
 
 
 def form_host_allowed(url, broker, vouched=''):
