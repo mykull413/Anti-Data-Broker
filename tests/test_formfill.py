@@ -171,6 +171,42 @@ class PlanTest(FdbCase):
         self.assertNotIn(4, got)
         self.assertEqual(left, [])
 
+    def test_a_yes_or_no_list_about_an_agent_is_answered_for_yourself(self):
+        asked = {'Are you acting as an agency on behalf of a consumer?': 'NO', 'Are you an authorized agent? *': 'NO', 'Is this request being made by an authorized agent?': 'NO',
+                 'Are you submitting this request on behalf of someone else?': 'NO', 'Are you the consumer\'s representative?': 'NO',
+                 'Are you making this request for yourself?': 'YES', 'Are you the consumer?': 'YES', 'Are you submitting on your own behalf?': 'YES', 'Is this request on behalf of yourself?': 'YES'}
+        for label, answer in asked.items():
+            for options in (['Select', 'YES', 'NO'], ['NO', 'YES']):
+                got, left = self.both([field(0, label, tag='select', type='select-one', options=options, required=True)], PROFILE)
+                self.assertEqual((got[0].get('option'), left), (options.index(answer), []), label)
+            got, _ = self.both([field(0, label, tag='combo', type='combo', combo=True)], PROFILE)
+            self.assertEqual((got[0]['pick'], got[0]['exact']), ([answer.capitalize()], True), label)
+
+    def test_a_yes_or_no_list_that_is_not_plainly_that_is_left_to_you(self):
+        for label in ('Are you submitting for yourself or on behalf of someone else?', 'Are you a California resident?', 'Are you the consumer and a resident of Oregon?', 'Are you a consumer in Texas?',
+                      'If you are an agent, are you authorized to act on behalf of the consumer?', 'Are you authorized to make this request?', 'Are you a consumer reporting agency?',
+                      'Are you a current employee or agent of ours?', 'Are you submitting on behalf of a minor?', 'Are you not an agent?', 'Do you have an account with us?'):
+            got, left = self.both([field(0, label, tag='select', type='select-one', options=['Select', 'Yes', 'No'], required=True)], PROFILE)
+            self.assertEqual((got[0].get('mark'), len(left)), (True, 1), label)
+
+    def test_a_list_of_who_you_are_gets_yourself_or_the_consumer(self):
+        for label, options, wanted in (('I am a(n)', ['Select', 'Authorized Agent', 'Consumer'], 2), ('Requestor type', ['Agent', 'Consumer'], 1), ('Relationship to the consumer', ['Parent', 'Self', 'Agent'], 1),
+                                       ('Who are you?', ['Someone other than myself', 'The consumer'], 1), ('Submitted by', ['On behalf of another person', 'On my own behalf'], 1),
+                                       ('I am', ['Individual', 'Authorized agent of a consumer'], 0), ('Are you the consumer?', ['Yes, as their agent', 'I am the consumer'], 1)):
+            got, left = self.both([field(0, label, tag='select', type='select-one', options=options)], PROFILE)
+            self.assertEqual((got[0].get('option'), left), (wanted, []), label)
+        got, _ = self.both([field(0, 'Requestor type', tag='select', type='select-one', options=['Business', 'Consumer'])], PROFILE)
+        self.assertEqual(got, {})  # no agent in it, and nothing that asks who you are
+        got, _ = self.both([field(0, 'Request type', tag='select', type='select-one', options=['Access data for me', 'Delete data for me', 'Delete data as an agent'])], PROFILE)
+        self.assertEqual(got[0]['option'], 1)
+        got, _ = self.both([field(0, 'I am a', tag='combo', type='combo', combo=True)], PROFILE)
+        self.assertIn('Consumer', got[0]['pick'])
+
+    def test_a_tick_box_or_button_about_an_agent_is_left_alone(self):
+        got, left = self.both([field(0, 'I am an authorized agent', type='checkbox'), field(1, 'Are you an authorized agent?', type='checkbox'),
+                               field(2, 'Yes', type='radio', group='Are you an authorized agent?'), field(3, 'No', type='radio', group='Are you an authorized agent?')], PROFILE)
+        self.assertEqual((got, left), ({}, []))
+
     def test_a_sworn_statement_is_yours_to_tick(self):
         got, left = self.steps([field(0, 'I declare under penalty of perjury that I am the consumer', type='checkbox', required=True)])
         self.assertTrue(got[0]['mark'])

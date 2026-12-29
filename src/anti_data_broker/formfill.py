@@ -141,9 +141,9 @@ APPLY = r'''((plan) => {
     for (const id of ids) { const l = el.getRootNode().getElementById(id) || document.getElementById(id); if (l) found = found.concat([...l.querySelectorAll('[role=option]')]); }
     if (!found.length) found = [...new Set([document, el.getRootNode()])].flatMap(root => [...root.querySelectorAll('[role=option]')]);
     return found.filter(seen); };
-  const best = (options, names) => { const wanted = names.map(norm);
+  const best = (options, names, exact) => { const wanted = names.map(norm);
     return options.find(o => wanted.indexOf(norm(o.innerText)) >= 0)
-      || options.find(o => wanted.some(w => w.length > 3 && norm(o.innerText).indexOf(w) === 0)) || null; };
+      || !exact && options.find(o => wanted.some(w => w.length > 3 && norm(o.innerText).indexOf(w) === 0)) || null; };
   return (async () => {
     for (const [el, step] of picks) {
       el.scrollIntoView({block: 'center'});
@@ -151,7 +151,7 @@ APPLY = r'''((plan) => {
       if (el.tagName === 'INPUT') { setValue(el, step.type || step.pick[0]); el.dispatchEvent(new Event('input', {bubbles: true})); }
       else press(el);
       let hit = null;
-      for (let wait = 0; wait < 25 && !hit; wait++) { await sleep(100); hit = best(listed(el), step.pick); }
+      for (let wait = 0; wait < 25 && !hit; wait++) { await sleep(100); hit = best(listed(el), step.pick, step.exact); }
       if (hit) { hit.scrollIntoView({block: 'nearest'}); press(hit); await sleep(150); outline(el, '#16a34a'); done++; }
       else { el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
         if (el.tagName === 'INPUT') { setValue(el, ''); el.dispatchEvent(new Event('input', {bubbles: true})); }
@@ -165,7 +165,7 @@ DELETE = r'\b(?:delet|eras|remov)\w*|right to be forgotten'
 OPT_OUT = r'do not (?:sell|share)|don.t (?:sell|share)|opt.?out|stop (?:selling|sharing)|limit (?:the )?(?:use|sale)|sale or sharing'
 REQUEST_TYPE = r'\b(?:request|right)s?\b.{0,40}\b(?:type|kind|like|want|exercise|make|submit)\b|\btype of request\b|what (?:would|do) you|how can we help|which (?:right|request)'
 SELF = r'\b(?:myself|my ?self|for me|my own|i am the (?:consumer|individual|data subject|person)|the data subject|consumer \(?(?:myself|me)\)?|self)\b'
-AGENT = r'\bagent\b|on behalf|someone else|another person|authori[sz]ed|representative|parent|guardian'
+AGENT = r'\bagent\b|on behalf|someone else|another person|authori[sz]ed|representative|parent|guardian|other than|\bnot\b'
 WHO = r'\bwho\b|\brelationship\b|\bbehalf\b|\bare you\b|\bi am\b|submitting'
 FREE_TEXT = r'\b(?:detail|request|message|comment|describe|description|additional|more information|explain|anything else|notes?|reason|question|inquiry|enquiry|information|tell us|how can we help|help you)'
 # A box for one more of the same ("2nd Email", "Third phone"), not a "third party".
@@ -173,6 +173,21 @@ ONE_MORE = r'\b(?:2nd|3rd|[4-9]th|second|third|fourth|fifth)\b(?!.part)'
 AGAIN = r'\b(?:confirm|verify|repeat|re-?enter|re-?type)'
 # A second email box for another address of yours ("Other email", "Alternate email address"), not "Confirm email".
 OTHER_EMAIL = r'\b(?:other|additional|alternate|alternative|secondary|previous|old|another|2nd|3rd|[4-9]th|second|third(?!.part)|fourth|fifth)\b.{0,25}e-?mail|e-?mail.{0,15}\b(?:2|3|two|three)\b'
+# A drop-down that asks who the request is for. "On my own behalf" is you, whatever AGENT makes of its "on behalf".
+MY_BEHALF = r'\bon (?:my|your) (?:own )?behalf\b|\bon behalf of (?:my|your) ?self\b'
+CONSUMER = r'^\W*(?:(?:i am|as) )?(?:an? |the )?(?:individual |private )?(?:consumer|individual|data subject)\W*$'
+# Asked with Yes and No: "Are you acting as an agency on behalf of a consumer?" is a no, "Is this request for yourself?" a yes.
+# A question that is both ("yourself or someone else?"), or that also asks where you live or anything else, is left for you.
+ASKS_AGENT = (r'\b(?:are you|is this|is the|was this)\b.{0,60}(?:\bagent\b|\bagency\b|\brepresentative\b|\bbehalf of\b|\bsome(?:one|body) else\b|\banother (?:person|individual|consumer)\b)'
+              r'|^\W*(?:acting|submitting|filing)\b.{0,40}(?:\bagent\b|\bagency\b|\brepresentative\b|\bbehalf of\b|\bsome(?:one|body) else\b)')
+ASKS_SELF = (r'\b(?:are you|is this|is the|was this)\b.{0,60}\byour ?self\b|^\W*(?:acting|submitting|filing)\b.{0,40}\byour ?self\b'
+             r'|\bare you (?:a consumer|the (?:consumer|data subject|individual|person))\b(?!.s\b| (?:report|credit|protect))')
+ASKS_MORE = (r'\bif\b|\bnot\b|\baware\b|\bauthori[sz]ed to\b|\bemploye|\bcontact|\bresid|\bcitizen|\blocated\b|\bliv(?:e|es|ing)\b|\bage\b|\bolder\b|\bover\b|\bminor\b|\bchild'
+             r'|\bgovernment|\breporting\b|\bcertify|\bswear|\bperjury')
+YES, NO = r'^\W*(?:yes|y|true)\b', r'^\W*(?:no|n|false)\b'
+# A list that only exists once it is open is asked for one of these, word for word.
+SELF_WORDS = ['Myself', 'Self', 'For myself', 'Consumer', 'The consumer', 'I am the consumer', 'Individual', 'Data subject', 'The data subject', 'Consumer (myself)', 'Consumer (self)', 'On my own behalf']
+ROLE = r'\brelationship\b|\bbehalf\b|\bi am\b|\bwho (?:are you|is)\b|\bagent\b|\bsubmitting\b'
 # A box about someone who writes for you ("Agent email", "Name of authorized agent"): never yours to fill in.
 AGENT_BOX = r'^\W*(?:authori[sz]ed )?(?:agent|representative)(?![a-z])|\bof (?:the |your )?(?:authori[sz]ed )?(?:agent|representative)(?![a-z])'
 ATTEST = r'\b(?:certify|attest|declare|swear|affirm|penalty of perjury|i agree|i consent|i understand|i acknowledge|terms)\b'
@@ -388,6 +403,34 @@ def select_wants(field):
     return '' if want in ('region', 'country') and re.search(ONE_MORE, label) else want  # "2nd State" is not for the same one again
 
 
+def own_answer(label):
+    """What you, writing for yourself, answer a Yes / No question about who the request is for: 'yes', 'no' or ''."""
+    label = label.lower()
+    yours = re.sub(MY_BEHALF, 'yourself', label)
+    agent, own = bool(re.search(ASKS_AGENT, yours)), bool(re.search(ASKS_SELF, yours))
+    if agent == own or re.search(ASKS_MORE, label) or any(re.search(r'\b' + name.lower() + r'\b', label) for name in REGIONS):
+        return ''
+    return 'no' if agent else 'yes'
+
+
+def own_option(field, want):
+    """The choice in a drop-down that says you write for yourself, or None when it is not plain."""
+    options = [re.sub(MY_BEHALF, 'myself', o.lower()) for o in field['options']]
+    yes, no = ([n for n, o in enumerate(options) if re.search(pattern, o)] for pattern in (YES, NO))
+    if len(yes) == len(no) == 1:
+        said = own_answer(field['label'])
+        if said:
+            return yes[0] if said == 'yes' else no[0]
+    agents = [bool(re.search(AGENT, o)) for o in options]
+    if want != 'who' and (not any(agents) or any(re.search(DELETE, o) or re.search(OPT_OUT, o) for o in options)):
+        return None
+    for pattern in (SELF, CONSUMER):
+        for n, option in enumerate(options):
+            if re.search(pattern, option) and not agents[n]:
+                return n
+    return None
+
+
 def form_emails(profile):
     """(the address a form gets for replies, your other addresses). Replies go to the mailbox the tool reads, so a
     "confirm your email" or "deleted" lands where the dashboard sees it; the addresses brokers know you by are named
@@ -465,6 +508,12 @@ def plan(fields, profile, body):
                 steps.append({'i': field['i'], 'mark': True})
             continue
         if field['tag'] == 'combo' or field.get('combo'):
+            said = own_answer(label)
+            if said or field['tag'] == 'combo' and re.search(ROLE, label.lower()) and not re.search(ASKS_MORE, label.lower()):
+                if not field['filled']:
+                    words = [said.capitalize()] if said else SELF_WORDS
+                    steps.append({'i': field['i'], 'pick': words, 'type': words[0], 'label': label[:90], 'exact': True})
+                continue
             want = select_wants(field) if field['tag'] == 'combo' else what_text_field(field)
             if want in ('region', 'country') and names[want]:
                 if not field['filled']:
@@ -477,7 +526,10 @@ def plan(fields, profile, body):
                 continue
         if field['tag'] == 'select':
             want = select_wants(field)
-            index = None
+            index = own_option(field, want)
+            if index is not None:
+                steps.append({'i': field['i'], 'option': index})
+                continue
             if field['filled'] and want in ('region', 'country', 'city'):
                 index = pick_option(field['options'], names[want], field.get('values', ()))
                 if index is not None:
@@ -487,8 +539,6 @@ def plan(fields, profile, body):
             elif want == 'request':
                 index = next((n for n, o in enumerate(field['options']) if re.search(DELETE, o.lower())), None)
                 index = index if index is not None else next((n for n, o in enumerate(field['options']) if re.search(OPT_OUT, o.lower())), None)
-            elif want == 'who':
-                index = next((n for n, o in enumerate(field['options']) if re.search(SELF, o.lower()) and not re.search(AGENT, o.lower())), None)
             if index is not None:
                 steps.append({'i': field['i'], 'option': index})
             elif field['required'] or want:
@@ -568,6 +618,14 @@ const selectWants = f => { const l = f.label.toLowerCase();
   if (!want && f.options.length) want = listOfRegions(f.options) ? 'region' : listOfCountries(f.options) ? 'country' : '';
   return (want === 'region' || want === 'country') && has(R.oneMore, l) ? '' : want; };
 const firstOption = (options, test) => { for (let n = 0; n < options.length; n++) if (test(options[n].toLowerCase())) return n; return null; };
+const ownAnswer = label => { const l = label.toLowerCase(), yours = l.replace(new RegExp(R.myBehalf, 'g'), 'yourself'), agent = has(R.asksAgent, yours), own = has(R.asksSelf, yours);
+  return agent === own || has(R.asksMore, l) || R.places.some(p => has('\\b' + p + '\\b', l)) ? '' : agent ? 'no' : 'yes'; };
+const ownOption = (f, want) => { const options = f.options.map(o => o.toLowerCase().replace(new RegExp(R.myBehalf, 'g'), 'myself')), at = p => options.map((o, n) => has(p, o) ? n : -1).filter(n => n >= 0);
+  const yes = at(R.yes), no = at(R.no), said = yes.length === 1 && no.length === 1 ? ownAnswer(f.label) : '';
+  if (said) return said === 'yes' ? yes[0] : no[0];
+  if (want !== 'who' && (!at(R.agent).length || at(R.del).length || at(R.optOut).length)) return null;
+  for (const p of [R.self, R.consumer]) { const n = firstOption(options, o => has(p, o) && !has(R.agent, o)); if (n !== null) return n; }
+  return null; };
 const monthIn = o => { for (const w of o.toLowerCase().match(/[a-z]{3,}/g) || []) { const n = R.months.findIndex(m => m.indexOf(w) === 0); if (n >= 0) return n + 1; } return 0; };
 const datePart = options => { const numbers = new Set(options.map(o => o.trim()).filter(o => /^(?:\d{1,2}|(?:19|20)\d\d)$/.test(o)).map(Number));
   const to = n => numbers.size === n && [...numbers].every(x => x >= 1 && x <= n);
@@ -609,16 +667,19 @@ const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {};
       continue; }
     const N = V.names || {};
     if (f.tag === 'combo' || f.combo) {
+      const said = ownAnswer(label), l = label.toLowerCase();
+      if (said || f.tag === 'combo' && has(R.role, l) && !has(R.asksMore, l)) { const words = said ? [said === 'yes' ? 'Yes' : 'No'] : R.selfWords;
+        if (!f.filled) steps.push({i: f.i, pick: words, type: words[0], label: label.slice(0, 90), exact: true}); continue; }
       const want = f.tag === 'combo' ? selectWants(f) : whatText(f);
       if ((want === 'region' || want === 'country') && N[want] && N[want].length) { if (!f.filled) steps.push({i: f.i, pick: N[want], type: V[want], label: label.slice(0, 90)}); continue; }
       if (f.tag === 'combo') { if (f.required || want) { left.push('Pick one yourself: "' + label.slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); } continue; } }
     if (f.tag === 'select') {
       const want = selectWants(f);
-      let index = null;
+      let index = ownOption(f, want);
+      if (index !== null) { steps.push({i: f.i, option: index}); continue; }
       if (f.filled && (want === 'region' || want === 'country' || want === 'city') && pick(f.options, N[want], f.values) !== null) continue;
       if (want === 'region' || want === 'country' || want === 'city') index = pick(f.options, N[want], f.values);
       else if (want === 'request') { index = firstOption(f.options, o => has(R.del, o)); if (index === null) index = firstOption(f.options, o => has(R.optOut, o)); }
-      else if (want === 'who') index = firstOption(f.options, o => has(R.self, o) && !has(R.agent, o));
       if (index !== null) steps.push({i: f.i, option: index});
       else if (f.required || want) { left.push('Pick one yourself: "' + label.slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); }
       continue; }
@@ -725,7 +786,8 @@ run(matched);
 def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
-            'self': SELF, 'agent': AGENT, 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
+            'self': SELF, 'agent': AGENT, 'myBehalf': MY_BEHALF, 'consumer': CONSUMER, 'asksAgent': ASKS_AGENT, 'asksSelf': ASKS_SELF, 'asksMore': ASKS_MORE, 'yes': YES, 'no': NO,
+            'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
 
