@@ -336,7 +336,10 @@ def do_send(state, limit=20):
         outbound.check_sign_in(state['profile'])
     password = None if through or os.environ.get('FDB_SMTP_PASS') or not outbound.smtp_host(state['profile']) else prompts.read_prompt('App password for ' + state['profile']['email'] + ' (not saved): ', secret=True)
     done = tracker.send_all(state, limit, password)
-    print(('Sent: ' + ', '.join(done) + '\nThe clock is running. They hate that.') if done else 'Nothing is waiting to be sent.')
+    went, refused = [line for line in done if tracker.REFUSED not in line], [line for line in done if tracker.REFUSED in line]
+    print(''.join('Not sent: ' + line.replace(tracker.REFUSED, ' (') + '\n' for line in refused), end='')
+    if went or not refused:
+        print(('Sent: ' + ', '.join(went) + '\nThe clock is running. They hate that.') if went else 'Nothing is waiting to be sent.')
     if tracker.held(state):
         waiting = sorted({state['brokers'][state['requests'][ref]['broker']]['name'] + ' <' + state['brokers'][state['requests'][ref]['broker']].get('email', '') + '>' for ref in tracker.held(state)})
         print('\nNot sent: ' + ', '.join(waiting) + '. ' + tracker.held_why() + pages.send_page(state, '\n  '))
@@ -776,8 +779,9 @@ def do_auto(state, limit, send, read):
 def show_auto(done, through=0):
     """What the daily run did. `through` is how many letters Thunderbird sent for it."""
     for label, value, page in [('Brokers new to the list: ', done['new_brokers'], None), ('Letters written:         ', done['letters_written'], None), ('Reminders written:       ', done['reminders_written'], None),
-                               ('Sent:                    ', sum('(bounced' not in s for s in done['sent']) + through, None), ('Waiting for you to send: ', done['waiting_to_send'], 'send_page'), ('Forms waiting for you:   ', done['forms_waiting'], 'forms_page')]:
+                               ('Sent:                    ', sum('(bounced' not in s and tracker.REFUSED not in s for s in done['sent']) + through, None), ('Waiting for you to send: ', done['waiting_to_send'], 'send_page'), ('Forms waiting for you:   ', done['forms_waiting'], 'forms_page')]:
         print(label + str(value) + ('   ' + done[page] if page and value and done[page] else ''))
+    print(''.join('Not sent: ' + line.replace(tracker.REFUSED, ' (') + '\n' for line in done['sent'] if tracker.REFUSED in line), end='')
     if done['complaints_ready']:
         print('Brokers to complain about: ' + str(done['complaints_ready']) + '   run "chase" to see where')
     print('\n'.join(done['notes']), end='\n' if done['notes'] else '')

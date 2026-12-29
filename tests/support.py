@@ -64,7 +64,7 @@ class FdbCase(unittest.TestCase):
         tracker.mark_sent(self.state, [request['ref']])
         return request
 
-    def mail_server(self, fail_after=None, refuse=()):
+    def mail_server(self, fail_after=None, refuse=(), answers=None):
         """A stand-in for the mail provider: records what the tool does with it and sends nothing anywhere."""
         seen = {'messages': [], 'tls': None, 'login': None, 'host': None, 'implicit': False}
 
@@ -87,6 +87,8 @@ class FdbCase(unittest.TestCase):
             def send_message(self, message):
                 if fail_after is not None and len(seen['messages']) >= fail_after:
                     raise smtplib.SMTPServerDisconnected('connection lost')
+                if message['To'] in (answers or {}):
+                    raise answers[message['To']]
                 if message['To'] in refuse:  # what a server says at RCPT TO for an address it knows does not exist
                     raise smtplib.SMTPRecipientsRefused({message['To']: (550, b'5.1.1 The email account that you tried to reach does not exist')})
                 seen['messages'].append(message)

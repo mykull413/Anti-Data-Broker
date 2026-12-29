@@ -4,6 +4,7 @@ import contextlib
 import getpass
 import io
 import os
+import smtplib
 import ssl
 import urllib.parse
 from pathlib import Path
@@ -217,6 +218,50 @@ class SendingTests(FdbCase):
         self.assertIn(self.state['requests'][made[1]['ref']]['state'], ('form', 'bounced'), 'handled like a bounce reply')
         with server, no_wait:
             self.assertEqual(tracker.send_all(self.state, 20, 'x'), [], 'and never tried again')
+
+    def refused(self, many, *which, problem=lambda to: smtplib.SMTPDataError(554, b'5.7.1 Message rejected as spam')):
+        person.set_profile(self.state, 'Avery Exampleton', 'avery@gmail.com', '', '', '', 'other')
+        roster.import_registry(self.state, REGISTRY)
+        made = tracker.prepare(self.state, many)
+        mail = [self.state['brokers'][r['broker']]['email'] for r in made]
+        return made, {mail[n]: problem(mail[n]) for n in which}
+
+    def test_a_letter_taken_for_spam_waits_behind_the_others_and_the_rest_go(self):
+        made, answers = self.refused(4, 0)
+        seen, server, no_wait = self.mail_server(answers=answers)
+        with server, no_wait:
+            done = tracker.send_all(self.state, 20, 'x')
+        self.assertEqual((len(seen['messages']), len(done)), (3, 4))
+        self.assertIn('Message rejected as spam', done[-1])
+        self.assertIn(tracker.REFUSED, done[-1])
+        request = self.state['requests'][made[0]['ref']]
+        self.assertEqual(request['state'], 'draft')
+        self.assertIn('This email was not sent: 5.7.1 Message rejected as spam', request['log'][-1])
+        lines = len(request['log'])
+        with server, no_wait:
+            tracker.send_all(self.state, 20, 'x')
+        self.assertEqual(len(request['log']), lines, 'the same refusal is said once')
+        seen, server, no_wait = self.mail_server()
+        with server, no_wait:
+            self.assertEqual(tracker.send_all(self.state, 20, 'x'), [made[0]['ref']])
+        self.assertNotIn('send_refused', request)
+
+    def test_a_full_mailbox_at_the_broker_is_neither_your_sending_limit_nor_a_dead_address(self):
+        made, answers = self.refused(3, 1, problem=lambda to: smtplib.SMTPRecipientsRefused({to: (452, b'4.2.2 The email account that you tried to reach is over quota')}))
+        seen, server, no_wait = self.mail_server(answers=answers)
+        with server, no_wait:
+            tracker.send_all(self.state, 20, 'x')
+        self.assertEqual((len(seen['messages']), self.state['requests'][made[1]['ref']]['state']), (2, 'draft'))
+        self.assertTrue(outbound.sending_limit((452, b'4.2.2 Submission quota exceeded')), 'your own quota is one')
+
+    def test_three_refusals_in_a_row_stop_the_run_and_untried_letters_come_first_the_next_time(self):
+        made, answers = self.refused(5, 1, 2, 3)
+        seen, server, no_wait = self.mail_server(answers=answers)
+        with server, no_wait, self.assertRaises(errors.Oops) as said:
+            tracker.send_all(self.state, 20, 'x')
+        self.assertIn('1 sent and recorded, then it stopped. Your mail server refused 3 letters in a row', str(said.exception))
+        self.assertEqual(len(said.exception.done), 4)
+        self.assertEqual(tracker.to_send(self.state, 1)[0]['ref'], made[4]['ref'])
 
     def test_a_long_letter_never_rides_in_a_link_that_mail_programs_cut_short(self):
         profile = {'name': 'Alexandria Montgomery-Fitzgerald', 'email': 'alexandria.montgomery@example.com', 'city': 'Sault Ste. Marie', 'region': 'Ontario', 'country': 'Canada'}

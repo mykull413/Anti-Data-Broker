@@ -941,7 +941,7 @@ def find_confirms(state):
     return found
 
 
-PUT_RIGHT_RULES = 5  # counts up when put_right learns more
+PUT_RIGHT_RULES = 6  # counts up when put_right learns more
 
 
 def read_as_receipt(state, request, kept):

@@ -32,6 +32,9 @@ LOOK = 30  # seconds: how often the host sees whether it is time for one, or the
 OPENING = 90  # seconds Thunderbird gets to start and connect
 CONNECTING = 40  # and when it is open already: the add-on may be starting this program again after an update
 PAUSE = 2  # between letters, as through Gmail
+SENDING = 60  # seconds a letter gets to go
+FAILED_IN_A_ROW = 2  # letters, then it is likely more than one letter's trouble
+LATE, CLOSED = 'Thunderbird did not answer in time.', 'Thunderbird was closed.'
 LARGEST = 64 * 1024 * 1024
 WRONG = []  # what went wrong with one of your other addresses in this run, for the command to say
 
@@ -63,7 +66,7 @@ class Host:
         future = concurrent.futures.Future()
         with self.lock:
             if self.over:
-                future.set_result({'error': 'Thunderbird was closed.'})
+                future.set_result({'error': CLOSED})
                 return future
             self.number += 1
             number = self.number
@@ -72,7 +75,7 @@ class Host:
             self.write(dict(details, ask=number, do=what))
         except (OSError, ValueError):
             self.waiting.pop(number, None)
-            future.set_result({'error': 'Thunderbird was closed.'})
+            future.set_result({'error': CLOSED})
         return future
 
     def ask(self, what, seconds=120, **details):
@@ -80,7 +83,7 @@ class Host:
         try:
             return answered(self.start(what, details).result(seconds))
         except concurrent.futures.TimeoutError:
-            raise errors.Oops('Thunderbird did not answer in time.') from None
+            raise errors.Oops(LATE) from None
 
     def run(self, message):
         """Take the add-on's messages until Thunderbird closes the line. `message` is the first, already read."""
@@ -108,7 +111,7 @@ class Host:
             with self.lock:
                 self.over = True
             while self.waiting:  # nobody is left to answer
-                self.waiting.popitem()[1].set_result({'error': 'Thunderbird was closed.'})
+                self.waiting.popitem()[1].set_result({'error': CLOSED})
             self.jobs.put(None)
             worker.join(15)  # what it was saving is saved
 
@@ -146,7 +149,7 @@ class Host:
                 try:
                     answer = self.start(question['do'], question['with']).result(float(question['seconds']))
                 except concurrent.futures.TimeoutError:
-                    answer = {'error': 'Thunderbird did not answer in time.'}
+                    answer = {'error': LATE}
                 guest.send_bytes(json.dumps(answer).encode('utf-8'))
 
     # What the host does by itself. One thing at a time, and never on the thread that hears the add-on: a command that
@@ -244,7 +247,7 @@ class Link:
             self.line.send_bytes(json.dumps({'do': what, 'with': details, 'seconds': seconds}).encode('utf-8'))
             if not self.line.poll(seconds + 10):
                 self.line.close()  # a late answer must not be taken for the next one's
-                raise errors.Oops('Thunderbird did not answer in time.')
+                raise errors.Oops(LATE)
             return answered(json.loads(self.line.recv_bytes(LARGEST).decode('utf-8')))
         except (EOFError, OSError):
             raise errors.Oops('Thunderbird was closed, or the line to its add-on broke.') from None
@@ -396,25 +399,10 @@ def letter(state, item):
     return {'key': key_of(item), 'account': mailboxes.main_address(state), 'from': item['sender'], 'to': item['to'], 'subject': item['subject'], 'body': item['body']}
 
 
-def settle(state, link):
-    """A letter was handed over and the answer never came (Thunderbird crashed, say). If it is in Sent it went, and is
-    recorded; if not, it waits as before. Without this look it could go out twice. Returns what to list as done."""
-    info = tbridge.bridge(state)
-    lost = info.get('handed')
-    if not lost:
-        return []
-    found = link.ask('find', 150, since=int((lost['at'] - 300) * 1000), **{k: lost[k] for k in ('key', 'to', 'subject', 'body')})
-    info.pop('handed')
-    item = next((i for i in records.unsent(state) if key_of(i) == lost['key']), None)
-    if item and found.get('messageId') is not None:
-        return went(state, item, found['messageId'])
-    storage.save(state)
-    return []
-
-
 def went(state, item, ident):
     info = tbridge.bridge(state)
-    info.pop('handed', None)
+    if (info.get('handed') or {}).get('key') == key_of(item):
+        info.pop('handed')
     info.update(problem='', last_sent=int(clock.now()))
     tbridge.tally(state, 'sent')
     done = tracker.record_send(state, dict(item, message_id=tbridge.same_id(ident) if ident else None))
@@ -423,34 +411,101 @@ def went(state, item, ident):
 
 
 def send(state, limit, sleep=time.sleep):
-    """Send what waits, through Thunderbird: each letter is recorded the moment Thunderbird says it went. Stops at the
-    first that does not go, since a refused sign-in or a sending limit would only fail again."""
-    done = []
+    """Send what waits, through Thunderbird: each letter is recorded the moment Thunderbird says it went.
+
+    When a mail server refuses a letter, Thunderbird shows a message and answers only once someone pressed OK in it; until
+    then the letters after it may wait as well, and go when it is pressed. So one without an answer is put aside, neither
+    sent again nor called sent until Thunderbird can say (see settle), and the next one is tried. Two in a row that fail
+    stop the run, since a refused sign-in or a sending limit would only fail again."""
+    done, not_taken, in_a_row = [], [], 0
     try:
-        if not tracker.to_send(state, limit) and not tbridge.bridge(state).get('handed'):
+        if not tracker.to_send(state, limit) and not tbridge.bridge(state).get('handed') and not tbridge.bridge(state).get('aside'):
             return done
         with line() as link:
             done += settle(state, link)
-            for number, item in enumerate(tracker.to_send(state, limit)):
+            aside = {one['key'] for one in tbridge.bridge(state).get('aside', [])}
+            for number, item in enumerate(i for i in tracker.to_send(state, limit) if key_of(i) not in aside):
                 if number:
                     sleep(PAUSE)
                 paper = letter(state, item)
                 tbridge.bridge(state)['handed'] = {**{k: paper[k] for k in ('key', 'to', 'subject', 'body')}, 'at': int(clock.now())}
                 storage.save(state)  # written down first: see settle
                 try:
-                    ident = link.ask('send', 150, **paper)['messageId']
+                    ident = link.ask('send', SENDING, **paper)['messageId']
                 except Refused as problem:
                     if problem.before:
                         tbridge.bridge(state).pop('handed')
-                    raise
+                    if problem.before or str(problem) == CLOSED:
+                        raise
+                    why = not_sent(str(problem))
+                    if str(problem) == LATE:
+                        why = UNANSWERED
+                        put_aside(state)
+                        not_taken.append(tracker.record_refused(state, item, why, 'Not known whether this email went. '))
+                    else:
+                        done += settle(state, link)
+                        if not any(key_of(one) == key_of(item) for one in records.unsent(state)):  # it went after all: only its copy in Sent failed
+                            continue
+                        not_taken.append(tracker.record_refused(state, item, why))
+                    in_a_row += 1
+                    if in_a_row == FAILED_IN_A_ROW:
+                        raise errors.Oops(str(in_a_row) + ' letters in a row did not go. ' + ('' if why == UNANSWERED else 'The last: ') + why + '.') from None
+                    continue
+                in_a_row = 0
                 done += went(state, item, ident)
     except errors.Oops as problem:
         tbridge.note_problem(state, 'Thunderbird could not send: ' + str(problem))
         tbridge.trouble('Not sent: ' + str(problem))
         storage.save(state)
         stopped = errors.Oops((str(len(done)) + ' sent and recorded, then it stopped. ' if done else 'Nothing was sent. ') + 'Thunderbird: ' + str(problem) + ' The rest goes with the next send; nothing is sent twice.')
-        stopped.done = done
+        stopped.done = done + not_taken
         raise stopped from None
+    if not_taken:
+        tbridge.note_problem(state, 'Thunderbird could not send every letter. ' + (UNANSWERED + '.' if tbridge.bridge(state).get('aside') else 'The log of each request says why.'))
+        tbridge.trouble('Not sent: ' + ', '.join(not_taken))
+        storage.save(state)
+    return done + not_taken
+
+
+UNANSWERED = 'Thunderbird may be showing a message about it: press OK there, and the next send checks again'
+
+
+def not_sent(why):
+    """Thunderbird's reason, without the words every one of them has."""
+    return ' '.join(re.sub(r'messages\.sendMessage failed:|Sending (?:of the message )?failed[.!]?|An error occurred while sending mail[.:]?|Please check the message(?: recipient "[^"]*")? and try again\.?', ' ', why, flags=re.I).split())[:300].rstrip('.') or 'no reason given'
+
+
+def put_aside(state):
+    info = tbridge.bridge(state)
+    info.setdefault('aside', []).append(info.pop('handed'))
+
+
+def settle(state, link):
+    """Letters handed over whose answer never came (Thunderbird crashed, say, or shows a message about one). One that is
+    in Sent went, and is recorded; one that is not waits as before. Without this look it could go out twice. One that
+    Thunderbird still cannot say anything about stays aside. Returns what to list as done."""
+    info, done = tbridge.bridge(state), []
+    lost, silent = [info['handed']] if info.get('handed') else [], 0
+    for one in lost + info.get('aside', [])[:]:
+        try:
+            found = link.ask('find', 150 if one in lost else 15, since=int((one['at'] - 300) * 1000), **{k: one[k] for k in ('key', 'to', 'subject', 'body')})
+        except Refused as problem:
+            if one in lost or str(problem) != LATE:
+                raise
+            silent += 1
+            if silent == FAILED_IN_A_ROW:  # the message is still open, and the others wait behind it
+                break
+            continue
+        if one in lost:
+            info.pop('handed')
+        else:
+            info['aside'].remove(one)
+        if not info.get('aside'):
+            info.pop('aside', None)
+        item = next((i for i in records.unsent(state) if key_of(i) == one['key']), None)
+        if item and found.get('messageId') is not None:
+            done += went(state, item, found['messageId'])
+        storage.save(state)
     return done
 
 

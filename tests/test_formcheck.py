@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -409,3 +410,14 @@ class FormCheckTests(FdbCase):
         lower = formcheck.html_form_fields('<form><label for="d">Date of birth (required)</label><input id="d" name="dob"></form>')
         self.assertEqual(lower['fields'][0]['label'], 'Date of birth')
         self.assertEqual(lower['fields'][0]['required'], 'yes')
+
+
+class AddressTests(unittest.TestCase):
+    def test_a_long_dash_or_an_accented_letter_goes_out_as_a_browser_sends_it(self):
+        self.assertEqual(formcheck.as_sent('https://a.example/privacy\u2013form?q=\u00e9&x=%20#y'), 'https://a.example/privacy%E2%80%93form?q=%C3%A9&x=%20#y')
+        self.assertEqual(formcheck.as_sent('https://a.example/plain'), 'https://a.example/plain')
+        with self.assertRaises(errors.Oops):  # in plain letters it could name another site
+            formcheck.as_sent('https://ex\u00e4mple.example/form')
+
+    def test_a_mark_that_turns_letters_around_is_left_out_of_a_name(self):
+        self.assertEqual(addresses.printable('Acme \u202egro.live\u2066 Inc'), 'Acme gro.live Inc')

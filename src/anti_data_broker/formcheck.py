@@ -463,12 +463,26 @@ class StayOnTheirSite(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+UNSENDABLE = ('I could not send that form\'s address as it is written, so the page was not read. That is a limit of this check, not a sign '
+              'that their form is broken: open the address in your browser.')
+
+
+def as_sent(url):
+    """The address in the plain characters a web request is made of. A long dash or an accented letter after the site's
+    name goes out in its percent form, the way a browser sends it. A site's name with such a letter is not sent: turned
+    into plain letters here, it could name another site than the one a browser opens."""
+    site, rest = re.match(r'([^/?#]*//[^/?#]*)(.*)', url, re.DOTALL).groups()
+    if not site.isascii():
+        raise errors.Oops(UNSENDABLE)
+    return site + re.sub(r'[^\x00-\x7f]+', lambda found: urllib.parse.quote(found.group(0)), rest)
+
+
 def read_page(url, broker, vouched=''):
     """Fetch one form page, the way a browser asks for it, but with no cookies and nothing about you. A redirect is
     followed only while every hop stays on the broker's domain or the form services."""
     if not form_host_allowed(url, broker, vouched):
         raise errors.Oops('That page is not on ' + broker['name'] + '\'s own website or a privacy form service, so it is not read.')
-    asked = urllib.request.Request(url, headers={'User-Agent': 'anti_data_broker/' + VERSION + ' (reads what a privacy form asks for)', 'Accept': 'text/html,*/*'})
+    asked = urllib.request.Request(as_sent(url), headers={'User-Agent': 'anti_data_broker/' + VERSION + ' (reads what a privacy form asks for)', 'Accept': 'text/html,*/*'})
     # Only from public addresses: a broker's name, or a broker added by hand, could point at this computer or your own network.
     from . import publicnet
     with urllib.request.build_opener(StayOnTheirSite(broker), publicnet.PublicHTTPS).open(asked, timeout=30) as response:  # nosec B310

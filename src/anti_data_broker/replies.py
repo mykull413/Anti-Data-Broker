@@ -84,7 +84,9 @@ KEPT = r'(?:stored|held|processed|used|kept|retained|maintained)'
 A_REQUEST = r'(?:this |your |the )?(?:(?:privacy|deletion|removal|erasure|data) )?request'
 MARKED_COMPLETE = (r'\b(?:(?:we have|we\'ve) (?:now |since |already )?(?:marked ' + A_REQUEST + r' (?:as )?(?:complete|completed|processed)'
                    r'|taken (?:the |appropriate |necessary |required |requested )?action (?:as )?per ' + A_REQUEST + r')'
-                   r'|(?:this|your|the) (?:(?:privacy|deletion|removal|erasure|data) )?request (?:has been|was) (?:now |since |already )?marked (?:as )?(?:complete|completed|processed))'
+                   r'|(?:this|your|the) (?:(?:privacy|deletion|removal|erasure|data) )?request (?:has been|was) (?:now |since |already )?marked (?:as )?(?:complete|completed|processed)'
+                   # "Delete Request: We have searched our records and resolved this request."
+                   r'|we have searched our records and resolved ' + A_REQUEST + r')'
                    r'(?: (?:with|using|based on) the (?:information|details) (?:you )?provided)?(?= *(?:[.!?;]|$))')
 # "Your request to opt out of the sale of your information has been processed. No further action is needed": an opt-out alone
 # leaves the deletion open, but here they say they are finished. Not where a deletion is mentioned: that may still be to come.
@@ -92,6 +94,23 @@ MARKED_COMPLETE = (r'\b(?:(?:we have|we\'ve) (?:now |since |already )?(?:marked 
 OPT_OUT_FINISHED = (r'^(?!.*\b(?:delet|eras)).*\byour opt[- ]?out request (?:was|has been) (?:resolved|completed|fulfilled)(?= *(?:[.!;]|$))|'
                     r'^(?!.*\b(?:delet|eras))(?=.*\brequest to opt[- ]?out\b[^.!?;]{0,120}?\bhas been (?:processed|completed)(?= *[.!;]))'
                     r'.*\bno (?:further|additional|other) action is (?:needed|required|necessary)(?: (?:for|on|regarding) (?:this|your) request| (?:from|by) you| on your (?:part|end))?(?= *(?:[.!;]|$))')
+# "I cannot locate a matching record" and "we have not been able to locate or verify any personally identifiable information
+# associated with you in our records". Each ends its sentence. A search that lacks something ("without your address we cannot
+# locate a record") found nothing out, and a reply that also asks a question, asks you to send something or goes on looking is left to the
+# other rules.
+LACKING = r'(?![^.!?;]{0,300}\b(?:without|unless|until|because|since|as|if|so|therefore|only|based|yet|still)\b)'
+ASKS_NOTHING = r'^(?!.*\?)(?!.*\bwill (?:\w+ )?(?:review|search|check|look|continue|investigate)\b)(?!.*\b(?:please|kindly|you (?:must|need to|will need to|have to)) (?:\w+ )?(?:provide|send|supply|share|give|reply|respond|confirm|verify|submit|complete|resubmit)\b)'
+NOTHING_LOCATED = (
+    ASKS_NOTHING + r'(?:.*?[.!?;] )??' + LACKING + r'[^.!?;]{0,160}?'
+    r'(?:\b(?:we|i) (?:cannot|can ?not|can[\'’]?t) (?:locate|find) (?:a|any) (?:matching )?(?:personal )?(?:records?|data|information|match)'
+    r'|\b(?:we|i|but|and) do not have (?:these|those|your) (?:personal )?(?:details|data|information|records?) (?:in|on|within) our (?:systems?|records|databases?|files)'
+    r'|\b(?:we|i) have not been able to (?:locate|find|identify)(?: or (?:locate|find|identify|verify))? any personal(?:ly identifiable)? (?:information|data) (?:associated with|relating to|about|on) you)'
+    r'(?: (?:in|on|within) (?:our|its|their) (?:systems?|records|databases?|files))?(?= *(?:[.!;]|$))')
+# "We do not hold any personal data associated with this individual", said of you as of a third person. Who holds nothing has
+# to be them, and the sentence ends there.
+NOTHING_ON_THIS_PERSON = (
+    r'(?<!\bwhen )(?<!\bonce )(?<!\buntil )(?<!\bif )\b(?:we|our (?:systems?|records|databases?|files)) (?:do|does) not (?:currently )?(?:have|hold|store|possess) any (?:personal )?(?:data|information|records?) '
+    r'(?:matching|associated with|relating to|concerning|about) (?:this|the) (?:individual|person|consumer|data subject)(?: (?:in|on|within) (?:our|its|their) (?:systems?|records|databases?|files))?(?= *(?:[.!;]|$))')
 # What a broker's reply usually means. Checked in this order; the first match wins.
 # A German reply that nothing about you was found: "konnten wir keinen aktiven, auf die u. g. Person eindeutig zuordenbaren
 # Datensatz in unseren aktuell verarbeiteten Beständen feststellen". No other rule here reads German, so nothing else would
@@ -109,7 +128,7 @@ NOTHING_IN_GERMAN = (
     r'(?!.*\b(?:bitten?|benötigen|brauchen|erforderlich|(?:können|könnten|senden|schicken|teilen|nennen|geben|füllen|reichen|übermitteln|bestätigen|klicken|nutzen) sie)\b'
     + GERMAN + r'{0,160}?(?:anschrift|adresse|geburtsdatum|ausweis|formular|identität|nachweis|angaben|informationen|nummer|link)\w*)'
     r'(?!.*\b(?:da|weil|ohne|wenn|falls|sofern|solange|bevor)\b' + GERMAN + r'{0,160}?\b(?:(?:konnten|können|haben) wir|wir (?:konnten|können|haben))\b)'
-    r'(?!.*\b(?:noch nicht|wir prüfen|prüfen wir|jedoch|allerdings|aber)\b)'
+    r'(?!.*\b(?:noch nicht|wir prüfen|prüfen wir|jedoch|allerdings|aber|bitte (?:teilen|senden|schicken|nennen|geben|übermitteln|bestätigen|antworten|füllen|nutzen|klicken))\b)'
     r'(?:.*?(?:[.!?;:]|\b(?:herr|frau|damen und herren|guten tag|hallo)\b[^.!?;:,]{0,60},) )??'
     r'(?=' + GERMAN + r'{0,300}?\b(?:person|ihnen|über sie)\b)'
     r'(?:(?:auf (?:grundlage|basis)|anhand) der (?:von ihnen )?(?:vorliegenden|angegebenen|genannten|übermittelten) [a-zäöüß-]{1,40},? )?' + GERMAN_YOU + r'?'
@@ -139,6 +158,10 @@ REPLY_RULES = [
     ('wants_details', r'\b(?:insufficient|not (?:have )?(?:sufficient|enough)|(?:do|does) not have (?:sufficient|enough)) information\b'
                       r'|\b(?:due to|because of|owing to) (?:a |the )?lack of (?:accurate |sufficient |complete |valid |correct )?(?:postal |address |contact |identifying |personal )?(?:information|details)\b'
                       r'|\b(?:please (?:provide|reply with|send)|and reply with your)\b[^.!?]{0,80}\b(?:date of birth|address|phone|full name)\b'
+                      # "To complete your request, please reply to this email with your date of birth." Only as what the request
+                      # itself needs: "to appeal, please reply with your name and case number" comes with an answer.
+                      r'|(?:^|[.!?;:] )(?:(?:in order )?(?:for us )?to (?:complete|process|continue|proceed|verify|fulfil+|honou?r|locate|identify|find|finish)\b[^.!?;:]{0,100}?,? )?please reply to this e-?mail with\b'
+                      r'(?![^.!?;]{0,140}?\b(?:reasons?|appeal|case number|if)\b)[^.!?;]{0,140}?\byour (?:full )?(?:(?:first and last )?name|street address|postal address|home address|date of birth|phone number)\b'
                       r'|\bwe(?: will|[\'’]ll)? (?:need|require) (?:your|the|you to provide)\b[^.!?]{0,40}?\b(?:date of birth|address|phone|full name)\b'
                       r'|\bwe(?: will|[\'’]ll)? (?:need|require) an? (?:(?:full|complete|current|valid|physical) ){0,2}(?:(?:mailing|postal|street|home|e-?mail) address|phone number|date of birth)\b'
                       r'|\bthe (?:(?:one|single|only) )?(?:(?:further|additional|more|other) )?detail (?:that )?we (?:(?:will|still|also|just) )?(?:need|require) (?:is|would be)\b[^.!?]{0,60}\b(?:address|postcode|postal code|date of birth|phone|full name|e-?mail)\b'
@@ -165,6 +188,8 @@ REPLY_RULES = [
     ('no_record', r'\b(?:do|does) not (?:currently )?(?:have|hold|store) any (?:personal )?(?:data|information|records?) (?:in|on|within) (?:our|its|their) (?:systems?|records|databases?|files) '
                   r'(?:which|that) (?:match(?:es)?|relates? to|corresponds? (?:to|with)|(?:is|are) (?:associated with|linked to|about))\b(?![^.!?]*\byet\b)'),
     ('no_record', NOTHING_IN_GERMAN),
+    ('no_record', NOTHING_LOCATED),
+    ('no_record', NOTHING_ON_THIS_PERSON),
     ('wants_details', r'\b(?:send|give|provide) us (?:with )?(?:the|your) (?:complete|full) (?:street|mailing|postal|home) address\b'),
     # A privacy service's result line, and a company with nothing to take out: each said as finished.
     ('no_record', r'\boutcome:? no matching (?:data|records?|information) (?:was |were )?found\b|\bwe have nothing to (?:remove|delete|erase) from our (?:systems?|records|databases?|files)\b(?![^.!?;]*\b(?:yet|so far)\b)'),
@@ -381,8 +406,10 @@ IF_WE_NEED = r'\bif (?:[^,.!?;]{0,60}?\bor )?(?:we|they|our team) (?:reasonably 
 # the sentence: "please see the attached form for further details and reply with your date of birth" still asks.
 IF_WE_NEED += (r'|\b(?:see|visit|refer to|consult|review|view|read) (?:our|the)\b[^.!?;]{0,80}?\bfor (?:any )?(?:additional|more|further) '
                r'(?:information|details)\b(?: (?:about|on|regarding|concerning)\b[^,.!?;:]*)?(?= *(?:[.!?;]|$))')
+# "We honor requests ... received from residents of these states" is no receipt, and says nothing of your request.
+ONLY_RESIDENTS = r'(?:^|(?<=[.!?;] ))[^.!?;]{0,200}?\brequests?\b[^.!?;]{0,120}?\b(?:received |submitted |made )?(?:from|by|for) (?:[\w-]+ )?residents of (?:these|those|the (?:following|above|listed)|certain) states\b[^.!?;]*'
 # "We have processed your request and were unable to find any data" is not a deletion: nothing was held.
-NOTHING_FOUND = r'\b(?:processed|completed?)\b(?:(?!delet|remov|eras|suppress)[^!?]){0,80}?\b(?:(?:unable to|did not|could not|cannot) (?:find|locate)|found no)\b'
+NOTHING_FOUND = r'\b(?:processed|completed?)\b(?:(?!delet|remov|eras|suppress)[^!?]){0,80}?\b(?:(?:unable to|did not|could not|cannot) (?:find|locate)|found no|confirmed that we do not (?:hold|have) any)\b'
 # "It has not been processed yet" and "we need an additional 45 days" are not refusals: a sentence that says the
 # request is still open is set aside, and so is "if we are unable to verify it, we will write".
 # Issue 199: in "the state does not, yet, have privacy regulations" the "yet" is about a law, not the request, so a
@@ -594,6 +621,7 @@ LOOK_AGAIN = (r"\bif you (?:believe|think|suspect|feel) (?:that )?(?:we|they|our
               r"(?![^.!?;]*\b" + STILL_TO_DO + r"\b)[^.!?;]*?\bplease (?:reply|respond|write back) with (?:the|those|these|any) details\b[^.!?;]*")
 SET_ASIDE = {'moved': AGENTS_SEND_TO, 'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + ONLY_IF_HELD + '|' + WILL_TELL + '|' + CHECK_LATER, 'wants_id': FOR_AGENTS + '|' + NEVER_GETS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS + '|' + LOOK_AGAIN, 'refused': NOT_YET + '|' + STILL_OPEN,
              'no_record': NOT_ON_YOU + '|' + NO_RECORD_OF_US, 'use_form': ALSO_BY_FORM + '|' + NEXT_TIME + '|' + POLICY_POINTER + '|' + QUESTION_POINTER + '|' + MORE_DETAILS_OPTION + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + SIGN_IN_CODE + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
+SET_ASIDE['received'], SET_ASIDE['done'] = ONLY_RESIDENTS, SET_ASIDE['done'] + '|' + ONLY_RESIDENTS
 SET_ASIDE['suppressed'] = SET_ASIDE['done'] + r'|\bwhether\b[^.!?;]*'
 # "No records match. To complete your request, click the link below": something is left for you to do, so it closes nothing.
 CLICK_TO_FINISH = (r'\bto (?:complete|finish|continue|process) your request\b[^.!?;]{0,80}?\b(?:click|follow|open|use) (?:on )?(?:the|this) (?:following )?(?:link|button)\b'

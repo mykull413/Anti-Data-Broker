@@ -30,6 +30,7 @@ class FakeAddon:
     def __init__(self, *addresses):
         self.addresses, self.mail, self.sent, self.asked, self.can_send = list(addresses), {}, [], [], True
         self.refuse = self.lose = self.away = None
+        self.bad, self.open = {}, set()  # an address its server refuses, and one it still shows a message about
 
     def put(self, address, raw, folder='inbox'):
         self.mail.setdefault((address, folder), []).append(raw)
@@ -51,7 +52,11 @@ class FakeAddon:
             return {'folders': ['/' + given['folder']], 'left': 0, 'messages': out}
         if what == 'read':
             return {'raw': base64.b64encode(everything[given['message']]).decode()}
+        if what == 'find' and given['to'] in self.open:
+            return {'error': tbmail.LATE}
         if what == 'send':
+            if given['to'] in self.bad:
+                return dict(self.bad[given['to']])
             if self.refuse:
                 return dict(self.refuse)
             self.sent.append(given)
@@ -87,6 +92,13 @@ class Case(FdbCase):
         ref = sorted(self.state['requests'])[n]
         return self.state['requests'][ref], self.state['brokers'][self.state['requests'][ref]['broker']]
 
+    def more_brokers(self):
+        for n in range(4):
+            self.state['brokers']['x%d' % n] = {'name': 'Extra %d' % n, 'email': 'desk@' + 'extra%d.example' % n, 'website': '', 'source': 'test'}
+
+    def address(self, request):
+        return self.state['brokers'][request['broker']]['email']
+
     def send(self, limit=20):
         with self.on_line():
             return tbmail.send(self.state, limit, sleep=lambda s: None)
@@ -119,21 +131,71 @@ class SendTests(Case):
     def test_a_letter_whose_answer_was_lost_is_found_in_sent_and_never_goes_twice(self):
         request, _ = self.letter()
         self.bird.lose = True
-        with self.assertRaises(errors.Oops):
-            self.send()
-        self.assertEqual((request['state'], storage.load()['thunderbird']['handed']['key']), ('draft', request['ref'] + ':request'))
+        self.assertIn(tracker.REFUSED, self.send()[0])
+        self.assertEqual((request['state'], storage.load()['thunderbird']['aside'][0]['key']), ('draft', request['ref'] + ':request'))
         self.bird.lose = None
         self.assertEqual(self.send(), [request['ref']])
         self.assertEqual((len(self.bird.sent), request['state'], request['sent_ids']), (1, 'sent', ['<tb-1@yahoo.example>']))
 
     def test_a_letter_that_never_went_goes_with_the_next_send(self):
         request, _ = self.letter()
-        self.bird.refuse = {'error': 'The server said no.', 'before': False}
-        with self.assertRaises(errors.Oops):
-            self.send()
+        self.bird.refuse = {'error': 'messages.sendMessage failed: Sending FAILED! An error occurred while sending mail. The mail server responded: Looks like spam. Please check the message and try again.', 'before': False}
+        self.assertIn('Looks like spam; it still waits', self.send()[0])
+        self.assertIn('This email was not sent: The mail server responded: Looks like spam', request['log'][-1])
         self.bird.refuse = None
         self.assertEqual(self.send(), [request['ref']])
         self.assertEqual(self.bird.asked, ['send', 'find', 'send'])
+        self.assertNotIn('send_refused', request)
+
+    def test_one_letter_the_server_refuses_never_holds_up_the_rest(self):
+        self.more_brokers()
+        made = tracker.prepare(self.state, 4)
+        bad = self.address(made[1])
+        self.bird.bad[bad] = {'error': tbmail.LATE}  # Thunderbird shows a message, and answers once it is closed
+        done = self.send()
+        self.assertEqual((len(self.bird.sent), sum(tracker.REFUSED in line for line in done)), (3, 1))
+        self.assertIn('press OK there', tbridge.status(self.state)['problem'])
+        self.assertIn('Not known whether', self.state['requests'][made[1]['ref']]['log'][-1])
+        self.bird.open.add(bad)
+        self.bird.asked.clear()
+        self.assertEqual(self.send(), [], 'the message is still open')
+        self.assertEqual(self.bird.asked, ['find'], 'not sent again while nobody knows whether it went')
+        self.bird.open.clear()
+        self.bird.bad.clear()
+        self.assertEqual(self.send(), [made[1]['ref']])
+        self.assertEqual(len({one['to'] for one in self.bird.sent}), 4)
+        self.assertNotIn('aside', self.state['thunderbird'])
+
+    def test_a_letter_that_went_once_the_message_was_closed_is_not_sent_again(self):
+        request, _ = self.letter()
+        self.bird.lose = True
+        self.send()
+        self.bird.open.add(self.address(request))
+        self.send()
+        self.assertEqual(request['state'], 'draft')
+        self.bird.open.clear()
+        self.assertEqual(self.send(), [request['ref']])
+        self.assertEqual(len(self.bird.sent), 1)
+
+    def test_two_letters_in_a_row_that_fail_stop_the_run_and_go_last_the_next_time(self):
+        self.more_brokers()
+        made = tracker.prepare(self.state, 4)
+        self.bird.refuse = {'error': 'Unable to log in.', 'before': False}
+        with self.assertRaises(errors.Oops) as said:
+            self.send()
+        self.assertIn('2 letters in a row did not go. The last: Unable to log in.', str(said.exception))
+        self.assertEqual(self.bird.asked.count('send'), 2)
+        self.bird.refuse = None
+        self.assertEqual(self.send(), [made[n]['ref'] for n in (2, 3, 0, 1)])
+
+    def test_thunderbird_closing_stops_the_run_at_once(self):
+        self.more_brokers()
+        tracker.prepare(self.state, 4)
+        self.bird.refuse = {'error': tbmail.CLOSED}
+        with self.assertRaises(errors.Oops):
+            self.send()
+        self.assertEqual(self.bird.asked, ['send'])
+        self.assertIn('handed', self.state['thunderbird'], 'looked for in Sent the next time')
 
     def test_the_daily_run_sends_and_reads_in_one_go_and_carries_on_when_thunderbird_is_closed(self):
         self.state['thunderbird'].update(replies=3, replies_told=1)

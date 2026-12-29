@@ -177,11 +177,26 @@ def to_send(state, limit=20):
     """What goes out next, in order: follow-ups first, then first letters up to the limit, leaving out the companies
     nobody has checked. Each carries the address it goes from."""
     profile = person.need_profile(state)
-    items = [i for i in records.unsent(state) if i['ref'] not in held(state)]
-    items = [i for i in items if i['label'] != 'request'] + [i for i in items if i['label'] == 'request'][:max(0, limit)]  # a negative limit would slice from the end
+    # One that was refused goes last, so it never takes the place of one that was not tried.
+    was_refused = lambda item: bool(state['requests'][item['ref']].get('send_refused'))
+    items = sorted((i for i in records.unsent(state) if i['ref'] not in held(state)), key=was_refused)
+    items = sorted([i for i in items if i['label'] != 'request'] + [i for i in items if i['label'] == 'request'][:max(0, limit)], key=was_refused)  # a negative limit would slice from the end
     # A follow-up names the letters before it, so mail programs show it in the same conversation.
     before = lambda i: state['requests'][i['ref']].get('sent_ids') or [] if i['label'] != 'request' else []
     return [dict(i, sender=person.for_broker(profile, state['brokers'][state['requests'][i['ref']]['broker']])['email'], follows=before(i)) for i in items]
+
+
+REFUSED = ' (not sent: '  # marks a result of send_all that did not go out
+
+
+def record_refused(state, item, why, said='This email was not sent: '):
+    """A letter that was not taken, for a reason that is not its address: it still waits, behind the others."""
+    request = state['requests'][item['ref']]
+    if request.get('send_refused') != why:  # said once, not every day
+        records.log(request, said + why)
+    request['send_refused'] = why
+    storage.save(state)
+    return item['ref'] + REFUSED + why + '; it still waits)'
 
 
 def record_send(state, item, bounced=False):
@@ -189,6 +204,7 @@ def record_send(state, item, bounced=False):
     once, whichever way it was sent. Returns what to list as done."""
     person.need_profile(state)
     done, request = [], state['requests'][item['ref']]
+    request.pop('send_refused', None)
     if bounced:  # as a bounce reply: their form if they have one, otherwise the address is dead
         records.clear_mail(state, lambda m: m['ref'] == item['ref'], sent=False)
         if item['label'] != 'answer-partial':  # that one is an extra on a request they already closed: it stays closed
@@ -216,7 +232,8 @@ THUNDERBIRD_SENDS = 'Your address sends through Thunderbird: it was asked to sen
 def send_all(state, limit=20, password=None):
     """Send what is waiting: follow-ups first, then first letters, up to the limit. Each one is recorded the moment
     the mail server accepts it and the record is saved, so stopping half way never sends anything twice.
-    An address the server refuses is a bounce, as if they had written back, and never holds up the rest.
+    An address the server refuses is a bounce, as if they had written back, and never holds up the rest. A letter
+    refused for another reason still waits, behind the others, and is named in the result with the reason.
     When your address sends through Thunderbird, it sends them now; an add-on before 2.0 is asked to, and this returns
     nothing yet."""
     from . import tbmail
@@ -228,20 +245,28 @@ def send_all(state, limit=20, password=None):
             state['tb_send'] = {'limit': max(0, limit), 'asked_at': int(clock.now()), 'tried': []}
         storage.save(state)
         return []
-    items, done = to_send(state, limit), []
+    items, done, not_taken = to_send(state, limit), [], []
 
-    def accepted(item, bounced=False):
-        done.extend(record_send(state, item, bounced))
+    def accepted(item, bounced=False, refused=''):
+        if refused:
+            not_taken.append(record_refused(state, item, refused))
+        else:
+            done.extend(record_send(state, item, bounced))
 
     try:
         outbound.smtp_send(profile, items, password, accepted)
+    except errors.Oops as problem:
+        if done or not_taken:
+            problem = errors.Oops((str(len(done)) + ' sent and recorded, then it stopped. ' if done else '') + str(problem))
+            problem.done = done + not_taken
+        raise problem from None
     except (OSError, smtplib.SMTPException) as problem:
         if done:
             raise errors.Oops(str(len(done)) + ' sent and recorded, then it stopped: ' + outbound.explain(problem) + ' Run "send" again for the rest; nothing will be sent twice.')
         if outbound.limited(problem):  # said plainly to the person and to an AI over MCP, not as a raw server code
             raise errors.Oops(outbound.explain(problem)) from None
         raise
-    return done
+    return done + not_taken
 
 
 def new_address(state, request, address):
@@ -267,6 +292,7 @@ def new_address(state, request, address):
     if dead.pop(found, None) is not None:  # you chose to try it again: dead once more only if it bounces once more
         request['dead_addresses'] = dead
     request.pop('better_address', None)
+    request.pop('send_refused', None)
 
 
 WALL_WHY = 'takes requests only through a form that demands an identity document'
@@ -605,7 +631,13 @@ def routine(state, limit=20, send=False, read=False):
         elif not os.environ.get('FDB_SMTP_PASS'):
             done['notes'].append('Nothing was sent: set FDB_SMTP_PASS to your app password to send on a schedule' + pages.say(', or open the send page.', '.'))
         else:
-            done['sent'] = send_all(state, max(limit, 20))  # letters already waiting go out whatever today's limit for new ones
+            try:
+                done['sent'] = send_all(state, max(limit, 20))  # letters already waiting go out whatever today's limit for new ones
+            except errors.Oops as problem:
+                if not hasattr(problem, 'done'):
+                    raise
+                done['sent'] = problem.done
+                done['notes'].append(str(problem))
             done['waiting_to_send'] = len(records.unsent(state))
     return done
 

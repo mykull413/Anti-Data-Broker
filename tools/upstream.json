@@ -1093,6 +1093,330 @@
    "why": "Broker lists (our weekly job brings those) and their documents and tests.",
    "on": "2026-12-25",
    "change": "Update send page filename in README"
+  },
+  "59bd767353ec80bdbd46b7a94ed19aa0e06715c4": {
+   "what": "take",
+   "why": "One refused letter no longer stops the rest; through Thunderbird too, in our own way.",
+   "on": "2026-12-29",
+   "change": "Keep sending when the mail server refuses one letter"
+  },
+  "01eb128f1894386c88644a8dffa4730915a92b08": {
+   "what": "take",
+   "why": "Taken as they are.",
+   "on": "2026-12-29",
+   "change": "Read a form whose address has a long dash or an accented letter"
+  },
+  "7bfb41c4dab2dd366c895a39a76bc549dd3aeac0": {
+   "what": "take",
+   "why": "Taken as they are.",
+   "on": "2026-12-29",
+   "change": "Leave turning marks out of words shown from outside"
+  },
+  "368b9c5ccc15b4523a956c27575793b75dbb5e9d": {
+   "what": "take",
+   "why": "The English wordings, in stricter form where theirs were tightened later. Left out: German and Italian replies, the rule for one company without names, and an opt-out read as settled.",
+   "on": "2026-12-29",
+   "change": "Leave a reply open when it says more than the new reading rules cover"
+  },
+  "9fc28106db6457665c1721b6de21d83129ff94aa": {
+   "what": "take",
+   "why": "The English wordings, in stricter form where theirs were tightened later. Left out: German and Italian replies, the rule for one company without names, and an opt-out read as settled.",
+   "on": "2026-12-29",
+   "change": "Leave a German receipt open when the reply also asks, refuses or deletes"
+  },
+  "5e4f259c4ec12c0815f0e3f4405cc1fed1f39e33": {
+   "what": "take",
+   "why": "The English wordings, in stricter form where theirs were tightened later. Left out: German and Italian replies, the rule for one company without names, and an opt-out read as settled.",
+   "on": "2026-12-29",
+   "change": "Read German and Italian replies and more no-record wording from issue 199"
+  },
+  "afba8934e6ea0ba71020a1b8c7760eb828e8c0fe": {
+   "what": "take",
+   "why": "The English wordings, in stricter form where theirs were tightened later. Left out: German and Italian replies, the rule for one company without names, and an opt-out read as settled.",
+   "on": "2026-12-29",
+   "change": "Read ten more broker replies correctly"
+  },
+  "1f406a9ed375570f6e85b15fff2c51051c9ec1bf": {
+   "what": "skip",
+   "why": "Ours does this already.",
+   "on": "2026-12-29",
+   "change": "Do not keep a form link a mail shows cut short"
+  },
+  "89c5d1b3f69bb5d956f3f489421410ac34e43a90": {
+   "what": "skip",
+   "why": "Ours does this already.",
+   "on": "2026-12-29",
+   "change": "A notice that writes a company's name as one word names it"
+  },
+  "d88fd343f34f92786cf9071204fc428f72faad5a": {
+   "what": "skip",
+   "why": "Ours does this already.",
+   "on": "2026-12-29",
+   "change": "Test a cut form link with the whole one in angle brackets beside it"
+  },
+  "772d75346917ccda090b2f77f715018d51d27b12": {
+   "what": "skip",
+   "why": "Ours matches by the number they gave in its own way (help desks).",
+   "on": "2026-12-29",
+   "change": "Match a later reply by the number its sender gave the request"
+  },
+  "d760393bc47c9365e00eafbecaf98934805903ef": {
+   "what": "skip",
+   "why": "Ours matches by the number they gave in its own way (help desks).",
+   "on": "2026-12-29",
+   "change": "Take only made-up case numbers as a request's own"
+  },
+  "6aa79a513a67939952908adfda2ecdc15376e9e3": {
+   "what": "skip",
+   "why": "Ours keeps what it found with the request and in the list of unknown senders.",
+   "on": "2026-12-29",
+   "change": "Keep unread notices when an inbox run stops partway"
+  },
+  "5ce93dd2cbbe44b12ddc12ae04d91816da42b3bc": {
+   "what": "skip",
+   "why": "Ours keeps what it found with the request and in the list of unknown senders.",
+   "on": "2026-12-29",
+   "change": "Merge pull request #294: keep unread notices when an inbox run stops partway"
+  },
+  "092ebd4477210ac7cd8dd797f0714e08437b525b": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Keep taught rules, registry pages and waiting letters as words safe to show"
+  },
+  "57681d007ffc711f0e7ec8d41e0c11710001d77d": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Refuse a control character in the details setup saves"
+  },
+  "27918c6129c108c5717783094dc86f7bbbc7e083": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Read an email address once, however long it is"
+  },
+  "9ad43b32a104f9470403f291f3740d3637473e32": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Read a catch-all domain once, with no pattern"
+  },
+  "c4be6ab2c14e65035277a7d1176f24944dfe376d": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Check each setup answer where it is given, not after the last question"
+  },
+  "7109b860ca7e5f5c6ed2a25b7d83491830804396": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Say plainly when a file, a broker name or a limit fits nothing"
+  },
+  "e53205a5498651e4e4a61cdf1fe69d02dd32da60": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Say plainly when the mail server hangs up after a refusal, and keep refused letters out of an assistant's sent list"
+  },
+  "500d479805eb5e9697cb918fd3085501c3431c2d": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Read a reviewed address once, with no pattern"
+  },
+  "04742127b99af1bd8ba3694542779738b9c0f7a6": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Say to wait when Gmail or Microsoft limits requests, not to check your settings"
+  },
+  "318ba86986f7d3f50374d10cd69e7e058eefa46e": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Keep requests from before a country was a choice of its own"
+  },
+  "eb037a89d47f07b3a347ca6435bcfd858c7b12a6": {
+   "what": "skip",
+   "why": "Setup in the terminal, assistants, type checks and parts we do not have or need.",
+   "on": "2026-12-29",
+   "change": "Add type annotations"
+  },
+  "d83aa6e1e39689a56c3238f68308fb73c2e3321d": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-29",
+   "change": "Correct the French complaint route from the CNIL's own page"
+  },
+  "e9cea7b60752314d7e0f9d7d653519d884738924": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-29",
+   "change": "Merge pull request #319: add France as a place to choose"
+  },
+  "a3f5d9bd0afebc1b3c2329a1198ec00be863b7d7": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-29",
+   "change": "Add France as a place: GDPR letter, CNIL complaint route, EU coverage and Europe region"
+  },
+  "eef8c9024eaedb2bc2611a04c41fc12fbd75e55e": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-29",
+   "change": "Shorten the Vietnamese letter to what the law asks for"
+  },
+  "d41486f9c4c655d3b279180c1e7008fc00a3a9eb": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-29",
+   "change": "Merge pull request #314: add Vietnam as a place and a reviewed market"
+  },
+  "98ebfe58fbc627b7c7f424f1fcd8ec9208afdb74": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-29",
+   "change": "Add Vietnam coverage"
+  },
+  "44145d7e66a6903f7df209dedccfc407c4ad815b": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-29",
+   "change": "Name what IMY decides about people-search sites and correct the Swedish steps"
+  },
+  "063aa16560d3f65b02ef64f67bbf043c4d46d24e": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-29",
+   "change": "Add Sweden GDPR/IMY jurisdiction entry and opt-out resources"
+  },
+  "61bc5c243c0646a53809e34a6443f837406e7ceb": {
+   "what": "later",
+   "why": "Letters for more countries.",
+   "on": "2026-12-29",
+   "change": "Add the Netherlands as a place, with the AP complaint route"
+  },
+  "16c413ca59bd427f3ead424026ab7951324f7950": {
+   "what": "later",
+   "why": "German letters, with the other countries.",
+   "on": "2026-12-29",
+   "change": "Say in the German letter too that a domain is only yours"
+  },
+  "07dc14d0cf0ad4c8abb3ca166fcc3b2753e93583": {
+   "what": "later",
+   "why": "German letters, with the other countries.",
+   "on": "2026-12-29",
+   "change": "German letters: say that German replies are yours to read, and keep a subject the company asks for"
+  },
+  "420e07c25cddc16c52b15291af736b402d231f04": {
+   "what": "later",
+   "why": "German letters, with the other countries.",
+   "on": "2026-12-29",
+   "change": "Send the reviewed German first letter to German-speaking brokers"
+  },
+  "631d6051497facab70f0fe9e9f9ca878e2157c5c": {
+   "what": "later",
+   "why": "Asking for every address at a domain of your own.",
+   "on": "2026-12-29",
+   "change": "Let letters ask for records under any address at a domain only you use"
+  },
+  "e60a35ab63f2f92e23e7aca1fd8ec5cdf159da85": {
+   "what": "later",
+   "why": "Asking for every address at a domain of your own.",
+   "on": "2026-12-29",
+   "change": "Refuse a school or government domain as the domain only you use"
+  },
+  "a0a74a0e1a22b87546765fc9bcb5546198231ad3": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Add seven sellers of German, Austrian and Swiss data from issue 320"
+  },
+  "148d7691de9a8ac392beefbdd510a91da29dddf2": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Say why arre.st gets no request: its operator removes nothing and its form waives claims"
+  },
+  "0a29332550d08b49ba7746861fc93ddbb66ed4d5": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Add five Austrian, Swiss and German address sellers from issue 242"
+  },
+  "13b1b47dcc9fa9acf1ac963b6dac00ae937495d4": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Say what choosing the Netherlands does in the README"
+  },
+  "59907f2e8d9d1c42c1fde4eabc2f0c1b8e15cc1a": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Update CI tests to include basedpyright and update readme"
+  },
+  "a89068aa36d3958ceea8d632634051ca187cde62": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Add basedpyright"
+  },
+  "b2dc8e00f9bc9ecbd9345ffa54198a139431b386": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Remove an import the hardening tests no longer use"
+  },
+  "7fc9db0abfb66fb82ae4a70c8a485ae1314a72d8": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Scale two reply-classification timing limits by reference_seconds()"
+  },
+  "dad729bd6951c919203490159a049ecc1a87eac5": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Look for the added header line in a draft, not for part of an address"
+  },
+  "5ad4f3e06d27b8ae5855e1eb45b44ace6080ead1": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Read the draft and the send page from the test's own folder"
+  },
+  "0618fbe995f2645fa3a2a7607c040b325090cafc": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Keep every test off the network"
+  },
+  "99b99fcd89ecf4616a4e6108d4b07d3292c6bb2c": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Test that a form address with other letters is sent encoded"
+  },
+  "e111748021755feda43253e509e070f8dbb85321": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Ship the reviewed German letter in the source archive, so its tests pass there"
+  },
+  "ae356f7794d78093d2250eb59c32a13cc978a18b": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Show how to schedule auto --send and keep the script's line endings Unix"
+  },
+  "2331773f969b1bf58de08ac44834fdce13c19fde": {
+   "what": "skip",
+   "why": "Lists come through the weekly job; the rest is their documents and tests.",
+   "on": "2026-12-29",
+   "change": "Use B2B-Datenbank.de's privacy address for requests"
   }
  }
 }

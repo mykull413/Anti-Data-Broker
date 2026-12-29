@@ -141,7 +141,19 @@ class SendingLimit(smtplib.SMTPResponseException):
     """The provider refused to send this email now; it says nothing about the broker's address."""
 
 
+def server_words(text):
+    return ' '.join((text.decode('utf-8', 'replace') if isinstance(text, bytes) else str(text)).split())[:300]
+
+
+def mailbox_full(answer):
+    """X.2.2 is a full mailbox at the broker (RFC 3463). Exchange also uses it for your own sending quota."""
+    text = server_words(answer[1]) if isinstance(answer, tuple) and len(answer) == 2 else ''
+    return bool(re.search(r'\b[45]\.2\.2\b', text)) and not re.search(r'submission|sending|\brate\b', text, re.I)
+
+
 def sending_limit(answer):
+    if mailbox_full(answer):
+        return False
     code, text = answer if isinstance(answer, tuple) and len(answer) == 2 else (0, b'')
     text = text.decode('utf-8', 'replace') if isinstance(text, bytes) else str(text)
     return 400 <= (code or 0) < 500 or bool(re.search(LIMIT_WORDS, text, re.I))
@@ -207,11 +219,15 @@ def test_login(host, port, address, secret, own=None):
     raise errors.Oops('Could not sign in to the sending server ' + host + ' (' + why(trouble) + ').')
 
 
-def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: None):
+REFUSED_IN_A_ROW = 3  # then it is likely the server refusing you, not one letter
+
+
+def smtp_send(profile, items, password=None, sent=lambda item, bounced=False, refused='': None):
     """Send through your own mailbox. The password is read from the environment or asked for, and never saved.
     The connection is encrypted and the server's identity is checked before the password is given.
     `sent` is called after each email the server accepts, so a failure half way never causes a second copy,
-    and with bounced=True for one whose address the server says does not exist; the rest still go."""
+    with bounced=True for one whose address the server says does not exist, and with the server's words in `refused`
+    for one it will not take now (it looks like spam, or the broker's mailbox is full); the rest still go."""
     if not smtp_host(profile):
         raise errors.Oops('This tool does not know the sending server for ' + (addresses.email_domain(profile['email']) or 'your address') + '. Your provider\'s help pages list it (search its name and "SMTP server"). '
                    'Type it when "send" asks, or set FDB_SMTP_HOST to it.' + or_the_page('No server or app password? Use the send page instead; it needs nothing.'))
@@ -221,6 +237,7 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
     host, own = smtp_host(profile), own_settings(profile)
     with signed_out(host, port, own) as server:
         server.login(os.environ.get('FDB_SMTP_USER') or own.get('user') or profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '')
+        in_a_row = 0
         for number, item in enumerate(items):
             if number:
                 time.sleep(2)  # no need to look like the spammers we are writing to
@@ -233,10 +250,24 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
             follows = [ident for ident in item.get('follows') or () if re.fullmatch(r'<[^<>\s]+>', str(ident))]
             if follows:
                 message['In-Reply-To'], message['References'] = follows[-1], ' '.join(follows)
+            refused, not_now = {}, None
             try:
                 refused = server.send_message(message) or {}  # with a Bcc, a dead broker address no longer refuses the whole message
             except smtplib.SMTPRecipientsRefused as problem:
                 refused = problem.recipients or {item['to']: None}
+            except smtplib.SMTPDataError as problem:  # this letter's text, not the address
+                if limited(problem):
+                    raise
+                not_now = problem.smtp_error
+            if mailbox_full(refused.get(item['to'])):
+                not_now = refused[item['to']][1]
+            if not_now is not None:
+                said, in_a_row = server_words(not_now) or 'no reason given', in_a_row + 1
+                sent(item, refused=said)
+                if in_a_row == REFUSED_IN_A_ROW:
+                    raise errors.Oops('Your mail server refused ' + str(in_a_row) + ' letters in a row, the last with "' + said + '". They still wait to be sent, and nothing after them was tried.')
+                continue
+            in_a_row = 0
             if item['to'] in refused:
                 if sending_limit(refused[item['to']]):
                     code, text = refused[item['to']]
@@ -253,7 +284,7 @@ def explain(problem):
         return 'Your mail server was not signed in to: ' + why(problem) + '.'
     if limited(problem):
         said = problem.smtp_error if isinstance(problem, smtplib.SMTPResponseException) else next(iter(problem.recipients.values()))[1]
-        said = ' '.join((said.decode('utf-8', 'replace') if isinstance(said, bytes) else str(said)).split())[:300]
+        said = server_words(said)
         return ('Your email provider stopped sending: it limits how many emails you may send, and said "' + said + '". That email did not go out, '
                 'and nothing after it was tried. A new account is often held to a few dozen an hour and a few hundred a day for its first week. '
                 'Wait an hour, or until tomorrow if it speaks of a day, before sending more.')

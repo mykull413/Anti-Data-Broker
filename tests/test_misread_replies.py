@@ -441,3 +441,40 @@ class MisreadReplyTests(FdbCase):
         self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': 'wants_ad_id'}])
         self.assertEqual((self.request['state'], self.request['answers']), ('message', []))
         self.assertEqual([m for m in self.state['mail'] if m['ref'] == self.ref], [])
+
+
+class WordsNotKnownBeforeTests(FdbCase):
+    def reads(self, wanted, *texts):
+        for text in texts:
+            with self.subTest(text[:60]):
+                self.assertEqual(replies.classify(text), wanted)
+
+    def test_nothing_held_said_in_other_words(self):
+        self.reads('no_record', 'Hello. I cannot locate a matching record.',
+                   'We have processed your request and confirmed that we do not hold any personal data concerning this individual.',
+                   'We have not been able to locate or verify any personally identifiable information associated with you in our records. There is no data available for deletion.')
+
+    def test_a_search_that_lacks_something_or_goes_on_closes_nothing(self):
+        for text in ('Without your address we cannot locate a record for you.', 'I cannot locate a matching record. A specialist will review your request within 45 days.',
+                     'I cannot locate a matching record. Please provide your former addresses.', 'I cannot find any records yet.', 'I cannot locate a matching record. Is this your only address?',
+                     'If we do not hold any personal data concerning this individual, we will write to you.', 'We do not hold any personal data concerning this individual. We are still searching.',
+                     'I cannot locate a matching record. We will continue to search.'):
+            with self.subTest(text[:60]):
+                self.assertNotIn(replies.classify(text), ('no_record', 'done'))
+
+    def test_a_deletion_request_they_resolved_is_done_and_an_opt_out_alone_is_not(self):
+        self.reads('done', 'Delete Request: We have searched our records and resolved this request.')
+        self.reads('unclear', 'You have opted out of the sale/sharing of personal data at Example.')
+
+    def test_a_detail_asked_for_by_reply_is_a_demand_and_an_appeal_is_not(self):
+        self.reads('wants_details', 'To complete your request, please reply to this email with your date of birth.')
+        self.reads('done', 'Your data has been deleted. To appeal, please reply to this email with your full name and case number.')
+
+    def test_whose_requests_they_take_is_neither_a_receipt_nor_a_deletion(self):
+        self.reads('unclear', 'We honor verified requests to access and delete personal information received from residents of these states: Oregon, Texas.',
+                   'Request types we processed this month include access and deletion for residents of these states.')
+        self.reads('received', 'We received your request. We honor privacy requests received from residents of these states: Oregon, Texas.')
+
+    def test_a_german_reply_that_asks_for_more_closes_nothing(self):
+        self.reads('unclear', 'Wir haben keine Daten zu Ihrer Person gefunden. Bitte teilen Sie uns Ihre früheren Wohnorte mit.')
+        self.reads('no_record', 'Wir haben keine Daten zu Ihrer Person gefunden.')
