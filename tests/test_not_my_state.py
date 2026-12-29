@@ -1,6 +1,7 @@
 """A form only for residents of somewhere you do not live: never ticked for you, and the request carries on by email."""
 
 import contextlib
+import copy
 import io
 
 from anti_data_broker import cli, clock, dashboard, errors, formcheck, formfill, history, keep, person, records, replies, storage, templates, tracker
@@ -94,13 +95,29 @@ class SecondTimeTests(FdbCase):
         self.assertEqual(tracker.after_wall(self.state, request, 'not_resident'), 'other')
         result = tracker.form_not_for_me(self.state, request['ref'])
         self.assertEqual((request['state'], request['form_url'], result['answer'], self.state['mail']), ('form', 'https://www.broker1.example.com/optout', None, []))
-        self.assertIn('for opting out', dashboard.warned(self.state, request['ref'])['warnings'][0])
+        self.assertIn('This may be the same form', result['meaning'])
+        self.assertIn('This may be the same form', dashboard.warned(self.state, request['ref'])['warnings'][0])
         self.told(request, self.REPLY + ' [3]')  # the same mail once more does not bring the first form back
         self.assertEqual(request['form_url'], 'https://www.broker1.example.com/optout')
         # That one is not for you either: it counts as refusing twice, and never goes round again.
         self.assertEqual(tracker.after_wall(self.state, request, 'not_resident'), 'refused')
         tracker.form_not_for_me(self.state, request['ref'])
         self.assertEqual(request['state'], 'refused')
+
+    def test_only_one_other_form_is_tried_and_then_any_trouble_with_it_is_a_refusal(self):
+        ref = self.looped(self.REPLY + ' Or visit https://www.broker1.example.com/do-not-sell .')['ref']
+        tracker.form_not_for_me(self.state, ref)
+        for kind in ('not_resident', 'form_broken', 'site_blocked', 'wants_id'):
+            state = copy.deepcopy(self.state)
+            result = tracker.form_demands_id(state, ref) if kind == 'wants_id' else tracker.form_wall(state, ref, kind)
+            self.assertEqual((state['requests'][ref]['state'], result['answer']['kind'], len(state['mail'])), ('refused', 'final_notice', 1), kind)
+
+    def test_a_form_that_does_not_work_at_either_address_cannot_be_reached(self):
+        request = self.looped(kind='form_broken')
+        tracker.form_wall(self.state, request['ref'], 'form_broken')
+        self.assertTrue(request['form_url'].endswith('/optout'))
+        tracker.form_wall(self.state, request['ref'], 'form_broken')
+        self.assertEqual(request['state'], 'unreachable')
 
     def test_with_no_other_form_it_is_refused_twice_with_a_final_letter(self):
         request = self.looped('We do not take requests by email. Please use our request form: https://www.broker1.example.com/privacy-rights')

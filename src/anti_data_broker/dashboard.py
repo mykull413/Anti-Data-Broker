@@ -608,7 +608,7 @@ def warned(state, ref):
     unsure = formwatch.not_a_form(state, request) if request and not request.get('named_form') else ''
     went_in = [line[:10] for line in request.get('log', []) if re.search(r'\bform submitted\b', line, re.I)] if request.get('reminded') else []
     return {'again': went_in[-1] if went_in else '', 'before': request.get('asked_before', ''),
-            'warnings': (['Their first form could not be used. This is their other one, for opting out.'] if request.get('form_tried') else []) + [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS] + ([unsure] if unsure else []),
+            'warnings': (['This is the page for opting out that their emails link, as their first form could not be used. This may be the same form. If you cannot use it either, say so again under "Something\'s wrong...".'] if request.get('form_tried') else []) + [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS] + ([unsure] if unsure else []),
             'named': request.get('named_form', ''),  # the main button when all there is of their own is a home page or a policy
             'named_first': bool(request.get('named_form') and not formcheck.known_form(state, request)),
             'better': records.better_address(state, request) if request else '', 'dead': records.dead_address(state, request) if request else '',
@@ -662,7 +662,7 @@ def snapshot():
                      'verify_code': (request.get('verify_code') or [''])[0], 'verify_access': bool(request.get('verify_access')), 'verify_reply': (request.get('verify_reply') or [''])[0],
                      'better': records.better_address(state, request) if broker else '', 'dead': records.dead_address(state, request) if broker else '',
                      'dead_all': records.dead_addresses(state, request) if broker else {}, 'no_form': bool(formcheck.unusable_form(request)),
-                     'next': {button: tracker.after_wall(state, request, kind) for button, kind in (('notmine', 'not_resident'), ('broken', 'form_broken'), ('blocked', 'site_blocked'))} if broker and waiting_form else {}, 'by_you': bool((request.get('unreachable') or {}).get('by_you')),
+                     'next': {button: tracker.after_wall(state, request, kind) for button, kind in (('notmine', 'not_resident'), ('broken', 'form_broken'), ('blocked', 'site_blocked'), ('noid', 'wants_id'))} if broker and waiting_form else {}, 'by_you': bool((request.get('unreachable') or {}).get('by_you')),
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', []), 'views': [], 'extra': []})
         rows[-1]['views'], rows[-1]['extra'] = keep.views(request)
         if request['state'] in ('answered', 'done', 'no_record') and any(label.startswith('answer-') for label in rows[-1]['queued']):
@@ -1500,7 +1500,7 @@ function bouncedOn(e,to){const day=((e&&e.dead_all)||{})[String(to||'').trim().t
 const noMail=e=>!e.dead&&!(data.requests.find(r=>r.ref===e.ref)||{to:1}).to;  // the broker has no email address on record
 function askAddress(e,none){return prompt(noMail(e)?e.company+' has no email address on record. Type a privacy address from their website'+(none||'')+':':e.dead?e.company+': '+e.dead+' is dead, as your letter to it bounced. Type another privacy address of theirs:':'Their privacy email address (leave empty to use the one on record):',e.better||'')}
 // The second time you say the same of their form, no third letter goes: they would only send the same reply.
-const SECOND={other:'you already told them, and they sent you to a form again. Their emails also link a form for opting out. Try that one instead? It stays in Forms, with the new link. Undo puts it back.',
+const SECOND={other:'you already told them, and they sent you to a form again. Their emails also link a page for opting out. Try that one instead? This may be the same form. If you cannot use it either, say so again. Undo puts it back.',
   refused:'you already told them, and they sent you to a form again. Count this as refusing twice? A final letter gives them 7 days, and then they move to Refused to Delete. Undo puts it back.',
   unreachable:"you already told them, and they sent you to a form again. Mark them as Can't Be Reached? Nothing more is sent to them, and their website is looked at again each month. Undo puts it back."};
 function byMail(k,e,ask,run){

@@ -282,6 +282,8 @@ def form_demands_id(state, ref, address=''):
     if not (records.form_waiting(request) or request.get('via') == 'form'):
         raise errors.Oops('That request is not waiting on a form.')
     broker = state['brokers'][request['broker']]
+    if after_wall(state, request, 'wants_id'):
+        return second_wall(state, request, 'wants_id')
     new_address(state, request, address)
     profile = person.for_broker(profile, broker)
     records.log(request, 'Their form demands an identity document.')
@@ -334,8 +336,10 @@ def form_wall(state, ref, kind, address=''):
     if not broker.get('email') and not str(address or '').strip():
         raise errors.Oops(broker['name'] + ' has no email address on record, and ' + said + '. Find a privacy address on their website and '
                           'use "Write again" with it, or press "Ignore" if there is no other way to ask them. Nothing changed.')
-    if kind in request['answers'] and not records.dead_address(state, request):  # a letter that bounced told them nothing
+    if after_wall(state, request, kind):
         return second_wall(state, request, kind)
+    if kind in request['answers'] and not records.dead_address(state, request):  # a letter that bounced told them nothing
+        raise errors.Oops('You already told ' + broker['name'] + ' ' + said + '. Their reply to that is read as usual.')
     new_address(state, request, address)
     profile = person.for_broker(profile, broker)
     result = {'ref': request['ref'], 'broker': broker['name'], 'kind': kind, 'answer': None}
@@ -361,9 +365,15 @@ def form_wall(state, ref, kind, address=''):
 
 
 def after_wall(state, request, kind):
-    """What saying the same of their form a second time does: 'other' (their mail links a form for opting out you have not been
-    to), 'refused', 'unreachable', or '' when it is the first time."""
-    if not records.form_waiting(request) or kind not in request['answers'] or records.dead_address(state, request):
+    """What saying that their form cannot be used does once they were told: 'other' (their mail links a form for opting out, tried
+    once), 'refused', 'unreachable', or '' when it is the first time. After that other form, whatever is wrong with it ends it:
+    they may well be one form at two addresses, and nothing here can tell."""
+    told = [k for k in formcheck.FORM_WALLS if k in request['answers']]
+    if not records.form_waiting(request) or not told or records.dead_address(state, request):
+        return ''
+    if request.get('form_tried'):
+        return 'refused' if kind in ('not_resident', 'wants_id') or 'not_resident' in told else 'unreachable'
+    if kind not in told:
         return ''
     if kind != 'site_blocked' and inbound.opt_out_form(state, request):
         return 'other'
@@ -373,22 +383,21 @@ def after_wall(state, request, kind):
 def second_wall(state, request, kind):
     """You told them their form cannot be used, and they sent you to a form again. A third letter would get the same reply."""
     broker, what = state['brokers'][request['broker']], after_wall(state, request, kind)
-    if not what:
-        raise errors.Oops('You already told ' + broker['name'] + ' ' + WALLS[kind][2] + '. Their reply to that is read as usual.')
+    line = WALLS[kind][0] if kind in WALLS else 'Their form demands an identity document.'
     result = {'ref': request['ref'], 'broker': broker['name'], 'kind': kind, 'answer': None}
     if what == 'other':
         found = inbound.opt_out_form(state, request)
-        request['form_tried'] = [*request.get('form_tried', []), formcheck.request_form(state, request)]
+        request['form_tried'] = [formcheck.request_form(state, request)]
         for old in ('named_form', 'warned', 'form_check', 'form_by_you'):  # these were about the page it had
             request.pop(old, None)
         request['form_url'] = found
-        records.log(request, WALLS[kind][0] + ' Their mail also links a form for opting out: ' + found + '.')
-        result['meaning'] = 'Their emails also link a form for opting out, so Forms opens that one now: ' + found
+        records.log(request, line + ' Their mail also links a page for opting out, which may be the same form: ' + found)
+        result['meaning'] = 'Their emails also link a page for opting out, so Forms opens that one now: ' + found + ' . This may be the same form. If you cannot use it either, say so again.'
         return result
     if what == 'unreachable':
         result['meaning'] = unreachable(state, request['ref'])
         return result
-    records.log(request, WALLS[kind][0] + ' You told them, and they sent you to a form again: that counts as refusing twice.')
+    records.log(request, line + ' You told them, and they sent you to a form again: that counts as refusing twice.')
     records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
     request.pop('via', None)
     result['meaning'] = 'You already told them, so this counts as refusing twice. If nothing changes in ' + str(laws.NOTICE_DAYS) + ' days, they move to Refused to Delete.'

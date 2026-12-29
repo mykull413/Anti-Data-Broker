@@ -665,9 +665,9 @@ def read_confirms_again(state):
 
 
 def opt_out_form(state, request):
-    """The form for opting out that their mail links, when it is not one you have been to: from the saved copies, newest first."""
+    """The form for opting out that their mail links, when it is not the one you have been to: from the saved copies, newest first."""
     broker = state['brokers'][request['broker']]
-    tried = [*request.get('form_tried', []), formcheck.request_form(state, request)]
+    tried = [formcheck.request_form(state, request)]
     for saved in reversed(request.get('replies') or []):
         if saved.get('kind') in ('unconfirmed', 'bounced'):
             continue
