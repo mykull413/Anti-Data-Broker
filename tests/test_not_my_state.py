@@ -1,6 +1,9 @@
 """A form only for residents of somewhere you do not live: never ticked for you, and the request carries on by email."""
 
-from anti_data_broker import dashboard, errors, formfill, person, records, replies, templates, tracker
+import contextlib
+import io
+
+from anti_data_broker import cli, clock, dashboard, errors, formcheck, formfill, history, keep, person, records, replies, storage, templates, tracker
 
 from .support import FdbCase
 from .test_formfill import PROFILE, field
@@ -63,3 +66,87 @@ class ResidencyBoxTests(FdbCase):
         steps, left = formfill.plan([field(0, 'I declare under penalty of perjury that I am the consumer', type='checkbox', required=True)], PROFILE, 'x')
         self.assertEqual(steps, [{'i': 0, 'mark': True}])
         self.assertNotIn('only for residents', ' '.join(left))
+
+
+class SecondTimeTests(FdbCase):
+    """You said their form cannot be used, they got a letter about it, and their automatic reply sends you to a form again."""
+    REPLY = ('We do not process privacy requests received via email. If you would like to opt out, please use our Opt-Out Form: https://www.broker1.example.com/optout '
+             'If you are a resident of a state that has a privacy law and would like to delete your information, please visit our request form: https://www.broker1.example.com/privacy-rights')
+
+    def looped(self, reply=REPLY, kind='not_resident'):
+        request = self.sent_request('us_other')
+        self.told(request, reply)
+        self.assertEqual(request['state'], 'form')
+        tracker.form_wall(self.state, request['ref'], kind)
+        records.clear_mail(self.state, lambda item: True)
+        self.told(request, reply + ' [2]')
+        self.assertEqual(request['state'], 'form')
+        return request
+
+    def told(self, request, text):
+        said = replies.read_reply(self.state, request['ref'], text)
+        keep.keep(self.state, request['ref'], text='Subject: Re\n\n' + text, kind=said['kind'], how='pasted')
+        return said
+
+    def test_their_form_for_opting_out_is_tried_first(self):
+        request = self.looped()
+        self.assertTrue(request['form_url'].endswith('/privacy-rights'))
+        self.assertEqual(tracker.after_wall(self.state, request, 'not_resident'), 'other')
+        result = tracker.form_not_for_me(self.state, request['ref'])
+        self.assertEqual((request['state'], request['form_url'], result['answer'], self.state['mail']), ('form', 'https://www.broker1.example.com/optout', None, []))
+        self.assertIn('for opting out', dashboard.warned(self.state, request['ref'])['warnings'][0])
+        self.told(request, self.REPLY + ' [3]')  # the same mail once more does not bring the first form back
+        self.assertEqual(request['form_url'], 'https://www.broker1.example.com/optout')
+        # That one is not for you either: it counts as refusing twice, and never goes round again.
+        self.assertEqual(tracker.after_wall(self.state, request, 'not_resident'), 'refused')
+        tracker.form_not_for_me(self.state, request['ref'])
+        self.assertEqual(request['state'], 'refused')
+
+    def test_with_no_other_form_it_is_refused_twice_with_a_final_letter(self):
+        request = self.looped('We do not take requests by email. Please use our request form: https://www.broker1.example.com/privacy-rights')
+        result = tracker.form_not_for_me(self.state, request['ref'])
+        self.assertEqual((request['state'], 'via' in request, result['answer']['kind']), ('refused', False, 'final_notice'))
+        self.assertIn(templates.FORM_AGAIN, result['answer']['body'])
+        self.assertNotIn(templates.DECLINED, result['answer']['body'])
+        self.assertEqual([m['label'] for m in self.state['mail']], ['final-notice'])
+        for _ in range(2):  # before it goes, and after: their automatic reply changes nothing
+            self.told(request, 'We do not take requests by email. Please use our request form: https://www.broker1.example.com/privacy-rights ' + str(_))
+            self.assertEqual((request['state'], len(self.state['mail'])), ('refused', 1 - _))
+            records.clear_mail(self.state, lambda item: True)
+        self.assertEqual(tracker.notices_over(self.state), [])
+        request['notice_due'] = clock.now() - 1
+        self.assertEqual((tracker.notices_over(self.state), request['state']), (['Example Broker 1'], 'wont_delete'))
+
+    def test_word_that_it_is_deleted_still_closes_it(self):
+        request = self.looped('We do not take requests by email. Please use our request form: https://www.broker1.example.com/privacy-rights')
+        tracker.form_not_for_me(self.state, request['ref'])
+        self.told(request, 'We have deleted your personal information from our systems.')
+        self.assertEqual(request['state'], 'done')
+
+    def out_of_reach(self, kind, reply):
+        request = self.looped(reply, kind)
+        result = tracker.form_wall(self.state, request['ref'], kind)
+        self.assertEqual((request['state'], result['answer'], self.state['mail']), ('unreachable', None, []))
+
+    def test_a_form_that_does_not_work_ends_as_cannot_be_reached(self):
+        self.out_of_reach('form_broken', 'We do not take requests by email. Please use our request form: https://www.broker1.example.com/privacy-rights')
+
+    def test_a_site_that_blocks_you_ends_as_cannot_be_reached(self):
+        self.out_of_reach('site_blocked', self.REPLY)  # the same site, so no use trying its other form
+
+    def test_the_second_time_can_be_undone(self):
+        request = self.looped()
+        ref, before = request['ref'], request['form_url']
+        storage.save(self.state)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(['notmine', ref]), 0)
+            self.assertNotEqual(storage.load()['requests'][ref]['form_url'], before)
+            history.undo(state := storage.load(), history.recent(state)[0]['id'])
+        self.assertEqual((state['requests'][ref]['state'], state['requests'][ref]['form_url']), ('form', before))
+
+    def test_only_an_opt_out_form_of_theirs_counts(self):
+        broker = {'name': 'B', 'website': 'broker1.example.com; sister.example.org'}
+        for text, wanted in (('https://www.sister.example.org/removal', 'https://www.sister.example.org/removal'), ('https://elsewhere.example.net/opt-out', ''), ('https://broker1.example.com/optout?id=77', ''),
+                             ('https://broker1.example.com/email-optout', ''), ('https://broker1.example.com/agent-opt-out', ''), ('https://broker1.example.com/privacy', ''), ('https://broker1.example.com/tried-opt-out/', ''),
+                             ('https://broker1.example.com/do-not-sell or https://broker1.example.com/opt-out', 'https://broker1.example.com/opt-out')):
+            self.assertEqual(formcheck.opt_out_form(text, broker, ['https://www.broker1.example.com/tried-opt-out']), wanted, text)

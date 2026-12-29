@@ -114,14 +114,18 @@ def partial_letter(profile, broker, request, kind, missing):
         'Thank you for your reply to my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '.', text, profile['name']])
 
 
-def final_notice(profile, broker, law, request):
+DECLINED = 'You have declined it again.'
+FORM_AGAIN = 'You have again directed it to a web form that does not accept requests from where I live.'
+
+
+def final_notice(profile, broker, law, request, why=DECLINED):
     regulator = laws.REGULATOR[law][0]
     if not regulator:
         raise errors.Oops(laws.REGULATOR[law][1])
     deadline = clock.day(clock.now() + laws.NOTICE_DAYS * clock.DAY)
     return 'Re: ' + request['subject'], '\n\n'.join([
         'To the privacy contact at ' + broker['name'] + ',',
-        'This concerns my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '. You have declined it again.',
+        'This concerns my privacy request ' + request['ref'] + ' of ' + clock.day(request['sent_at']) + '. ' + why,
         'I would like to settle this with you directly. Please act on the request, or reply with a way to verify it that I can complete by email, by ' + deadline + '.',
         'If the request is still refused after that date, I will file a complaint about this refusal with ' + regulator + ' and will include this request and your replies.',
         'If you hold no record matching the details I provided, a reply saying so settles this request.',

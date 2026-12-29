@@ -147,6 +147,8 @@ def keep_form(state, request, text, links, profile):
     request.pop('named_form', None)
     if request.get('form_by_you'):  # you gave the right one yourself
         return request['form_url']
+    if link and link in request.get('form_tried', []):  # their automatic reply again: you are past that form
+        return request['form_url']
     if link:
         request['form_url'] = link
     else:
@@ -154,6 +156,25 @@ def keep_form(state, request, text, links, profile):
         if other:
             request['named_form'] = other
     return link
+
+
+def opt_out_form(text, broker, tried):
+    """The link in a broker's mail to a form for opting out, on a site of theirs, or ''. `tried`: forms you have been to."""
+    listed = {registered_domain(urllib.parse.urlsplit(addresses.web_address(site)).hostname or '') for site in re.split(r'[;,\s]+', str(broker.get('website') or '')) if '.' in site}
+    same = lambda url: re.sub(r'^https://(?:www\.)?|/+$', '', without_place(url).lower())
+    best, score = '', 0
+    for found in re.finditer(r'https://[^\s"<>\'\])]+', html.unescape(str(text))):
+        url = unwrapped(found.group(0).rstrip('.,;:!?'))
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.query or '@' in url or same(url) in map(same, tried) or home_page(url, broker) or POLICY_PATH.search(parsed.path):  # with a query, it may be a link made for you alone
+            continue
+        if not (form_host_allowed(url, broker) or registered_domain(parsed.hostname or '') in listed):
+            continue
+        path = parsed.path.lower()
+        points = 2 * bool(re.search(r'opt-?_?out|removal|suppress', path)) + bool(re.search(r'do-?_?not-?_?sell', path))
+        if points > score and not re.search(r'account|unsubscribe|e-?mail|agent', path):
+            best, score = url, points
+    return best
 
 
 # "form" in the address or the words of a link, but not in "information", "platform" or "format".

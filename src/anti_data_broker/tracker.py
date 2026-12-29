@@ -335,7 +335,7 @@ def form_wall(state, ref, kind, address=''):
         raise errors.Oops(broker['name'] + ' has no email address on record, and ' + said + '. Find a privacy address on their website and '
                           'use "Write again" with it, or press "Ignore" if there is no other way to ask them. Nothing changed.')
     if kind in request['answers'] and not records.dead_address(state, request):  # a letter that bounced told them nothing
-        raise errors.Oops('You already told ' + broker['name'] + ' ' + said + '. Their reply to that is read as usual.')
+        return second_wall(state, request, kind)
     new_address(state, request, address)
     profile = person.for_broker(profile, broker)
     result = {'ref': request['ref'], 'broker': broker['name'], 'kind': kind, 'answer': None}
@@ -357,6 +357,43 @@ def form_wall(state, ref, kind, address=''):
     request['answers'] = [a for a in request['answers'] if a != kind] + [kind]
     request.update(state='draft', subject=subject, body=body, draft=outbound.write_draft(profile, broker['email'], subject, body, request['ref'], 'request'))
     result['meaning'] = 'Your request now goes to them by email instead, to ' + broker['email'] + ', and says ' + said + '. ' + pages.letter_waits()
+    return result
+
+
+def after_wall(state, request, kind):
+    """What saying the same of their form a second time does: 'other' (their mail links a form for opting out you have not been
+    to), 'refused', 'unreachable', or '' when it is the first time."""
+    if not records.form_waiting(request) or kind not in request['answers'] or records.dead_address(state, request):
+        return ''
+    if kind != 'site_blocked' and inbound.opt_out_form(state, request):
+        return 'other'
+    return 'refused' if kind == 'not_resident' else 'unreachable'
+
+
+def second_wall(state, request, kind):
+    """You told them their form cannot be used, and they sent you to a form again. A third letter would get the same reply."""
+    broker, what = state['brokers'][request['broker']], after_wall(state, request, kind)
+    if not what:
+        raise errors.Oops('You already told ' + broker['name'] + ' ' + WALLS[kind][2] + '. Their reply to that is read as usual.')
+    result = {'ref': request['ref'], 'broker': broker['name'], 'kind': kind, 'answer': None}
+    if what == 'other':
+        found = inbound.opt_out_form(state, request)
+        request['form_tried'] = [*request.get('form_tried', []), formcheck.request_form(state, request)]
+        for old in ('named_form', 'warned', 'form_check', 'form_by_you'):  # these were about the page it had
+            request.pop(old, None)
+        request['form_url'] = found
+        records.log(request, WALLS[kind][0] + ' Their mail also links a form for opting out: ' + found + '.')
+        result['meaning'] = 'Their emails also link a form for opting out, so Forms opens that one now: ' + found
+        return result
+    if what == 'unreachable':
+        result['meaning'] = unreachable(state, request['ref'])
+        return result
+    records.log(request, WALLS[kind][0] + ' You told them, and they sent you to a form again: that counts as refusing twice.')
+    records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+    request.pop('via', None)
+    result['meaning'] = 'You already told them, so this counts as refusing twice. If nothing changes in ' + str(laws.NOTICE_DAYS) + ' days, they move to Refused to Delete.'
+    replies.refused_twice(state, person.for_broker(state['profile'], broker), broker, request, result, templates.FORM_AGAIN)
+    rounds.settle(request)
     return result
 
 

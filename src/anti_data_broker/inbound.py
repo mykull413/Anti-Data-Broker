@@ -664,6 +664,25 @@ def read_confirms_again(state):
     return moved
 
 
+def opt_out_form(state, request):
+    """The form for opting out that their mail links, when it is not one you have been to: from the saved copies, newest first."""
+    broker = state['brokers'][request['broker']]
+    tried = [*request.get('form_tried', []), formcheck.request_form(state, request)]
+    for saved in reversed(request.get('replies') or []):
+        if saved.get('kind') in ('unconfirmed', 'bounced'):
+            continue
+        try:
+            message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+            part = message.get_body(('plain', 'html'))
+            text = formcheck.with_links(words_of(message, part, part.get_content() if part else ''), links_in(message))
+        except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
+            continue
+        found = formcheck.opt_out_form(text, broker, tried)
+        if found:
+            return found
+    return ''
+
+
 def read_opt_outs_again(state):
     """A mail to finish an opt-out, once filed as "received" or "unclear": the last reply of each open request, from the
     past two weeks, is read once more. Returns the brokers now waiting for you to click."""

@@ -1063,6 +1063,23 @@ def about(state, ref):
     return '  '.join(part for part in (ref, company, went, tracker.STATE_WORDS.get(request['state'], request['state']), theirs) if part)
 
 
+def refused_twice(state, profile, broker, request, result, why=templates.DECLINED):
+    """They said no twice: one final notice, then the regulator. Fills in `result`."""
+    request['state'] = 'refused'
+    if 'final_notice' in request['answers']:
+        result['meaning'] += ' You already sent the final notice. See "chase" for where to complain.'
+    elif laws.REGULATOR[request['law']][0]:
+        subject, body = templates.final_notice(profile, broker, request['law'], request, why)
+        request['answers'].append('final_notice')
+        request['notice_due'] = clock.now() + laws.NOTICE_DAYS * clock.DAY
+        draft = records.queue(state, profile, broker, request['ref'], 'final-notice', subject, body) if broker.get('email') else ''
+        result['answer'] = {'to': broker.get('email', ''), 'subject': subject, 'body': body, 'draft': draft, 'kind': 'final_notice'}
+        records.log(request, 'Final notice written. They have ' + str(laws.NOTICE_DAYS) + ' days.')
+    else:
+        request['notice_due'] = clock.now() + laws.NOTICE_DAYS * clock.DAY  # no notice to write there, but the same days pass
+        result['meaning'] += ' ' + laws.REGULATOR[request['law']][1]
+
+
 # Replies quote the letter they answer, and our letters name the very outcomes the rules look for: "the specific reason
 # any part of this request is declined", "if you hold no record matching the details", "you have asked for an identity
 # document". Read as the broker's words, a quoted reminder closes a request that is still open and a quoted answer counts
@@ -1074,7 +1091,7 @@ def our_letters(state, request):
     letters += [templates.first_letter(profile, broker, law, ref)[1]]
     if request.get('sent_at'):
         letters += [templates.reminder_letter(profile, broker, law, request)[1], templates.NO_ADDRESS] + [templates.answer_letter(profile, broker, law, request, kind)[1] for kind in templates.ANSWERS] + list(templates.OLD_ANSWERS)
-        letters += [templates.final_notice(profile, broker, law, request)[1]] if laws.REGULATOR[law][0] else []
+        letters += [templates.final_notice(profile, broker, law, request, why)[1] for why in (templates.DECLINED, templates.FORM_AGAIN)] if laws.REGULATOR[law][0] else []
         letters += [request['partial_body']] if request.get('partial_body') else []
     return letters
 
@@ -1378,11 +1395,17 @@ def take_reply(state, ref, text, links, to, at):
         result['their_ref'] = request['their_ref']
     if kind == 'unclear':
         result['meaning'] += ' Then teach me, so I read the next one myself: teach KIND "a few words from it". KIND is one of: ' + ', '.join(k for k in MEANING if k != 'unclear') + '.'
+    unusable = formcheck.unusable_form(request)
     if request['state'] == 'wont_delete' and kind not in SETTLED:
         # You marked them as refusing to delete you: nothing is written to them, and only word that it is deleted, or that
         # they hold nothing, changes that. Most often this is their automatic reply again.
         result['meaning'] = 'You marked them as refusing to delete you, so this changes nothing and nothing is sent. If they changed their mind, press Manage, then "Try them again".'
         records.log(request, 'Kept as refusing to delete: a later reply read as ' + kind + ' changes nothing.')
+        return result
+    if request['state'] == 'refused' and kind == 'use_form' and 'not_resident' in unusable:
+        # Most often their automatic reply to the final notice. That form is not for you: back in Forms, it would go round again.
+        result['meaning'] = 'They point to their form again, and you said it is not for you, so this changes nothing. When the days of the final notice are over, they move to Refused to Delete.'
+        records.log(request, 'Kept as refused twice: they point to their form again.')
         return result
     # A mail domain anyone can sign up at says nothing about who holds an address there: for a broker at gmail.com, any
     # gmail.com address in a reply would pass for theirs, and the letter would go to a stranger. Such a new address is
@@ -1546,20 +1569,7 @@ def take_reply(state, ref, text, links, to, at):
             records.asks_you(request, kind)
     elif kind in templates.ANSWERS:
         if kind in request['answers'] or 'final_notice' in request['answers']:
-            # They said it twice. One final notice, then the regulator.
-            request['state'] = 'refused'
-            if 'final_notice' in request['answers']:
-                result['meaning'] += ' You already sent the final notice. See "chase" for where to complain.'
-            elif laws.REGULATOR[request['law']][0]:
-                subject, body = templates.final_notice(profile, broker, request['law'], request)
-                request['answers'].append('final_notice')
-                request['notice_due'] = clock.now() + laws.NOTICE_DAYS * clock.DAY
-                draft = records.queue(state, profile, broker, ref, 'final-notice', subject, body) if broker.get('email') else ''
-                result['answer'] = {'to': broker.get('email', ''), 'subject': subject, 'body': body, 'draft': draft, 'kind': 'final_notice'}
-                records.log(request, 'Final notice written. They have ' + str(laws.NOTICE_DAYS) + ' days.')
-            else:
-                request['notice_due'] = clock.now() + laws.NOTICE_DAYS * clock.DAY  # no notice to write there, but the same days pass
-                result['meaning'] += ' ' + laws.REGULATOR[request['law']][1]
+            refused_twice(state, profile, broker, request, result)
         else:
             where = kind == 'wants_details' and re.search(ASKS_ADDRESS, theirs, re.I) and not re.search(ASKS_ELSE, theirs, re.I) and not person.used_in(profile, 'letters').get('street') and 'street' not in records.given(request)
             subject, body = templates.answer_letter(profile, broker, request['law'], request, kind, address=bool(where))
