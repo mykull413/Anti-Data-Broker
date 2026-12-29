@@ -137,6 +137,23 @@ def names_it(name, full, writer):
     return says(name.replace(' ', '.')) or (says(short) if ' ' in short else [w for w in core_name(writer).split() if w not in DESK_WORDS] == [short])
 
 
+def squeezed(name, legal=True):
+    """A name as one word, as some services write it: "U.S. Acme Corporation" -> "usacmecorporation"."""
+    return re.sub(r'[^a-z0-9]', '', str(name).lower() if legal else core_name(name))
+
+
+def told_apart(state, sent, found, subject, writer, full):
+    """Of several requests whose brokers a mail names: the one named in its subject or signature, or else the one named in
+    full, "Inc." and all. A short name ("Field Partners") is often only a phrase, or a company whose pixel is in the mail."""
+    names = {ref: str(state['brokers'][sent[ref]['broker']]['name']) for ref in found}
+    head = (str(subject) + ' ' + str(writer)).lower()
+    for told in ({ref for ref, name in names.items() if names_it(core_name(name), head, writer)},
+                 {ref for ref, name in names.items() if squeezed(name) != squeezed(name, legal=False) and re.search(r'(?<![a-z0-9])' + r'[^a-z0-9]{1,3}'.join(map(re.escape, re.findall(r'[a-z0-9]+', name.lower()))) + r'(?![a-z0-9])', full)}):
+        if len(told) == 1:
+            return told.pop()
+    return ''
+
+
 def names_their_site(broker, written):
     """Whether what a mail says or links to carries the broker's own domain ("questions? see acme.example")."""
     theirs = {d for d in formcheck.their_domains(broker) if d not in SHARED_MAIL and not under_any(d, formcheck.FORM_HOSTS)}
@@ -158,10 +175,11 @@ def one_of_a_group(state, sent, found):
     return waiting[0] if waiting else ''
 
 
-def signed_short(name, writer):
-    """Whether mail is signed with the first words of this broker's name alone: "Acme-Privacy" for "Acme Brand Solutions"."""
+def signed_short(name, writer, sites=()):
+    """Whether mail is signed with the first words of this broker's name alone: "Acme-Privacy" for "Acme Brand Solutions".
+    Three letters are enough when they are its web address too ("Privacy Team at ABC", abc.com)."""
     words = [w for w in core_name(writer).split() if w not in DESK_WORDS]
-    return len(' '.join(words)) >= 4 and name.split()[:len(words)] == words
+    return (len(' '.join(words)) >= 4 or len(words) == 1 and len(words[0]) == 3 and words[0] in {company_name(d, whole=True) for d in sites}) and name.split()[:len(words)] == words
 
 
 def fresh_forms(state, sent):
@@ -179,21 +197,22 @@ def fresh_forms(state, sent):
 FORM_SUBJECT = re.compile(r'verif|confirm|validat|passcode|\bcode\b|\b(?:privacy|data|dsar|dsr|consumer|deletion|delete|removal|opt[- ]?out|your|rights) (?:\w+ )?request|\brequest (?:id|received|submitted)', re.IGNORECASE)
 
 
-def named_request(state, sent, full, writer='', written=''):
+def named_request(state, sent, full, writer='', written='', subject=''):
     """The one open request whose broker this mail names, or ''. Mail from a shared form service names its client.
     `writer` is the name it is signed with ("The El Toro Privacy Team"), `written` what it says, without its headers: when
     no broker is named in full, their own web address there counts, or a form just sent and the first words of the name."""
     found, open_refs = set(), [ref for ref, request in sent.items() if request['state'] not in CLOSED]
     for ref in open_refs:
         name = core_name((state['brokers'].get(sent[ref]['broker']) or {}).get('name', ''))
-        if names_it(name, full, writer):
+        whole = squeezed((state['brokers'].get(sent[ref]['broker']) or {}).get('name', ''))
+        if names_it(name, full, writer) or len(whole) >= 12 and re.search(r'(?<![a-z0-9])' + whole + r'(?![a-z0-9])', full):
             found.add(ref)
     if not found:
         found = {ref for ref in open_refs if names_their_site(state['brokers'][sent[ref]['broker']], written)}
     if not found:
         found = {ref for ref in open_refs if signed_as_site(state['brokers'][sent[ref]['broker']], writer)}
     if not found:
-        found = {ref for ref in fresh_forms(state, sent) if signed_short(core_name(state['brokers'][sent[ref]['broker']]['name']), writer)}
+        found = {ref for ref in fresh_forms(state, sent) if signed_short(core_name(state['brokers'][sent[ref]['broker']]['name']), writer, formcheck.their_domains(state['brokers'][sent[ref]['broker']]))}
     # One company listed twice under two names (two state registries), both sent to one form: the mail names
     # only one of them, yet may be about either.
     named = set(found)
@@ -201,6 +220,9 @@ def named_request(state, sent, full, writer='', written=''):
     found |= {ref for ref in open_refs if formcheck.request_form(state, sent[ref]) in forms}
     if len(found) == 1:
         return found.pop()
+    told = told_apart(state, sent, named, subject, writer, full) if len(named) > 1 else ''
+    if told:
+        return told
     return form_just_used(state, sent, found) or (named.pop() if len(named) == 1 else one_of_a_group(state, sent, named))
 
 
@@ -548,14 +570,24 @@ def answers_from(request):
 
 
 def linked_senders(state, sent):
-    """The addresses you linked to a broker: {address: references of its open requests}. Looked for wherever they write
-    from, a free mail service too, as it is that one address you vouched for."""
+    """The addresses you linked to a broker, and those that answered your letter before: {address: references of its open
+    requests}. Looked for wherever they write from, a free mail service too, as it is that one address that is known."""
     found = {}
     for ref, request in sent.items():
         if request['state'] not in CLOSED:
             for said in (state.get('also_from') or {}).get(request['broker'], ()):
                 if '@' in said:
                     found.setdefault(said, []).append(ref)
+    # An address that answered your letter itself before, such as an outside help desk, when it wrote for one broker only.
+    wrote = {}
+    for ref, request in state['requests'].items():
+        for reply in request.get('replies') or ():
+            if reply.get('how') == 'replied' and reply.get('from') and not form_service(reply['from']) and reply['from'].split('@')[0] not in DAEMONS:
+                wrote.setdefault(reply['from'].lower(), set()).add(ref)
+    for said, refs in wrote.items():
+        ref = next(iter(refs))
+        if len(refs) == 1 and ref in sent and sent[ref]['state'] not in CLOSED and said not in found:
+            found[said] = [ref]
     return found
 
 
@@ -604,6 +636,13 @@ def keep_earlier(state, profile, sent, mine, seen, ref, how, raw, fallback):
     return True
 
 
+def sharing(state, sent, sender):
+    """The open requests whose letters went to the domain this mail comes from."""
+    domain = addresses.plain_domain(sender)
+    return [ref for ref, request in sent.items() if request['state'] not in CLOSED and domain and domain not in SHARED_MAIL
+            and addresses.email_domain(state['brokers'][request['broker']].get('email')) == domain]
+
+
 def identify(state, sent, ref, how, raw, fallback):
     """One message taken apart: who sent it, its ID, whether it is a bounce, and the request it is about, if any."""
     message = email.message_from_bytes(raw, policy=email.policy.default)
@@ -618,9 +657,14 @@ def identify(state, sent, ref, how, raw, fallback):
         if not ref and fallback:
             ref, how = fallback, 'domain'
         if not ref and how == 'service':
-            ref = named_request(state, sent, full, email.utils.parseaddr(str(message['From'] or ''))[0], body.lower())
+            ref = named_request(state, sent, full, email.utils.parseaddr(str(message['From'] or ''))[0], body.lower(), message['Subject'] or '')
         if not ref and how == 'form':
-            ref = named_request(state, fresh_forms(state, sent), full, email.utils.parseaddr(str(message['From'] or ''))[0], body.lower())
+            ref = named_request(state, fresh_forms(state, sent), full, email.utils.parseaddr(str(message['From'] or ''))[0], body.lower(), message['Subject'] or '')
+        if not ref and how == 'shared':  # two brokers of one group: the one it names, or below the one whose letter it answers
+            among = sharing(state, sent, sender)
+            words = html_text(body).lower() if part and part.get_content_subtype() == 'html' else body.lower()
+            told = [r for r in among if names_it(core_name(state['brokers'][sent[r]['broker']]['name']), str(message['Subject'] or '').lower() + ' ' + words, '')]
+            ref, how = (told[0], 'domain') if len(told) == 1 else ('', how)
     if how == 'linked':  # it may quote another of your requests: that one, then
         quoted = [r for r in re.findall(r'req-[0-9a-f]{8}', full) if r in sent]
         if quoted and ref not in quoted:
@@ -1018,8 +1062,8 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
             return None
     note['ident'] = ident
     seen.add(ident)  # downloaded once, read once: a bounce of other mail, or of an old address, is not fetched again
-    if not ref and how in ('service', 'form') and not bounce and recent(message):
-        seen.discard(ident)  # looked at again: the form it answers may not be marked submitted yet, so nothing matched
+    if not ref and how in ('service', 'form', 'shared') and not bounce and recent(message):
+        seen.discard(ident)  # looked at again: the form it answers may not be marked submitted yet, or one of two that share an address may close
     if not ref or left_alone(state, sent[ref]['broker'], ident):
         return None
     broker = state['brokers'][sent[ref]['broker']]
@@ -1082,7 +1126,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     theirs = theirs or how == 'subject' and any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL)
     # A reply to the very letter you sent, carrying the ID it went out with, which only those it reached know: from
     # whoever answers for the broker (a parent company, an outside privacy desk). Checked above that it is not forged.
-    theirs = theirs or how == 'replied'
+    theirs = theirs or how in ('replied', 'linked')
     # A sender you said is theirs, on the dashboard ("It's theirs"): a parent company's domain, say.
     theirs = theirs or any(sender == said if '@' in said else under(addresses.plain_domain(sender), said)
                            for said in (state.get('also_from') or {}).get(sent[ref]['broker'], ()))
@@ -1233,7 +1277,7 @@ def reading_context(state):
                 domains.setdefault(domain, []).append(ref)
     sent.update(unmarked)
     by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
-    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'passed': passed_over(state), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
+    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
 
 
 def their_sites(state, sent):
@@ -1246,6 +1290,11 @@ def their_sites(state, sent):
                 if domain not in SHARED_MAIL and not under_any(domain, formcheck.FORM_HOSTS):
                     found.setdefault(domain, []).append(ref)
     return found
+
+
+def their_names(state, sent):
+    """Each open request's broker as one word, for mail from a web address that is just that: {reference: name}."""
+    return {ref: squeezed(state['brokers'][r['broker']]['name'], legal=False) for ref, r in sent.items() if r['state'] not in CLOSED and r.get('sent_at')}
 
 
 def passed_over(state):
@@ -1297,6 +1346,8 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
         return linked[0], 'linked', None
     if len(refs) == 1:
         return refs[0], 'domain', None
+    if len(refs) > 1 and re.search(ABOUT_PRIVACY, str(head['Subject'] or ''), re.I):  # opened only for that; it counts for the one it names
+        return None, 'shared', None
     if form_service(sender):  # OneTrust and the like write for many brokers: the mail names which
         return None, 'service', None
     if len(refs) == 0 and re.search(ABOUT_PRIVACY, str(head['Subject'] or ''), re.I):
@@ -1304,6 +1355,11 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
         wide = {r for d, found in ctx.get('sites', {}).items() if under(addresses.plain_domain(sender), d) for r in found if not arrived or arrived >= sent[r]['sent_at'] - clock.DAY}
         if len(wide) == 1:
             return wide.pop(), 'domain', None
+    if re.search(ABOUT_PRIVACY, str(head['Subject'] or ''), re.I):  # acmerewards.com for "Acme Rewards, LLC" at acme.com: listed for you to say
+        own = company_name(addresses.plain_domain(sender), whole=True)
+        alike = [r for r, name in ctx.get('names', {}).items() if len(own) >= 8 and name == own and (not arrived or arrived >= sent[r]['sent_at'] - clock.DAY)]
+        if len(alike) == 1:
+            return alike[0], 'name', None
     if ctx.get('fresh') and FORM_SUBJECT.search(str(head['Subject'] or '')) and (not arrived or arrived >= clock.now() - FORM_FRESH - clock.DAY):
         return None, 'text' if quotes_ref else 'form', None  # read for the broker it names
     if quotes_ref:
@@ -1340,7 +1396,7 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     by_link = {ref for refs in linked.values() for ref in refs}
     first = min((answers_from(r) if ref in by_link else r['sent_at'] or clock.now() for ref, r in sent.items()), default=0)
     wanted = []
-    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'passed': passed_over(state), 'seen': seen, 'earlier': keep.earlier(state),
+    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': seen, 'earlier': keep.earlier(state),
            'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}
     for number, head, arrived, quoting in (box.heads(first) if sent else []) if isinstance(box, Listed) else imap_heads(box, first, sent):
         try:  # header lines no parser takes are passed over, and the rest still looked at

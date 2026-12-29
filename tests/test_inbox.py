@@ -305,7 +305,7 @@ class InboxTests(FdbCase):
         self.assertIn('I do not agree to send one', found[1]['answer']['body'], 'the reply that names the request only in its quote is answered like any other')
         self.assertEqual((found[2]['reads_as'], found[2]['answer']), ('done', None))
         self.assertNotIn(quiet['state'], ('done', 'bounced'), 'neither the delay nor the receipt closed the request')
-        self.assertFalse({b'11', b'12', b'13'} & set(fetched[1:]), 'a shared domain, a free mail domain and mail from before the letter are not downloaded')
+        self.assertFalse({b'12', b'13'} & set(fetched[1:]), 'a free mail domain and mail from before the letter are not downloaded')
         self.assertEqual(len(searched), 2)
         before = len(fetched)
         self.assertEqual(inbound.inbox(self.state, 'app-password-for-test', Mailbox), [], 'nothing is read twice')

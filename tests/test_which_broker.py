@@ -1,0 +1,75 @@
+"""Which request a mail is about when it does not say: privacy services, shared addresses and outside help desks."""
+import time
+from email.message import EmailMessage
+
+from anti_data_broker import inbound, replies, tracker
+
+from tests.support import FdbCase
+
+DELETED = 'We have deleted your personal information as you requested. Your privacy request is complete.'
+
+
+class WhichBrokerTests(FdbCase):
+
+    def requests(self, *brokers):
+        """One sent request for each (name, letter address, website)."""
+        self.person()
+        self.state['keeping_since'] = 1
+        made = tracker.prepare(self.state, len(brokers))
+        for request, (name, address, site) in zip(made, brokers):
+            self.state['brokers'][request['broker']].update(name=name, email=address, website=site, rights_url='')
+        tracker.mark_sent(self.state, [r['ref'] for r in made])
+        return made
+
+    def mail(self, sender, subject, body, ident='<m1@x.example>', **heads):
+        message = EmailMessage()
+        message['From'], message['To'], message['Subject'], message['Message-ID'] = sender, 'avery@example.com', subject, ident
+        message['Date'] = time.strftime('%a, %d %b %Y %H:%M:%S +0000', time.gmtime())
+        for name, value in heads.items():
+            message[name.replace('_', '-')] = value
+        message.set_content(body)
+        return inbound.place_message(self.state, bytes(message))
+
+    def test_a_second_name_in_a_services_mail_does_not_hide_whose_it_is(self):
+        first, second = self.requests(('Acme Source Solutions Inc', 'privacy@' + 'acmesource.example.com', 'https://acmesource.example.com'),
+                                      ('Field Partners Inc', 'privacy@' + 'fpartners.example.net', 'https://fpartners.example.net'))
+        found = self.mail('noreply@' + 'trustsuperset.com', 'Your request has been completed', 'Acme Source Solutions, Inc. took action with its field partners. ' + DELETED)
+        self.assertEqual((found['ref'], first['state'], second['state']), (first['ref'], 'done', 'sent'))
+        # The subject says whose it is, whatever else is mentioned below.
+        found = self.mail('request@' + 'datasubject.com', 'Field Partners - Data Rights Email Verification', 'Click the link to verify your email for your privacy request. Sent with Acme Source Solutions.', '<m2@x.example>')
+        self.assertEqual((found['ref'], second['state']), (second['ref'], 'verify_email'))
+
+    def test_a_name_written_as_one_word_or_by_its_three_letters(self):
+        whole, short = self.requests(('US Acme Corporation', 'privacy@' + 'usacmecorporation.example.com', ''), ('QZX Worldwide, LLC', 'privacy@' + 'qzx.com', 'https://www.qzx.com'))
+        found = self.mail('do-not-reply@' + 'compliance.fmnotify.com', 'Regarding Your Data Request', 'A message from Usacmecorporation. We were unable to find any data matching your request in our records.')
+        self.assertEqual((found['ref'], whole['state']), (whole['ref'], 'no_record'))
+        short['log'].append(time.strftime('%Y-%m-%d') + '  Form submitted.')
+        found = self.mail('Privacy Team at QZX <noreply@' + 'm.onetrust.com>', 'Your Privacy Request', 'Please confirm your email by clicking on the button below.', '<m2@x.example>')
+        self.assertEqual((found['ref'], short['state']), (short['ref'], 'verify_email'))
+
+    def test_two_brokers_with_one_address(self):
+        one, two = self.requests(('Acme Global', 'privacy@' + 'acmeglobal.example.com', ''), ('Second Example', 'privacy@' + 'acmeglobal.example.com', ''))
+        self.assertIsNone(self.mail('privacy@' + 'acmeglobal.example.com', 'Your privacy request', DELETED))  # names neither
+        self.assertNotIn('<m1@x.example>', self.state.get('read', []))
+        found = self.mail('privacy@' + 'acmeglobal.example.com', 'Your privacy request', 'Thank you for writing to Acme Global. ' + DELETED, '<m2@x.example>')
+        self.assertEqual((found['ref'], one['state'], two['state']), (one['ref'], 'done', 'sent'))
+
+    def test_a_help_desk_that_answered_your_letter_is_known_the_next_time(self):
+        request, other = self.requests(('Acme Labs LLC', 'support@' + 'acmelabs.example.com', ''), ('Other Example', 'privacy@' + 'other.example.net', ''))
+        request['sent_ids'] = ['<letter1@example.com>']
+        desk = 'requests@' + 'bigdesk.example.org'
+        self.assertIsNone(self.mail(desk, 'Deletion Request Update', 'We were unable to locate any record of you.'))  # not known yet
+        self.mail(desk, 'Request received', 'We have received your privacy request.', '<m2@x.example>', In_Reply_To='<letter1@example.com>')
+        self.assertEqual(request['replies'][-1]['how'], 'replied')
+        found = self.mail(desk, 'Deletion Request Update', 'About your privacy request: we have no record of you in our systems.', '<m3@x.example>')
+        self.assertEqual((found['ref'], request['state'], other['state']), (request['ref'], 'no_record', 'sent'))
+
+    def test_a_web_address_that_is_only_like_their_name_is_listed_and_changes_nothing(self):
+        request = self.requests(('Acme Rewards, LLC', 'privacy@' + 'acme.example.com', 'https://acme.example.com'))[0]
+        found = self.mail('privacyrequests@' + 'acmerewards.com', 'Privacy Request: update', DELETED)
+        self.assertEqual((found['kind'], request['state'], len(self.state['strangers'])), ('stranger', 'sent', 1))
+        self.assertIsNone(self.mail('news@' + 'acmerewards.com', 'Big sale', 'Buy now', '<m2@x.example>'))
+
+    def test_details_that_do_not_match_are_a_refusal_not_a_receipt(self):
+        said = 'The details you gave during verification do not match the records we have on file for you so we could not process your deletion request. If this is wrong, please submit another privacy request.'
+        self.assertEqual(replies.classify('Privacy Request Denied\n' + said), 'refused')
