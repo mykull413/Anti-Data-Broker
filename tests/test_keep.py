@@ -6,7 +6,7 @@ import io
 from email.message import EmailMessage
 from unittest import mock
 
-from anti_data_broker import commands, errors, inbound, keep, storage, tracker
+from anti_data_broker import commands, errors, inbound, keep, storage, tracker, winsys
 
 from .support import FdbCase
 
@@ -88,7 +88,7 @@ class KeepTest(FdbCase):
         self.assertEqual(letter, request['ref'] + '-request.eml')
         self.assertEqual(next(name for line, name in lines.items() if 'Reply: done.' in line), request['replies'][0]['file'])
         self.assertEqual(extra, [])
-        with mock.patch('os.startfile', create=True) as opened:
+        with mock.patch('os.startfile', create=True) as opened, mock.patch.object(winsys, 'program_for', return_value=''):
             keep.open_saved(self.state, request['ref'], letter)
             keep.open_saved(self.state, request['ref'], request['replies'][0]['file'])
         self.assertEqual([call.args[0].split('\\')[-1].split('/')[-1] for call in opened.call_args_list], [letter, request['replies'][0]['file']])
@@ -100,6 +100,21 @@ class KeepTest(FdbCase):
                 with self.assertRaises(errors.Oops):
                     keep.open_saved(self.state, ref, name)
                 opened.assert_not_called()
+
+    def test_a_letter_opens_in_front_of_the_browser(self):
+        # The dashboard runs in the background, and Windows leaves what such a program opens behind the browser.
+        class Now:  # a thread that runs at once
+            def __init__(self, target, daemon):
+                self.start = target
+        with (mock.patch('os.startfile', create=True) as opened, mock.patch.object(winsys, 'program_for', return_value='mail.exe'),
+              mock.patch.object(winsys, 'windows_of', side_effect=[{1}, {1}, {1, 2}]), mock.patch.object(winsys.threading, 'Thread', Now),
+              mock.patch.object(winsys.time, 'sleep'), mock.patch.object(winsys, 'bring_forward') as raised):
+            winsys.open_in_front('letter.eml')
+        opened.assert_called_once_with('letter.eml')
+        raised.assert_called_once_with(2)  # the new window only, never one that was open already
+        with mock.patch('os.startfile', create=True) as opened, mock.patch.object(winsys, 'program_for', side_effect=OSError):
+            winsys.open_in_front('letter.eml')
+        opened.assert_called_once_with('letter.eml')  # it opens all the same
 
     def test_a_saved_reply_no_history_line_names_is_still_listed(self):
         request = self.sent_request()

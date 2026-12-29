@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -287,6 +289,75 @@ def remove_tasks():
 
 
 # --- The desktop shortcut -------------------------------------------------------------------------------------------
+
+def program_for(ending):
+    """The file of the program that opens files with this ending (.eml: your mail program), or ''."""
+    text, size = ctypes.create_unicode_buffer(1024), ctypes.c_uint32(1024)
+    failed = ctypes.WinDLL('shlwapi').AssocQueryStringW(0, 2, ctypes.c_wchar_p(ending), None, text, ctypes.byref(size))  # 2: the program's file
+    return '' if failed else text.value
+
+
+def windows_of(program_file):
+    """The windows a program has open now, as a set. One minimized to the tray has none."""
+    user, kernel = ctypes.WinDLL('user32'), ctypes.WinDLL('kernel32')  # copies of our own, so the types set here touch nobody else's
+    found = set()
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_uint32)]
+    user.IsWindowVisible.argtypes = user.GetWindowTextLengthW.argtypes = [ctypes.c_void_p]
+    user.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+
+    def look(window, _):
+        if user.IsWindowVisible(window) and user.GetWindowTextLengthW(window):
+            process = ctypes.c_uint32()
+            user.GetWindowThreadProcessId(window, ctypes.byref(process))
+            handle = kernel.OpenProcess(0x1000, False, process.value)  # 0x1000: only to ask its name
+            if handle:
+                name, length = ctypes.create_unicode_buffer(1024), ctypes.c_uint32(1024)
+                if kernel.QueryFullProcessImageNameW(handle, 0, name, ctypes.byref(length)) and os.path.normcase(name.value) == os.path.normcase(program_file):
+                    found.add(window)
+                kernel.CloseHandle(handle)
+        return True
+
+    user.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(look), None)
+    return found
+
+
+def bring_forward(window):
+    """Put a window on top of the others. Windows keeps a program in the background, as the dashboard is, from handing
+    over the keyboard, but lets it mark a window "always on top": marked and unmarked at once, it stays in front."""
+    user = ctypes.WinDLL('user32')
+    user.SetWindowPos.argtypes = [ctypes.c_void_p, ctypes.c_void_p, *[ctypes.c_int] * 4, ctypes.c_uint]
+    user.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+    for place in (-1, -2):  # always on top, and no longer
+        user.SetWindowPos(window, place, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # neither moved nor resized
+    user.SetForegroundWindow(window)  # the keyboard too, where Windows allows it
+
+
+def open_in_front(path, wait=15):
+    """Open a file in its own program, as a double-click does, and bring the window it opens in front of your browser."""
+    try:
+        opener = program_for(os.path.splitext(str(path))[1])
+        before = windows_of(opener) if opener else None
+    except (AttributeError, OSError):
+        before = None
+    os.startfile(str(path))
+
+    def watch():
+        until = time.monotonic() + wait  # a mail program that was closed takes a while to start
+        try:
+            while time.monotonic() < until:
+                new = windows_of(opener) - before
+                if new:
+                    return [bring_forward(window) for window in new]
+                time.sleep(0.15)
+        except (AttributeError, OSError):
+            pass  # it did open, only not in front
+        return []
+
+    if before is not None:
+        threading.Thread(target=watch, daemon=True).start()
+
 
 def desktop():
     buffer = ctypes.create_unicode_buffer(260)
