@@ -1096,8 +1096,10 @@ const el=(tag,props,...kids)=>{const e=document.createElement(tag);Object.assign
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:Object.assign({'X-Key':KEY},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});return r.json()}
 async function restartIt(){try{await api('/api/run',{do:'restart'})}catch(e){}document.body.innerHTML='<p style="padding:28px">The dashboard is restarting with the new version. It opens in a new tab in a few seconds; you can close this one.</p>'}
 async function stopIt(){if(!confirm('Stop the dashboard? The daily run carries on. Open it again from the "Anti Data Broker" shortcut on your desktop.'))return;try{await api('/api/run',{do:'stop'})}catch(e){}document.body.innerHTML='<p style="padding:28px">The dashboard has stopped. You can close this tab, and open it again from the &quot;Anti Data Broker&quot; shortcut on your desktop.</p>'}
-async function load(){
-  try{data=await api('/api/state')}catch(e){$('who').textContent='The dashboard has stopped. Start it again from its shortcut.';return}
+async function load(quiet){
+  let now;try{now=await api('/api/state')}catch(e){$('who').textContent='The dashboard has stopped. Start it again from its shortcut.';return}
+  if(quiet&&inUse())return;  // opened or highlighted while this was fetched: the next look draws it
+  data=now;
   if(data.update){$('updated').hidden=!data.update.restart}
   if(data.error){$('who').textContent=data.error;return}
   const p=data.profile;$('who').innerHTML='';
@@ -1120,6 +1122,12 @@ document.addEventListener('mousedown',e=>{downAt=[e.clientX,e.clientY]},true);
 document.addEventListener('selectionchange',()=>{markedAt=Date.now()});
 const highlighted=()=>{const s=getSelection();return !!s&&!s.isCollapsed&&!!s.toString().trim()};
 const dragged=e=>e.detail>0&&(Math.hypot(e.clientX-downAt[0],e.clientY-downAt[1])>5||highlighted());
+// A drop-down you opened: redrawing the page would close it. Picking something or leaving it ends that, and one left open holds the page for two minutes.
+let picking=null,openedAt=0;
+const opens=e=>{const s=e.target.closest&&e.target.closest('select');picking=!s||e.key==='Escape'||e.key==='Tab'?null:s;openedAt=Date.now()};
+document.addEventListener('mousedown',opens,true);document.addEventListener('keydown',opens,true);
+document.addEventListener('change',e=>{if(e.target===picking)picking=null},true);
+const inUse=()=>highlighted()&&Date.now()-markedAt<120000||!!picking&&picking===document.activeElement&&Date.now()-openedAt<120000;
 // The page redraws itself when something changed: what you are typing in a Manage box stays, and so does the cursor.
 function rows(){
   const at=document.activeElement,what=at&&at.dataset&&at.dataset.typed,from=what&&at.selectionStart,to=what&&at.selectionEnd;
@@ -1635,9 +1643,9 @@ let looking=false,lost=false;
 async function look(){
   if(!$('who')){clearInterval(looker);return}  // stopped or restarting
   if(document.hidden||looking||$('busy').classList.contains('on'))return;
-  if(highlighted()&&Date.now()-markedAt<120000)return;  // a redraw would wipe the highlight; one left behind holds it for two minutes
+  if(inUse())return;  // a redraw would wipe the highlight or close the drop-down; one left behind holds it for two minutes
   looking=true;
-  try{const now=await api('/api/stamp');if(lost||!data||now.stamp!==data.stamp){lost=false;await load()}}
+  try{const now=await api('/api/stamp');if(lost||!data||now.stamp!==data.stamp){lost=false;await load(true)}}
   catch(e){lost=true;if($('who'))$('who').textContent='The dashboard has stopped. Start it again from its shortcut.'}
   finally{looking=false}
 }

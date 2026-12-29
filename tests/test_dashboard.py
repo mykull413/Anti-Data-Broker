@@ -259,3 +259,18 @@ class PageScriptTest(unittest.TestCase):
                 file.write(script)
             done = subprocess.run(['node', '--check', path], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_an_open_drop_down_holds_the_redraw(self):
+        """Back from another tab the page looked for news and drew itself again, which closed the drop-down just opened."""
+        if not shutil.which('node'):
+            self.skipTest('Node.js is not installed')
+        part = dashboard.PAGE[dashboard.PAGE.index('let picking=null'):dashboard.PAGE.index('// The page redraws itself when something changed')]
+        script = '''const on={},document={activeElement:null,addEventListener:(k,f)=>on[k]=f};let markedAt=0;const highlighted=()=>false;''' + part + '''
+const box={},menu={closest:()=>menu},said=[],hit=(kind,on_,key)=>{document.activeElement=on_===menu?menu:box;on[kind]({target:on_,key})};box.closest=()=>null;
+said.push(inUse());hit('mousedown',menu);said.push(inUse());on.change({target:menu});said.push(inUse());
+hit('keydown',menu,'ArrowDown');said.push(inUse());on.keydown({target:menu,key:'Escape'});said.push(inUse());
+hit('mousedown',menu);document.activeElement=box;said.push(inUse());
+hit('mousedown',menu);openedAt-=121000;said.push(inUse());console.log(JSON.stringify(said));'''
+        done = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stdout.strip(), '[false,true,false,true,false,false,false]', done.stderr)
+        self.assertIn('if(quiet&&inUse())return', dashboard.PAGE, 'opened while the news was on its way')
