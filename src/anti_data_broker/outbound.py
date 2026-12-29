@@ -55,9 +55,18 @@ def own_server(protocol):
     return (inline.group(1) if inline else host), setting(protocol, 'PORT') or (inline.group(2) if inline else '')
 
 
-def security(protocol):
-    """'ssl' (encrypted from the first byte), 'starttls' (upgraded before signing in), or '' when you did not say."""
+def own_settings(profile):
+    """What setup asked about a mail server of your own, for the address that sends now: any of 'imap_port',
+    'imap_security', 'smtp_port', 'smtp_security', 'user' and 'certificate' (its text). Nothing when a server is set
+    in the environment: those settings then say it all."""
+    return {} if own_server('SMTP')[0] or own_server('IMAP')[0] else saved_servers(profile).get('own') or {}
+
+
+def security(protocol, own=None):
+    """'ssl' (encrypted from the first byte), 'starttls' (upgraded before signing in), or '' when you did not say.
+    `own`: what setup saved about the server (see own_settings)."""
     mode = 'ssl' if protocol == 'SMTP' and os.environ.get('FDB_SMTP_SSL') == '1' else setting(protocol, 'SECURITY').lower()
+    mode = mode or str((own or {}).get(protocol.lower() + '_security') or '')
     if mode not in ('', 'ssl', 'starttls'):
         raise errors.Oops('FDB_' + protocol + '_SECURITY must be ssl or starttls. Mail without encryption is not supported.')
     return mode
@@ -69,9 +78,34 @@ def port_number(protocol, text):
     return int(text)
 
 
-def trusted():
+def with_certificate(text):
+    """What checks a server's identity, trusting the certificate setup saved too."""
+    context = ssl.create_default_context()
+    if text:
+        try:
+            context.load_verify_locations(cadata=text)
+        except (ssl.SSLError, ValueError) as problem:
+            raise errors.Oops('The saved certificate of your mail server cannot be used (' + str(problem)[:100] + '). Set the address up again to give it again.') from None
+    return context
+
+
+def read_certificate(file):
+    """A certificate file as text, whichever of the two usual kinds it is (.pem, .crt or .cer)."""
+    try:
+        with open(os.path.expandvars(os.path.expanduser(file)), 'rb') as opened:
+            data = opened.read(1024 * 1024)
+        if b'PRIVATE KEY' in data:
+            raise errors.Oops('That file holds a private key, which belongs on the server only. Give the file with just the certificate.')
+        text = data.decode('ascii') if b'-----BEGIN' in data else ssl.DER_cert_to_PEM_cert(data)
+        ssl.create_default_context().load_verify_locations(cadata=text)
+        return text
+    except (OSError, ValueError) as problem:  # SSLError is an OSError
+        raise errors.Oops('That file cannot be used as a certificate: ' + (getattr(problem, 'strerror', '') or str(problem))[:100] + '.') from None
+
+
+def trusted(certificate=''):
     """What checks a server's identity: the certificates this computer trusts, and one of your own if you named it."""
-    context, own = ssl.create_default_context(), os.environ.get('FDB_MAIL_CA_FILE', '').strip()
+    context, own = with_certificate(certificate), os.environ.get('FDB_MAIL_CA_FILE', '').strip()
     if own:
         try:
             context.load_verify_locations(cafile=os.path.expanduser(own))
@@ -84,7 +118,7 @@ def why(problem):
     """A failed connection in words."""
     if isinstance(problem, ssl.SSLCertVerificationError):
         return ('its certificate could not be checked: ' + str(getattr(problem, 'verify_message', '') or problem)[:120].rstrip('.')
-                + '. For a mail server of your own, set FDB_MAIL_CA_FILE to its certificate file, and use the server name the certificate is for')
+                + '. For a mail server of your own, give its certificate file in its settings (or set FDB_MAIL_CA_FILE to it), and use the server name the certificate is for')
     return (str(problem) or type(problem).__name__)[:120]
 
 
@@ -140,9 +174,9 @@ def write_draft(profile, to, subject, body, ref, label):
 
 
 @contextlib.contextmanager
-def signed_out(host, port):
+def signed_out(host, port, own=None):
     """An encrypted connection to a sending server, its identity checked, before signing in."""
-    context, mode = trusted(), security('SMTP')
+    context, mode = trusted((own or {}).get('certificate', '')), security('SMTP', own)
     implicit = mode == 'ssl' or not mode and port == 465  # 465 is encrypted from the first byte (SMTPS); 587 upgrades with STARTTLS
     with (smtplib.SMTP_SSL(host, port, local_hostname='localhost', timeout=60, context=context) if implicit
           else smtplib.SMTP(host, port, local_hostname='localhost', timeout=60)) as server:  # your computer's name is never given; outlook.com also refuses some names
@@ -151,14 +185,14 @@ def signed_out(host, port):
         yield server
 
 
-def test_login(host, port, address, secret):
+def test_login(host, port, address, secret, own=None):
     """Sign in to a sending server and leave: nothing is sent. Tries `port`, then the other usual one, or only what
     you set yourself. Returns the port that worked, or raises errors.Oops saying what went wrong."""
     trouble = None
-    own, mode = own_server('SMTP')[1], security('SMTP')
-    for each in [port_number('SMTP', own)] if own else [465 if mode == 'ssl' else 587] if mode else dict.fromkeys([port or 587, 587, 465]):
+    typed, mode = own_server('SMTP')[1] or (own or {}).get('smtp_port'), security('SMTP', own)
+    for each in [port_number('SMTP', typed)] if typed else [465 if mode == 'ssl' else 587] if mode else dict.fromkeys([port or 587, 587, 465]):
         try:
-            with signed_out(host, each) as server:
+            with signed_out(host, each, *[own] if own else []) as server:
                 server.login(address, secret)
             return each
         except smtplib.SMTPAuthenticationError as problem:
@@ -180,9 +214,9 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
     check_sign_in(profile)
     own_host, own_port = own_server('SMTP')
     port = port_number('SMTP', own_port or (not own_host and saved_servers(profile).get('port')) or ('465' if security('SMTP') == 'ssl' else '587'))
-    host = smtp_host(profile)
-    with signed_out(host, port) as server:
-        server.login(os.environ.get('FDB_SMTP_USER') or profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '')
+    host, own = smtp_host(profile), own_settings(profile)
+    with signed_out(host, port, own) as server:
+        server.login(os.environ.get('FDB_SMTP_USER') or own.get('user') or profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '')
         for number, item in enumerate(items):
             if number:
                 time.sleep(2)  # no need to look like the spammers we are writing to

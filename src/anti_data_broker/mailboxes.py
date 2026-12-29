@@ -92,6 +92,7 @@ def by_mail_record(domain, run=subprocess.run):
 
 
 HOST = r'[a-z0-9.-]+\.[a-z]{2,}'
+OWN_HOST = r'[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?'  # a server of your own may have a plain name (nas) or be an IP address
 
 
 def directory_servers(domain, fetch=None):
@@ -167,15 +168,15 @@ def readers(state):
     return state.setdefault('readers', {})
 
 
-def add(state, address, host):
+def add(state, address, host, own=None):
     address = str(address).strip().lower()
     if not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', address):
         raise errors.Oops('That does not look like an email address.')
-    if not re.fullmatch(HOST, str(host).strip().lower()):
+    if not re.fullmatch(OWN_HOST if own else HOST, str(host).strip().lower()):
         raise errors.Oops('That does not look like a mail server name, such as imap.example.com.')
     if address == str((state.get('profile') or {}).get('email', '')).lower():
         raise errors.Oops('That is the mailbox for your requests; it is read already.')
-    readers(state)[address] = {'host': str(host).strip().lower(), 'last_read': 0, 'problem': ''}
+    readers(state)[address] = {'host': str(host).strip().lower(), 'last_read': 0, 'problem': '', **({'own': own} if own else {})}
     return readers(state)[address]
 
 
@@ -190,12 +191,12 @@ def remove(state, address):
     return gone is not None
 
 
-def test_login(host, address, secret, connect=None, main=False):
+def test_login(host, address, secret, connect=None, main=False, own=None):
     """Sign in and look at the inbox, read-only. Raises errors.Oops saying what went wrong."""
     import imaplib
     from . import inbound, outbound
     try:
-        with inbound.reach(connect or imaplib.IMAP4_SSL, host, main=main) as box:
+        with inbound.reach(connect or imaplib.IMAP4_SSL, host, main=main, own=own) as box:
             box.login(address, secret)
             if box.select('INBOX', readonly=True)[0] != 'OK':
                 raise errors.Oops('Signed in, but the inbox would not open.')

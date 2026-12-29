@@ -67,8 +67,15 @@ def read_secret(file):
         return None
 
 
+def without_gaps(text):
+    """A password as it is typed in: app passwords are shown as four groups of four letters, and the spaces between those are not
+    part of them. A space anywhere else is kept: a mail server of your own may have such a password."""
+    parts = str(text).split()
+    return ''.join(parts) if len(parts) == 4 and all(len(part) == 4 and part.isalnum() for part in parts) else str(text).strip()
+
+
 def save_secret(file, text):
-    file.write_text(protect(''.join(text.split())), encoding='ascii')  # app passwords are shown in groups of four: no spaces
+    file.write_text(protect(without_gaps(text)), encoding='ascii')
     storage.only_you(file, 0o600)
 
 

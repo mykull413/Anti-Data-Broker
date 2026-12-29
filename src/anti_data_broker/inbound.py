@@ -1,6 +1,7 @@
 """Reading replies straight from your own mailbox, read-only, with the same app password as sending."""
 
 import base64
+import contextlib
 import datetime
 import email
 import email.policy
@@ -11,7 +12,6 @@ import imaplib
 import os
 import re
 import socket
-import ssl
 import time
 import urllib.parse
 
@@ -36,15 +36,19 @@ def imap_host(profile):  # the reading server is the sending server's twin: smtp
 MAILBOX_WAIT = 120  # seconds of silence from the mail server before the run gives up
 
 
-def own_login(address, secret):
+def own_login(address, secret, own=None):
     """The name and password that sign in to read the address your letters go out from: your own settings come first."""
-    return outbound.setting('IMAP', 'USER') or outbound.setting('SMTP', 'USER') or address, os.environ.get('FDB_IMAP_PASS') or secret
+    return outbound.setting('IMAP', 'USER') or outbound.setting('SMTP', 'USER') or (own or {}).get('user') or address, os.environ.get('FDB_IMAP_PASS') or secret
 
 
-def own_box(connect, host):
+def own_box(connect, host, own=None):
     """The reading server of the address your letters go out from, with the port and encryption you set, if you did."""
-    own, mode = outbound.own_server('IMAP')[1], outbound.security('IMAP')
-    port, context = outbound.port_number('IMAP', own) if own else 0, outbound.trusted()
+    typed = outbound.own_server('IMAP')[1] or (own or {}).get('imap_port')
+    port, context = outbound.port_number('IMAP', typed) if typed else 0, outbound.trusted((own or {}).get('certificate', ''))
+    return open_box(connect, host, port, outbound.security('IMAP', own), context)
+
+
+def open_box(connect, host, port, mode, context):
     if mode != 'starttls':
         return connect(host, *[port] if port else [], ssl_context=context)
     box = (imaplib.IMAP4 if connect is imaplib.IMAP4_SSL else connect)(host, port or 143)
@@ -52,19 +56,22 @@ def own_box(connect, host):
         if box.starttls(ssl_context=context)[0] != 'OK':
             raise imaplib.IMAP4.error('the server would not encrypt the connection')
     except BaseException:
-        box.shutdown()
+        with contextlib.suppress(OSError):  # it is gone already when the certificate was refused, and that is the reason to give
+            box.shutdown()
         raise
     return box
 
 
-def reach(connect, host, watch=None, where='', main=False):
+def reach(connect, host, watch=None, where='', main=False, own=None):
     """The connection to your mailbox, with a limit on how long the server may stay silent. One run works at a time, so
     a server that never answers must not hold up every run after it. With `watch`, each command is timed for the log.
-    `main`: it is the address your letters go out from, which your own mail server settings are for."""
+    `main`: it is the address your letters go out from, which your own mail server settings are for.
+    `own`: what setup saved about the server, for any address."""
     if main:
-        opened, options = own_box, (connect, host)
+        opened, options = own_box, (connect, host, own)
     else:
-        opened, options = lambda: connect(host, ssl_context=ssl.create_default_context()), ()
+        own = own or {}
+        opened, options = open_box, (connect, host, own.get('imap_port') or 0, own.get('imap_security', ''), outbound.with_certificate(own.get('certificate', '')))
     before = socket.getdefaulttimeout()
     socket.setdefaulttimeout(MAILBOX_WAIT)  # the connection made now keeps this limit for as long as it lives
     try:
@@ -1201,8 +1208,9 @@ def inbox(state, password=None, connect=imaplib.IMAP4_SSL, missing=None, lookups
     try:
         if not main_here:
             raise Skip()
-        with reach(connect, host, watch, main=True) as box:
-            box.login(*own_login(profile['email'], password or os.environ.get('FDB_SMTP_PASS') or ''))
+        own = outbound.own_settings(profile)
+        with reach(connect, host, watch, main=True, own=own) as box:
+            box.login(*own_login(profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '', own))
             for folder in mail_folders():
                 # A folder the server does not have answers NO and is passed over.
                 if box.select(imap_folder(folder), readonly=True)[0] != 'OK':
@@ -1481,8 +1489,9 @@ def read_other_addresses(state, profile, sent, mine, seen, domains, out, connect
                                  else 'Other addresses cannot be read on this system.')
             continue
         try:
-            with reach(connect, reader['host'], watch, 'other mailbox: ') as box:
-                box.login(address, secret)
+            own = reader.get('own') or {}
+            with reach(connect, reader['host'], watch, 'other mailbox: ', own=own) as box:
+                box.login(own.get('user') or address, secret)
                 for folder in other_folders(box):
                     if box.select(folder, readonly=True)[0] != 'OK':
                         continue

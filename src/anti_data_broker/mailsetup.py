@@ -72,13 +72,13 @@ def choose(state, address):
         print('Type 1 or 2.')
 
 
-def ask_server(question, guess):
+def ask_server(question, guess, shape=mailboxes.HOST):
     """A mail server name you type, or '' when you want Thunderbird instead."""
     while True:
         host = typed(question + ' [' + guess + ']: ', guess).lower()
         if host in ('t', 'thunderbird') and storage.windows():
             return ''
-        if re.fullmatch(mailboxes.HOST, host):
+        if re.fullmatch(shape, host):
             return host
         print('That does not look like a mail server name, such as ' + guess + '.' + (' Type T to use Thunderbird instead.' if storage.windows() else ''))
 
@@ -97,10 +97,13 @@ def servers(state, address, given='', again=None):
         found['imap'] = own_imap or saved.get('imap') or found['imap']
         if own_smtp or saved.get('smtp'):
             found.update(smtp=own_smtp or saved['smtp'], port=None if own_smtp else saved.get('port'))
+        found['own'] = outbound.own_settings(look(state)['profile'])
         if own_port.isdecimal():
             found['port'] = int(own_port)
     else:
-        given = given or (mailboxes.readers(look(state)).get(address) or {}).get('host', '')
+        reader = mailboxes.readers(look(state)).get(address) or {}
+        found['own'] = {} if given else reader.get('own') or {}
+        given = given or reader.get('host', '')
     found['imap'] = given or found['imap']
     if found['help'] and not again:
         print('\n' + found['help'] + ('\n(The Thunderbird add-on works on Windows only.)' if 'Thunderbird' in found['help'] and not storage.windows() else ''))
@@ -116,6 +119,10 @@ def servers(state, address, given='', again=None):
             print('That list does not have it either.')
     need_imap, need_smtp = not found['imap'], main and not found['smtp']
     if need_imap or need_smtp:
+        found['asked'] = True
+        guess = dict(found, imap=found['imap'] or 'imap.' + domain, smtp=found['smtp'] or 'smtp.' + domain)
+        if not again and wants_own(address, found):  # then every setting is asked for together
+            return own_settings(state, address, guess)
         print('\nThe program needs the name of your provider\'s mail server. The provider\'s help pages list it: search for its name\n'
               'and "' + ' and '.join(['IMAP'] * need_imap + ['SMTP'] * need_smtp) + ' server". Press Enter to try the name in brackets'
               + (', or type T to use Thunderbird instead:\nit finds the servers itself.' if storage.windows() else '.'))
@@ -131,23 +138,87 @@ def servers(state, address, given='', again=None):
     return found
 
 
+def ask_port(question, usual):
+    while True:
+        text = typed(question + ' [' + str(usual) + ']: ', str(usual))
+        if re.fullmatch(r'\d{1,5}', text) and 1 <= int(text) <= 65535:
+            return int(text)
+        print('A port is a number between 1 and 65535.')
+
+
+def ask_security(question, usual):
+    while True:
+        answer = typed(question + ', ssl or starttls [' + usual + ']: ', usual).lower().replace(' ', '')
+        if answer in ('ssl', 'tls', 'ssl/tls'):
+            return 'ssl'
+        if answer == 'starttls':
+            return answer
+        print('Type ssl or starttls. The program never signs in without encryption.')
+
+
+def ask_certificate(saved):
+    """The text of the certificate file you name, or what was saved before."""
+    print('Did you make the server\'s certificate yourself? Then type where its file is, such as D:\\mail.crt.\n'
+          + ('Press Enter to keep the one saved now, or type - to stop using it.' if saved else 'If not, or if you are not sure, press Enter.'))
+    while True:
+        file = typed('Certificate file: ').strip('"')
+        if file in ('', '-'):
+            return '' if file else saved
+        try:
+            return outbound.read_certificate(file)
+        except errors.Oops as problem:
+            print(str(problem) + ' Try another file, or press Enter to go on without it.')
+
+
+def own_settings(state, address, found):
+    """A mail server of your own: its names, ports, encryption, sign-in name and certificate, each with what it is now or
+    what is usual. None when you would rather use Thunderbird."""
+    main, now = is_main(state, address), found.get('own') or {}
+    print('\nPress Enter to keep what is in brackets.')
+    found = dict(found, typed=True, help='')
+    found['imap'] = ask_server('Reading (IMAP) server', found['imap'], mailboxes.OWN_HOST)
+    if not found['imap']:
+        return None
+    own = {'imap_port': ask_port('Reading port', now.get('imap_port') or 993)}
+    own['imap_security'] = ask_security('Reading encryption', now.get('imap_security') if now.get('imap_port') == own['imap_port'] else 'starttls' if own['imap_port'] == 143 else 'ssl')
+    if main:
+        found['smtp'] = ask_server('Sending (SMTP) server', found['smtp'] or found['imap'], mailboxes.OWN_HOST)
+        if not found['smtp']:
+            return None
+        own['smtp_port'] = found['port'] = ask_port('Sending port', now.get('smtp_port') or found['port'] or 587)
+        own['smtp_security'] = ask_security('Sending encryption', now.get('smtp_security') if now.get('smtp_port') == own['smtp_port'] else 'ssl' if own['smtp_port'] == 465 else 'starttls')
+    name = typed('Sign-in name [' + (now.get('user') or address) + ']: ', now.get('user') or address)
+    own.update({'user': name} if name != address else {})
+    certificate = ask_certificate(now.get('certificate', ''))
+    own.update({'certificate': certificate} if certificate else {})
+    return dict(found, own=own)
+
+
+def wants_own(address, found):
+    """Asked only about a server that is not one of the big providers', where these settings are never needed."""
+    big = {server for server, _ in mailboxes.KNOWN.values() if server}
+    return storage.windows() and not found['help'] and found['imap'] not in big and yes(
+        '\nDoes this mail server need settings of its own, such as another port, a sign-in name that is not your email\n'
+        'address, or a certificate you made yourself? Most do not.', bool(found.get('own')))
+
+
 def test(state, address, found, secret):
     """Sign in to the reading server, read-only, and for the address of your requests to the sending server too.
     Nothing is sent. Raises errors.Oops saying what went wrong."""
-    main = is_main(state, address)
+    main, own = is_main(state, address), found.get('own') or {}
     try:
         if not main:
-            mailboxes.test_login(found['imap'], address, secret)
+            mailboxes.test_login(found['imap'], own.get('user') or address, secret, own=own)
         else:
-            mailboxes.test_login(found['imap'], *inbound.own_login(address, secret), main=True)
-            found['port'] = outbound.test_login(found['smtp'], found['port'], outbound.setting('SMTP', 'USER') or address, secret)
+            mailboxes.test_login(found['imap'], *inbound.own_login(address, secret, own), main=True, own=own)
+            found['port'] = outbound.test_login(found['smtp'], found['port'], outbound.setting('SMTP', 'USER') or own.get('user') or address, secret, own)
     except UnicodeError:
         raise errors.Oops('That password has characters a mail server does not take. An app password is plain letters and digits.') from None
 
 
 def keep(state, address, found, secret):
     """The test passed: save the password (encrypted; on Windows only), the servers and the choice."""
-    main = is_main(state, address)
+    main, own = is_main(state, address), found.get('own') or {}
     if not storage.windows():
         os.environ['FDB_SMTP_PASS'] = secret  # for this run alone: it is written nowhere
     elif main:
@@ -158,11 +229,19 @@ def keep(state, address, found, secret):
     def act(current):
         mailboxes.set_route(current, address, 'direct')
         if main:
-            current['profile']['servers'] = {'for': address, 'imap': found['imap'], 'smtp': found['smtp'], 'port': found['port']}
+            current['profile']['servers'] = {'for': address, 'imap': found['imap'], 'smtp': found['smtp'], 'port': found['port'], **({'own': own} if own else {})}
             current['password_for'] = address
         else:
-            mailboxes.add(current, address, found['imap'])
+            mailboxes.add(current, address, found['imap'], own)
     change(state, act)
+
+
+def again(state, address, server, found):
+    """The servers asked for once more, after a failed test, with what you typed as the suggestion."""
+    if wants_own(address, found):
+        return own_settings(state, address, found)
+    found['own'] = {}
+    return servers(state, address, server, again=dict(found, asked=True)) if found['typed'] else found
 
 
 GOOGLE_STEPS = ('  1. Sign in to that Google account in your browser.\n'
@@ -180,6 +259,8 @@ def app_password(state, address, server=''):
     print('\nAn app password is a code you make in your email account\'s security settings, just for this program. It is not\n'
           'your normal password. Gmail is the only provider known to work so far, but you can try one for any address.')
     found = servers(state, address, server)
+    if found and not found.get('asked'):
+        found = own_settings(state, address, found) if wants_own(address, found) else dict(found, own={})
     secret = saved_password(state, address) if found else None
     if secret and storage.windows() and yes('An app password is already saved for ' + address + '. Replace it?', False):
         secret = None
@@ -188,11 +269,11 @@ def app_password(state, address, server=''):
             if found['imap'] == mailboxes.GOOGLE[0]:
                 print(GOOGLE_STEPS)
             elif not found['help']:
-                print(mailboxes.ASK_PROVIDER)
+                print(mailboxes.ASK_PROVIDER if not found.get('own') else 'Use the password of your mailbox on that server, or an app password if it has them.')
             print('Paste it below (right-click pastes). Nothing shows as you type; that is normal. It is saved encrypted, so only\n'
                   'your Windows account on this PC can read it. No app password? Just press Enter.' if storage.windows() else
                   'Paste it below. Nothing shows as you type; that is normal. It is only tested now, not saved.')
-            secret = ''.join(typed('App password for ' + address + ': ', secret=True).split())
+            secret = winsys.without_gaps(typed('App password for ' + address + ': ', secret=True))
         if secret:
             print('Testing it: signing in to ' + found['imap'] + (' and ' + found['smtp'] if main else '') + '. Nothing is sent or changed...')
             try:
@@ -213,7 +294,7 @@ def app_password(state, address, server=''):
                 print('No app password is set up yet. When you have one: python3 anti_data_broker.py mailbox ' + address)
                 return None
             if found['typed']:
-                found = servers(state, address, server, again=found)
+                found = again(state, address, server, found)
             continue
         print('\nThe Mozilla Thunderbird Add-on can do this instead, and needs no app password.\n'
               '  1. Use the Mozilla Thunderbird Add-on for ' + address + '\n  2. Try an app password again\n  3. Leave it as it was')
@@ -225,8 +306,7 @@ def app_password(state, address, server=''):
             return None
         if answer == '1':
             break
-        if found['typed']:
-            found = servers(state, address, server, again=found)
+        found = again(state, address, server, found)
     return use_thunderbird(state, address)
 
 

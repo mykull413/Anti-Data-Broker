@@ -54,6 +54,32 @@ class OwnServerTests(FdbCase):
             inbound.reach(Box, 'mail.example.com', main=True)
         self.assertEqual(Box.last.done, [('open', 'mail.example.com', 9993, True)])
 
+    def test_what_setup_saved_is_used_for_reading_and_sending(self):
+        own = {'imap_port': 1143, 'imap_security': 'starttls', 'smtp_port': 1465, 'smtp_security': 'ssl', 'user': 'averyx'}
+        for main in (True, False):
+            inbound.reach(Box, 'mail.example.com', main=main, own=own)
+            self.assertEqual(Box.last.done[0], ('open', 'mail.example.com', 1143, False), main)
+        self.assertEqual(inbound.own_login('a', 'p', own), ('averyx', 'p'))
+        person.set_profile(self.state, 'Avery Exampleton', 'avery@example.org', '', '', '', 'other')
+        self.state['profile']['servers'] = {'for': 'avery@example.org', 'imap': 'mail.example.com', 'smtp': 'mail.example.com', 'port': 1465, 'own': own}
+        roster.import_registry(self.state, REGISTRY)
+        tracker.prepare(self.state, 1)
+        seen, server, no_wait = self.mail_server()
+        with server, no_wait:
+            tracker.send_all(self.state, 1, 'secret')
+        self.assertEqual((seen['host'], seen['implicit']), (('mail.example.com', 1465), True))
+        # A server set in the environment is taken as it is, with nothing saved for another one mixed in.
+        with mock.patch.dict(os.environ, {'FDB_SMTP_HOST': 'other.example.com'}):
+            self.assertEqual(outbound.own_settings(self.state['profile']), {})
+
+    def test_a_certificate_file_that_is_none_or_holds_the_key_is_refused(self):
+        for text, said in (('not a certificate', 'cannot be used'), ('-----BEGIN ' + 'PRIVATE KEY-----', 'private key')):
+            file = os.path.join(self.folder.name, 'mail.crt')
+            with open(file, 'w') as out:
+                out.write(text)
+            with self.assertRaisesRegex(errors.Oops, said):
+                outbound.read_certificate(file)
+
     def test_nothing_is_signed_in_to_without_encryption(self):
         with mock.patch.dict(os.environ, {'FDB_IMAP_SECURITY': 'starttls'}), mock.patch.object(Box, 'encrypts', 'NO'), self.assertRaises(errors.Oops):
             mailboxes.test_login('mail.example.com', 'avery', 'secret', Box, main=True)

@@ -40,8 +40,8 @@ class LinuxTests(FdbCase):
         found = {'imap': 'imap.example.com', 'smtp': 'smtp.example.com', 'port': 465, 'help': 'x', 'typed': False}
         with mock.patch.object(mailsetup, 'servers', return_value=found), mock.patch.object(mailsetup, 'test') as test, \
                 mock.patch.object(winsys, 'save_password') as save, mock.patch.object(tbridge, 'register') as register:
-            said = self.said(lambda: commands.do_mailbox(self.state, MAIN), ['abcd efgh'])
-            self.assertEqual(test.call_args[0][3], 'abcdefgh')
+            said = self.said(lambda: commands.do_mailbox(self.state, MAIN), ['abcd efgh ijkl mnop'])
+            self.assertEqual(test.call_args[0][3], 'abcdefgh' + 'ijklmnop')
             self.assertIn('FDB_SMTP_PASS', said)
             self.assertNotIn('Thunderbird', said)
             self.assertEqual(self.state['profile']['servers']['smtp'], 'smtp.example.com')

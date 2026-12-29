@@ -22,7 +22,7 @@ class FlowCase(FdbCase):
 
     def setUp(self):
         super().setUp()
-        self.asked, self.answers, self.tested, self.saved, self.refuse = [], [], [], {}, set()
+        self.asked, self.answers, self.tested, self.saved, self.refuse, self.owns = [], [], [], {}, set(), []
 
         def read_prompt(question, secret=False):
             self.asked.append(question)
@@ -30,13 +30,15 @@ class FlowCase(FdbCase):
                 self.fail('a question too many: ' + question)
             return self.answers.pop(0)
 
-        def reading(host, address, secret, connect=None, main=False):
+        def reading(host, address, secret, connect=None, main=False, own=None):
             self.tested.append((host, address, secret))
+            self.owns.append(own)
             if host in self.refuse or secret in self.refuse:
                 raise errors.Oops(host + ' said no.')
 
-        def sending(host, port, address, secret):
+        def sending(host, port, address, secret, own=None):
             self.tested.append((host, address, secret))
+            self.owns.append(own)
             if host in self.refuse:
                 raise errors.Oops('The sending server ' + host + ' refused the app password.')
             return port or 587
@@ -165,7 +167,7 @@ class UnknownProviderTests(FlowCase):
     def test_the_directory_is_asked_only_with_your_ok(self):
         self.me(OWN)
         self.directory.return_value = {'imap': 'in.small-isp.example', 'smtp': 'out.small-isp.example', 'port': 465}
-        said = self.set_up(OWN, '1', 'y', SECRET)
+        said = self.set_up(OWN, '1', 'y', '', SECRET)
         self.assertNotIn('help pages', said)
         self.directory.assert_called_once_with('small-isp.example')
         self.assertEqual(self.state['profile']['servers'], {'for': OWN, 'imap': 'in.small-isp.example', 'smtp': 'out.small-isp.example', 'port': 465})
@@ -173,7 +175,7 @@ class UnknownProviderTests(FlowCase):
     def test_you_can_type_the_servers_and_correct_them_after_a_failed_test(self):
         self.me(OWN)
         self.refuse.add('imap.small-isp.example')
-        self.set_up(OWN, '1', 'n', '', '', SECRET, '2', 'not a server', 'mail.small-isp.example', 'smtp.small-isp.example', SECRET)
+        self.set_up(OWN, '1', 'n', '', '', '', SECRET, '2', '', 'not a server', 'mail.small-isp.example', 'smtp.small-isp.example', SECRET)
         self.directory.assert_not_called()
         self.assertEqual(self.result, 'direct')
         self.assertEqual((inbound.imap_host(self.state['profile']), outbound.smtp_host(self.state['profile'])),
@@ -181,7 +183,7 @@ class UnknownProviderTests(FlowCase):
 
     def test_t_goes_to_thunderbird_instead_of_a_server_name(self):
         self.me(OWN)
-        self.set_up(OWN, '1', 'n', 'T')
+        self.set_up(OWN, '1', 'n', '', 'T')
         self.assertEqual((self.result, self.tested), ('thunderbird', []))
 
     def test_check_inbox_through_thunderbird_never_asks_for_a_server(self):
@@ -195,6 +197,48 @@ class UnknownProviderTests(FlowCase):
         storage.save(self.state)
         self.me(GMAIL)
         self.assertEqual(outbound.smtp_host(self.state['profile']), 'smtp.gmail.com')
+
+
+class ServerOfYourOwnTests(FlowCase):
+    """Its ports, encryption, sign-in name and certificate, asked for in setup and used from then on."""
+    ANSWERS = ('mail.small-isp.example', '1143', 'none', 'starttls', '', '1465', 'ssl', 'averyx', 'missing.pem', '')
+
+    def test_they_are_asked_for_tested_and_saved(self):
+        self.me(OWN)
+        said = self.set_up(OWN, '1', 'n', 'y', *self.ANSWERS, 'pass word')
+        want = {'imap_port': 1143, 'imap_security': 'starttls', 'smtp_port': 1465, 'smtp_security': 'ssl', 'user': 'averyx'}
+        self.assertIn('never signs in without encryption', said)
+        self.assertIn('cannot be used as a certificate', said)
+        self.assertEqual((self.result, self.saved['main']), ('direct', 'pass word'), 'a space that is part of a password stays')
+        self.assertEqual(self.tested, [('mail.small-isp.example', 'averyx', 'pass word'), ('smtp.small-isp.example', 'averyx', 'pass word')])
+        self.assertEqual(self.owns, [want, want])
+        self.assertEqual(outbound.own_settings(self.state['profile']), want)
+        self.assertEqual(self.state['profile']['servers']['port'], 1465)
+        # Set up again: what was saved is what Enter keeps, and "no" goes back to the usual settings.
+        self.set_up(OWN, '1', '', '', '', '', '', '', '', '', '', 'n')
+        self.assertEqual(outbound.own_settings(self.state['profile']), want)
+        self.set_up(OWN, '1', 'n', 'n')
+        self.assertEqual(outbound.own_settings(self.state['profile']), {})
+
+    def test_one_of_your_other_addresses(self):
+        self.me(GMAIL, OWN)
+        self.set_up(OWN, '1', 'n', 'y', 'nas', '143', '', '', '', SECRET)
+        reader = self.state['readers'][OWN]
+        self.assertEqual((reader['host'], reader['own']), ('nas', {'imap_port': 143, 'imap_security': 'starttls'}))
+        self.assertEqual(self.owns, [reader['own']], 'nothing is sent from it, so no sending server is asked for')
+
+    def test_after_a_failed_test_what_you_typed_is_the_suggestion(self):
+        self.me(OWN)
+        self.refuse.add('mail.small-isp.example')
+        self.set_up(OWN, '1', 'n', 'y', *self.ANSWERS, SECRET, '2', '', 'mail2.small-isp.example', '', '', '', '', '', '', '', SECRET)
+        self.assertEqual((self.result, self.state['profile']['servers']['imap']), ('direct', 'mail2.small-isp.example'))
+        self.assertEqual(outbound.own_settings(self.state['profile'])['imap_port'], 1143)
+
+    def test_a_big_provider_is_never_asked_about(self):
+        self.me(GMAIL, YAHOO)
+        self.set_up(GMAIL, '1', SECRET)
+        self.set_up(YAHOO, '1', SECRET)
+        self.assertFalse([question for question in self.asked if 'settings of its own' in question])
 
 
 class SendingTestTests(FdbCase):
@@ -231,7 +275,7 @@ class CommandTests(FlowCase):
 
     def test_readers_add_takes_a_server_you_name(self):
         self.me(GMAIL, OWN)
-        self.go(lambda: cli.main(['readers', 'add', OWN, '--server', 'in.small-isp.example']), SECRET)
+        self.go(lambda: cli.main(['readers', 'add', OWN, '--server', 'in.small-isp.example']), '', SECRET)
         self.assertEqual(self.state['readers'][OWN]['host'], 'in.small-isp.example')
         self.go(lambda: cli.main(['readers', 'remove', OWN]))
         self.assertEqual(mailboxes.reached(self.state, OWN), 'none')

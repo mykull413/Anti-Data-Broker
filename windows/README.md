@@ -252,6 +252,37 @@ To change it later, use **Your email addresses** in **Your info and Settings** o
 
 The first one lists your addresses and how each is reached.
 
+### Your own mail server
+
+You can use a mail server you or your company runs, instead of Gmail or another big provider. There are two ways:
+
+- **Mozilla Thunderbird Add-on:** if the address already works in Thunderbird, choose this. Thunderbird handles all the server settings.
+- **App Password:** the program signs in to your server by itself. Use the password of your mailbox, or an app password if your server has them.
+
+For an app password, open a command prompt in this folder and use your own address:
+
+```powershell
+.\Setup.cmd mailbox you@example.com app-password
+```
+
+When it asks whether the mail server **needs settings of its own**, type `y`. Press Enter at any question to keep what is in brackets:
+
+| Question | What it is | Usual |
+|---|---|---|
+| Reading (IMAP) server | The server that holds your mail. A name or an IP address | `imap.` and your domain |
+| Reading port and encryption | How the program connects to it | 993 with `ssl`, or 143 with `starttls` |
+| Sending (SMTP) server | The server your letters go out through | `smtp.` and your domain |
+| Sending port and encryption | How the program connects to it | 587 with `starttls`, or 465 with `ssl` |
+| Sign-in name | Only if your server wants something else than your email address | Your email address |
+| Certificate file | Only if you made your server's certificate yourself: its `.crt`, `.cer` or `.pem` file | None |
+
+The program then signs in to both servers to test the settings. **It sends nothing.** You are ready when it says **It works**. If it doesn't, it says why and you can correct your answers. To change something later, run the same command again.
+
+- It works for your [other addresses](#replies-at-your-other-addresses) too. Those are only read, so you are not asked about a sending server.
+- The password is saved encrypted, like any app password. The program keeps its own copy of the certificate, so you can move or delete the file. Never give it the file with the server's private key.
+- The certificate has to be for the server name you type.
+- Mail is always encrypted. A server without encryption or without a password doesn't work.
+
 ### Replies at your other addresses
 
 Forms give brokers the address they already know you by, so their replies often go there, not to the sending mailbox. Many ask you to **confirm your email** by clicking a link before they act.
@@ -291,6 +322,77 @@ To send yourself a test letter through Thunderbird:
 ```powershell
 .\Setup.cmd tbtest
 ```
+
+## Without a screen, or from another computer
+
+The program can run on a Windows PC that has no screen, such as a small PC in a cupboard. You use the dashboard in the browser of the computer in front of you.
+
+Two things to know first:
+
+- **The daily run needs you to be signed in to Windows on that PC.** A locked screen is fine, and so is a Remote Desktop window you closed without signing out. After a restart, sign in once.
+- **Use an app password.** Thunderbird needs a signed-in desktop too, so it is harder to look after without a screen.
+
+### With Remote Desktop
+
+This is the easiest way, but the PC needs Windows Pro. Connect to it and use the program as if you sat there. When you are done, close the Remote Desktop window. Don't sign out.
+
+### With SSH
+
+SSH is a safe way to sign in to another computer from a terminal. Here it also carries the dashboard to you.
+
+**1. Turn on SSH on the PC that runs the program (once).** Open PowerShell there as administrator and run these, one at a time. [Microsoft's guide](https://learn.microsoft.com/windows-server/administration/openssh/openssh_install_firstuse) explains them:
+
+```powershell
+Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0
+```
+
+```powershell
+Start-Service sshd
+```
+
+```powershell
+Set-Service -Name sshd -StartupType Automatic
+```
+
+**2. Start the dashboard from your own computer.** Run this as one line, with your own user name, the PC's name or address, and the folder the program is in:
+
+```powershell
+ssh -t -L 8123:127.0.0.1:8123 you@your-pc "C:\AntiDataBroker\python\python.exe C:\AntiDataBroker\app\anti_data_broker.py dashboard --port 8123 --no-browser"
+```
+
+Use your Windows password when it asks, not your PIN.
+
+**3. Open the address it prints** in the browser on your own computer. It starts with `http://127.0.0.1:8123/`. Leave the terminal open while you use the dashboard. When you close its tab, it stops by itself after about 20 seconds.
+
+A few buttons open a window on the PC itself, where you can't see it. Do those things this way instead:
+
+- **App passwords and mail settings:** sign in with `ssh you@your-pc`, go to the program's folder and run `.\Setup.cmd mailbox`.
+- **View Email:** in **Your info and Settings**, set saved emails to open in the built-in reader.
+
+This way in is new, and nobody has tried it on many PCs yet. If something doesn't work, tell us with **Get help** in the dashboard.
+
+If the dashboard says there is no app password although you saved one, check that you signed in with your Windows password. With an SSH key, Windows may not unlock saved passwords.
+
+> **Keep the dashboard off the internet.** Don't open port 8123 in your firewall or router. The dashboard shows your personal details and can send mail as you.
+
+### Without the dashboard
+
+Every dashboard button is also a command. In a command prompt in the program's folder, this lists them all:
+
+```powershell
+.\python\python.exe .\app\anti_data_broker.py --help
+```
+
+These are the ones you need most:
+
+| Command | What it does |
+|---|---|
+| `status` | Shows where everything stands |
+| `daily --limit 40` | Does a whole daily run now: writes letters, sends them and reads replies |
+| `inbox` | Reads new replies |
+| `schedule 09:00 40` | Changes when the daily run starts, and the most new letters each time |
+
+Only filling in brokers' web forms needs a browser.
 
 ## Uninstall
 
