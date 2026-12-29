@@ -2,11 +2,11 @@
  "files": {
   "brokers.json": {
    "kind": "registries",
-   "sha256": "18d6388a986e77f42a418f04f780fdbebfa5c7b5b9d09b9a67a67ce4e4544f8f"
+   "sha256": "0c4513169e9c01cb85f8ed4be82e00ad45e565f00a92e1eced7e1fa4e351ade8"
   },
   "more_brokers.json": {
    "kind": "reported",
-   "sha256": "edebe1fab3c0f396e46369aff0b8c9c46f687aef112301bcd8e587a1601bf58d"
+   "sha256": "4b0fe35975c3b40ac8b3d67caa57f74e2954b8203963d68ea2a6818e86175617"
   },
   "our_brokers.json": {
    "kind": "reported",
@@ -17,5 +17,5 @@
    "sha256": "4cc6784425e1ae6efe6780f6819cac2dd03a27337e5af484f46cbee24781939b"
   }
  },
- "version": "2026-12-29T20:46:59Z"
+ "version": "2026-12-29T21:51:39Z"
 }
