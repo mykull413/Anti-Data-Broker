@@ -583,7 +583,12 @@ NOT_ON_YOU = (r"\b(?:does|do) not (?:mean|imply|indicate|confirm)\b[^.!?;]*"
               r"|\bif you(?:[\'’]ve| have| had)? never\b[^.!?;]*|\bif you (?:are not|do not live|don[\'’]t live|do not reside|live outside|reside outside)\b[^.!?;]*")
 # "This is not a refusal of your request": they say so themselves.
 NO_REFUSAL = r"\b(?:is|was) not (?:a|an|meant as a|intended as a) (?:refusal|denial|rejection)\b(?: (?:of|to) (?:your|the|this) (?:[\w-]+ ){0,2}?requests?\b)?|\bnot because (?:your|the|this) request (?:is|was|has been)\b[^.!?;,]*"
-SET_ASIDE = {'moved': AGENTS_SEND_TO, 'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + ONLY_IF_HELD + '|' + WILL_TELL + '|' + CHECK_LATER, 'wants_id': FOR_AGENTS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS, 'refused': NOT_YET + '|' + STILL_OPEN,
+# "We never receive your name, email address or government-issued ID" lists what they do not have, and asks for none of it.
+NEVER_GETS = r"\bnever (?:receives?|sees?|collects?|gets?|obtains?|has|have|holds?)\b[^.!?;]*"
+# "If you believe we may hold your data under another email address, please reply with the details" is an offer to look again.
+LOOK_AGAIN = (r"\bif you (?:believe|think|suspect|feel) (?:that )?(?:we|they|our [\w-]+)(?: (?:do|does|may|might|could|still|also)){0,2} (?:hold|have|process|store|keep|possess)\b"
+              r"(?![^.!?;]*\b" + STILL_TO_DO + r"\b)[^.!?;]*?\bplease (?:reply|respond|write back) with (?:the|those|these|any) details\b[^.!?;]*")
+SET_ASIDE = {'moved': AGENTS_SEND_TO, 'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + ONLY_IF_HELD + '|' + WILL_TELL + '|' + CHECK_LATER, 'wants_id': FOR_AGENTS + '|' + NEVER_GETS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS + '|' + LOOK_AGAIN, 'refused': NOT_YET + '|' + STILL_OPEN,
              'no_record': NOT_ON_YOU + '|' + NO_RECORD_OF_US, 'use_form': ALSO_BY_FORM + '|' + NEXT_TIME + '|' + POLICY_POINTER + '|' + QUESTION_POINTER + '|' + MORE_DETAILS_OPTION + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + SIGN_IN_CODE + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
 SET_ASIDE['suppressed'] = SET_ASIDE['done'] + r'|\bwhether\b[^.!?;]*'
 # "No records match. To complete your request, click the link below": something is left for you to do, so it closes nothing.
@@ -750,7 +755,7 @@ ACTION_VERIFY = r"\baction (?:is )?required\b[^.!?;]{0,60}\b(?:verify|confirm) y
 # They say a request sent by email goes nowhere, so the form is the only way: true of your letter whether or not they name it.
 NOT_BY_EMAIL = (r"\b(?:an )?e-?mail(?:s|ing)?(?: (?:sent )?to)?(?: this| our)?(?: address| inbox| mailbox)? (?:does|do|will) not (?:start|open|begin|count as|constitute) (?:a|your) (?:[\w-]+ )?request\b"
                 r"|\bprivacy requests? (?:sent|received|submitted|made) (?:by|via|through|over) e-?mail (?:are|is|will|can)(?: ?not|n[\'’]t)\b"
-                r"|\bnot (?:accept|process|handle) (?:any )?(?:privacy |deletion |consumer )?requests? (?:sent |received |submitted |made )?(?:by|via|through|over) e-?mail\b"
+                r"|\bnot (?:accept|process|handle) (?:any )?(?:privacy |deletion |consumer |data )?requests? (?:sent |received |submitted |made )?(?:by|via|through|over) e-?mail\b"
                 r"|\bplease submit your (?:privacy |deletion )?request (?:through|via|using) (?:one|any|either) of\b"
                 r"|\bto complete your privacy request\b|\bsteps (?:for|to) complet(?:e|ing) your privacy request\b")
 # They ask for where you live, and for nothing else about you.
@@ -838,7 +843,12 @@ FOUND_NOTHING = (r"\bwe(?: (?:have |had )?(?:searched|checked|reviewed)\b[^.!?;]
                  + r" (?:(?:that (?:is|are) )?(?:associated|connected|linked|relat(?:ed|ing)) (?:with|to)|matching|for|about|on|based on)\b"
                  r"|\bdid not (?:identify|find|locate) any (?:[\w-]+ ){0,2}?" + A_RECORD + r" (?:associated|connected|linked|relat(?:ed|ing)) (?:with|to)\b"
                  r"|\bno (?:(?:matching|such|personal|customer|consumer|relevant) ){0,2}(?:accounts?,? (?:or|and) )?(?:(?:matching|personal|customer|consumer) )?(?:data|records?|information) (?:was|were|has been|have been) (?:found|located|identified)\b"
-                 r"|\b(?:we have (?:checked|confirmed|verified) that|we can confirm that) (?:[^.!?;]|\.(?=\w)){0,160}?\b(?:is|are) not (?:stored|held|present) in our (?:database|systems?|records)\b")
+                 r"|\b(?:we have (?:checked|confirmed|verified) that|we can confirm that) (?:[^.!?;]|\.(?=\w)){0,160}?\b(?:is|are) not (?:stored|held|present) in our (?:database|systems?|records)\b"
+                 r"|\bwe do not (?:currently )?(?:possess|hold|have|maintain|store) any (?:personal )?(?:data|information|records?) (?:associated with|relating to|related to|linked to|about|on) you"
+                 # the end of what they say: "... about you in our marketing database" and "... other than your profile" are not all of it
+                 r"(?= *(?:[.!?;]|$|,? based on (?:the |your )?(?:information|details|identifiers)\b))")
+# "We never receive information such as a name or email address, so it is never stored."
+NEVER_STORED = r"\bnever (?:receives?|sees?|collects?|gets?|obtains?)\b[^.!?;]{0,120}?\b(?:names?|e-?mail address(?:es)?)\b[^.!?;]{0,200}?\b(?:never|not) (?:stored|kept|held|saved)\b"
 A_DENIAL_OF_IT = r"\b(?:not|n[\'’]t|unable to|no|nothing)\b"
 STILL_LOOKING = (r"\b(?:yet|so far|still|continu\w*|ongoing|preliminary|other (?:systems?|databases?)|(?:some|all) of (?:the|your)|before we (?:can|could)|(?:in order )?to (?:proceed|continue|complete your request))\b"
                  r"|\bwe (?:will|need|require)\b[^.!?;]{0,60}\b(?:search|check|look|verify|additional|more|further|your)\b")
@@ -847,6 +857,9 @@ ONLY_BY_FORM = (r"\brequests? (?:must|can only|may only|need to|have to) be (?:s
                 r"|\brequire (?:that )?(?:you|individuals|consumers|people|everyone)? ?(?:to )?(?:submit|make|send|file) (?:[\w-]+ ){0,3}?requests? (?:through|via|using|on|at) (?:our|the) (?:[\w-]+ ){0,4}?(?:web ?form|form|portal)\b"
                 r"|\b(?:these|such|privacy|deletion) requests (?:cannot|can ?not|can[\'’]t|may not) be (?:made|submitted|sent|processed) (?:through|via|by|to|at|from) (?:e-?mail|this (?:e-?mail|address|inbox|mailbox)|[\w.+-]+@)"
                 r"|\bif you (?:wish|want|would like|need) to (?:submit|make|send) an? (?:[\w-]+ ){0,2}?(?:privacy|deletion|removal|data) request,? (?:please )?(?:follow|use|see) (?:the )?(?:directions|instructions|steps|process) (?:in|on|at) our (?:privacy|web)")
+# "We do not process data requests via email. Please navigate to https://... to submit your request": their page, not a new address.
+NO_REQUESTS_HERE = (r"\b(?:do|does|can|will) ?not (?:accept|process|handle|take) (?:any )?(?:[\w-]+ ){0,2}?requests? (?:sent |received |submitted |made )?(?:by|via|through|over) e-?mail\b"
+                    r"(?=.{0,200}?\b(?:navigate|go|visit|use|see|head)\b[^!?;]{0,40}?(?:https?://|www\.))")
 # "We received your request. In order to fulfill it, please complete the following information here: ...", "your request was
 # not submitted in the manner required by our policy", "the fastest way to make your request is to use our self-service tool":
 # polite words around the same thing. A letter does nothing there until their page is filled in.
@@ -870,10 +883,14 @@ IF_YOU_SEND_IT = r"\bif you (?:can )?(?:send|give|provide) (?:us )?(?:the|that|t
 AD_ID_BY_FORM = r"\bsubmit (?:your|the)\b[^.!?;]{0,40}?" + AD_ID + r"[^.!?;]{0,80}?\b(?:through|via|using|on|in) (?:the|our) (?:[\w-]+ ){0,3}?(?:form|portal)\b"
 DONE_WITHOUT_IT = r"\b(?:already|have|has been|were) (?:\w+ )?(?:opt(?:ed|ing)[- ]?out|deleted|suppressed|removed)\b|\balready using that e-?mail\b"
 
+# "If you would like us to delete another email address or an advertising ID as well, please reply with it": only if you want.
+ONE_MORE = r"\bif you (?:would like|wish|want) (?:us )?to (?:also )?(?:delete|remove|erase|suppress|check|search)\b[^.!?;]{0,80}?\b(?:another|other|additional|further)\b"
+
 
 def wants_ad_id(flat):
     """Whether they can only look you up by your phone's advertising ID, and say they need it."""
     said = re.split(r'(?<=[.!?;]) ', flat)
+    said = [s for s in said if not re.search(ONE_MORE, s)]
     asks = any(re.search(AD_ID, s) and re.search(NEEDS_IT, s) for s in said) or any(re.search(AD_ID, s) and re.search(KEPT_BY_IT, s) for s in said) and re.search(IF_YOU_SEND_IT, flat)
     return bool(asks) and not re.search(DONE_WITHOUT_IT, flat)
 
@@ -899,6 +916,10 @@ def plainly(found, flat, holds_nothing):
     record" reads it, None where something in it rules that out."""
     if found in ('unclear', 'received', 'use_form') and wants_ad_id(flat) and (found != 'use_form' or re.search(AD_ID_BY_FORM, flat)):
         return 'wants_ad_id'
+    if found in ('unclear', 'received', 'use_form') and holds_nothing is not None and re.search(NEVER_STORED, holds_nothing):
+        return 'no_record'
+    if found == 'moved' and re.search(NO_REQUESTS_HERE, flat):
+        return 'use_form'
     if found == 'unclear' and re.search(HERE_BY_FORM, flat):
         return 'use_form'
     if found in ('unclear', 'received') and re.search(THEIR_PAGE_FIRST, set_aside('use_form', flat)):
@@ -1008,7 +1029,7 @@ def classify(text, learned=(), *, letter='', company=''):
 # followed by a few thousand spaces took minutes, and a reply made that way held up every run behind it. The text it
 # finds is the same: spaces, then a ":" or "#" with spaces after it, then "(" or "#" with spaces after them.
 THEIR_LABEL = r'\b(?:ticket|case|request|reference|ref|incident|inquiry|enquiry|submission|dsar|dsr)(?:\s*(?:number|no\.?|num|id))?(?:\s+is)?\s*(?:[:#]\s*)?(?:\(#?\s*|#\s*)?([A-Za-z0-9][\w-]{3,40})'
-THEIR_STAMP = r'#([A-Za-z]{2,8}-\d{3,})\b|\b((?:DSAR|DSR|REQ|CASE|TKT|INC)-\d{4,})\b'
+THEIR_STAMP = r'#([A-Za-z]{2,8}-\d{3,})\b|\b((?:DSAR|DSR|REQ|CASE|TKT|INC)-\d{4,}(?:-\d+){0,3})\b'
 
 
 def their_ref(text, ours=''):

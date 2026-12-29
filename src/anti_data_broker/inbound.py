@@ -92,7 +92,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email', 'log_in', 'wants_work', 'wants_ad_id')
-LEFT_RULES = 10  # counts up when read_left_alone_again learns more
+LEFT_RULES = 11  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -810,7 +810,7 @@ def find_confirms(state):
     return found
 
 
-PUT_RIGHT_RULES = 4  # counts up when put_right learns more
+PUT_RIGHT_RULES = 5  # counts up when put_right learns more
 
 
 def read_as_receipt(state, request, kept):
@@ -827,16 +827,27 @@ def read_as_receipt(state, request, kept):
     return None
 
 
+NO_DEMAND = {'wants_details': ('no_record',), 'wants_id': ('no_record',), 'wants_ad_id': ('no_record', 'received')}  # a demand they never made: what the mail says after all
+
+
+def last_demand(kept):
+    """The newest mail kept as a demand for details, an ID or an advertising ID, with nothing but receipts after it, or None."""
+    for saved in sorted(kept, key=lambda r: r.get('at', 0), reverse=True):
+        if saved['kind'] != 'received':
+            return saved if saved['kind'] in NO_DEMAND else None
+    return None
+
+
 def put_right(state):
     """Requests moved on by a reply that did not say so, looked at once for each set of rules: a receipt that came along with their mail to
     confirm took it off your list; an opt-out that leaves the deletion for later closed the request; a question about where
     you work, or for your phone's advertising ID, was answered as a refusal; a mail that sends you to their form, or asks for
     that ID, closed the request as if they held nothing; a mail that sends you to their form, or says they hold nothing,
-    was taken for a plain receipt. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
+    was taken for a plain receipt; one that holds nothing, or is deleting you, was taken for a demand. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
     found = []
     for request in state['requests'].values():
         kept = [r for r in request.get('replies') or [] if r.get('kind') not in ('unconfirmed', 'unclear')]
-        if request.get('put_right') == PUT_RIGHT_RULES or request['state'] not in ('acknowledged', 'done', 'no_record', 'answered', 'refused') or not kept or request['broker'] in state.get('skip', []) or request.get('rounds'):
+        if request.get('put_right') == PUT_RIGHT_RULES or request['state'] not in ('acknowledged', 'done', 'no_record', 'answered', 'refused', 'message') or not kept or request['broker'] in state.get('skip', []) or request.get('rounds'):
             continue
         request['put_right'] = PUT_RIGHT_RULES
         now, last = request['state'], max(kept, key=lambda r: r.get('at', 0))
@@ -851,6 +862,9 @@ def put_right(state):
         else:
             saved = last if last['kind'] == (now if now in ('done', 'no_record') else 'refused') else None
             wanted = {'done': ('received',), 'no_record': ('use_form', 'wants_ad_id')}.get(now, ('wants_work', 'wants_ad_id'))
+            if now in ('answered', 'refused', 'message') and (not saved or now == 'message'):
+                saved = last_demand(kept)
+                wanted = NO_DEMAND[saved['kind']] if saved else ()
         if not saved or saved.get('at', 0) <= request.get('set_at', 0) or saved.get('at', 0) < clock.now() - 30 * clock.DAY or now == 'done' and sum(r['kind'] == 'done' for r in kept) > 1:
             continue
         try:
@@ -865,7 +879,12 @@ def put_right(state):
         if now in ('done', 'no_record'):
             request['state'] = 'sent'
         elif now != 'acknowledged':  # what was answered to a refusal they never gave counts for nothing
-            request['state'], request['answers'] = 'answered', [kind for kind in request['answers'] if kind not in ('refused', 'final_notice')]
+            demand = saved['kind'] in NO_DEMAND
+            if demand:
+                records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
+                for old in ('before_message', 'message_link', 'asks'):
+                    request.pop(old, None)
+            request['state'], request['answers'] = 'sent' if demand else 'answered', [kind for kind in request['answers'] if kind not in ('refused', 'final_notice', saved['kind'])]
             request.pop('notice_due', None)
         saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message), to=came_to(state, message), at=came_at(message))['kind']
         found.append({'broker': state['brokers'][request['broker']]['name'], 'kind': saved['kind']})

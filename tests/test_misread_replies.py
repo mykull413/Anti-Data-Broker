@@ -37,6 +37,18 @@ YOU_OR_AN_AGENT = ('Thank you for contacting us. If you write to exercise a priv
                    'these requests must be submitted through our secure portal: https://moment.example/portal Emails to this address are not processed.')
 NOTHING_BARE = 'Thank you for your email. The request has been received and processed. No records found. Suppression applied.'
 
+# Demands they never made.
+LOOK_AGAIN = ('Thank you for your request. We found no records matching you, so there was nothing to delete. This request is complete. '
+              'If you believe we may hold your information under another email address or a phone number, please reply with the details and we will search for it.')
+NEVER_GET_IT = ('Thank you for reaching out. To opt out in your browser go to https://moment.example/opt-out. Moment Data never receives information that identifies a person, such as name, '
+                'email address, government issued identification numbers or bank details, so this information is never stored by us.')
+ONE_MORE = ('We acknowledge your deletion request. We will delete the information attached to both email addresses by 6 January. '
+            'If you would like us to delete information attached to another email address or a mobile advertising ID, please reply with it.')
+DO_NOT_POSSESS = ('After a thorough search, we have determined that we do not currently possess any personal information associated with you, based on the information in your request. '
+                  'We will add your information to our suppression list. On Monday we wrote: we have received your request and will process it.')
+NOT_VIA_MAIL = ('Thank you for your request. However, we do not process data requests via email. Please navigate to https://moment.example/data-rights/ to submit your request. '
+                'Please do not reply, as this address is not monitored. Thank you, ' + 'support@' + 'moment.example')
+
 
 class MisreadReplyTests(FdbCase):
     def setUp(self):
@@ -380,6 +392,38 @@ class MisreadReplyTests(FdbCase):
         self.request.update(state='acknowledged', replies=[], log=['2026-12-25 Form submitted.'])
         self.saved(WRONG_MANNER, 'received', '<z@x>', self.now)
         self.assertEqual((inbound.put_right(self.state), self.request['state']), ([], 'acknowledged'), 'the form went in already')
+
+    def test_a_demand_they_never_made(self):
+        for kind, texts in {
+                'no_record': (LOOK_AGAIN, NEVER_GET_IT, DO_NOT_POSSESS),
+                'received': (ONE_MORE,),
+                'use_form': (NOT_VIA_MAIL,),
+                'wants_id': ('We never receive your name. Please send a copy of your government-issued ID.', 'We never collect passport numbers. Please send a copy of your ID.'),
+                'wants_details': ('We could not find you. Please reply with the details below: your date of birth.', 'If you believe we hold your data, please provide your date of birth to verify your identity.'),
+                'wants_ad_id': (NEEDS_AD_ID,)}.items():
+            for text in texts:
+                self.assertEqual(replies.classify(text), kind, text)
+        self.assertEqual(replies.classify('We received your request. We do not possess any personal information about you in our marketing database.'), 'received')
+
+    def test_put_right_a_demand_they_never_made(self):
+        for text, was, state, kind, after in ((LOOK_AGAIN, 'wants_details', 'answered', 'no_record', 'no_record'), (NEVER_GET_IT, 'wants_id', 'refused', 'no_record', 'no_record'),
+                                              (ONE_MORE, 'wants_ad_id', 'message', 'received', 'acknowledged')):
+            self.request.pop('put_right', None)
+            self.request.update(state=state, replies=[], answers=[was, 'final_notice'] if state == 'refused' else [was] if state == 'answered' else [])
+            self.state['mail'] = [{'ref': self.ref, 'label': 'final-notice', 'to': 'privacy@' + 'moment.example', 'subject': 'x', 'body': 'x'}] if state == 'refused' else []
+            self.saved(text, was, '<d%d@x>' % len(text), self.now)
+            self.saved('We received your email.', 'received', '<e%d@x>' % len(text), self.now + 300)
+            self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': kind}], text)
+            self.assertEqual((self.request['state'], self.request['answers'], self.state['mail']), (after, [], []), text)
+            self.assertEqual(inbound.put_right(self.state), [])
+
+    def test_a_real_demand_stays_as_it_is(self):
+        self.saved('To find you we need your date of birth. Please reply with your date of birth.', 'wants_details', '<f1@x>', self.now)
+        self.request.update(state='answered', answers=['wants_details'])
+        self.assertEqual((inbound.put_right(self.state), self.request['state'], self.request['answers']), ([], 'answered', ['wants_details']))
+
+    def test_their_number_is_kept_whole(self):
+        self.assertEqual(replies.their_ref('DSAR reference: DSR-2031-004417, please quote it.'), 'DSR-2031-004417')
 
     def test_one_that_holds_nothing_stays_closed(self):
         self.saved(NOTHING, 'no_record', '<n1@x>', self.now)
