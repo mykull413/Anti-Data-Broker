@@ -130,19 +130,23 @@ APPLY = r'''((plan) => {
     if ($) { try { $(el).trigger('change'); $(el).trigger('chosen:updated'); if ($.fn && $.fn.selectpicker) $(el).selectpicker('refresh'); } catch (e) {} }
     try { if (el.selectize) el.selectize.setValue(v, true); if (el.tomselect) el.tomselect.setValue(v, true); } catch (e) {} };
   let done = 0;
-  const picks = [];
+  const picks = [], ticked = [];
   window.__fdbMissed = [];
+  window.__fdbUnticked = [];
   for (const step of plan) {
     const el = (window.__fdb || [])[step.i];
     if (!el) continue;
     if (step.mark) { outline(el, '#f59e0b'); continue; }
     if (step.pick) { picks.push([el, step]); continue; }
     el.focus();
-    if ('check' in step) { if (el.checked !== step.check) el.click(); }
-    else if ('option' in step) { el.selectedIndex = step.option; setValue(el, el.value); }
-    else { setValue(el, step.value); }
-    el.dispatchEvent(new Event('input', {bubbles: true}));
-    el.dispatchEvent(new Event('change', {bubbles: true}));
+    if ('check' in step) { if (el.checked !== step.check) el.click(); ticked.push([el, step]); }
+    else {
+      if ('option' in step) { el.selectedIndex = step.option; setValue(el, el.value); }
+      else setValue(el, step.value);
+      // Not after a click, which says all this itself: some forms take a second word of it for a second click, and untick the box.
+      el.dispatchEvent(new Event('input', {bubbles: true}));
+      el.dispatchEvent(new Event('change', {bubbles: true}));
+    }
     if ('option' in step) choose(el);
     if ('option' in step || 'check' in step) el.__fdbSet = true;
     el.blur();
@@ -151,7 +155,7 @@ APPLY = r'''((plan) => {
   }
   const c = document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, .cf-turnstile');
   if (c) { c.style.outline = '3px solid #f59e0b'; c.scrollIntoView({block: 'center'}); }
-  if (!picks.length) return done;
+  if (!picks.length && !ticked.length) return done;
   // Drop-downs built from scratch: open each one (or type into its search box), wait for its list, click the right choice.
   const norm = s => String(s || '').toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -179,6 +183,10 @@ APPLY = r'''((plan) => {
         if (el.tagName === 'INPUT') { setValue(el, ''); el.dispatchEvent(new Event('input', {bubbles: true})); }
         outline(el, '#f59e0b'); window.__fdbMissed.push(step.label || 'a drop-down'); }
     }
+    if (ticked.length) await sleep(200);
+    for (const [el, step] of ticked) if (el.isConnected && el.checked !== step.check) { // the page took it back: say so, rather than show it as done
+      el.__fdbSet = false; done--; outline(el, '#f59e0b');
+      window.__fdbUnticked.push(((el.labels && el.labels[0] || {}).innerText || el.value || 'a box').trim().slice(0, 90)); }
     return done;
   })();
 })'''
@@ -821,6 +829,7 @@ const fill = async entry => { // read this page or box, put the details in, and 
   const fields = page.fields || [], r = plan(fields, Object.assign({}, D.values, entry && entry.email ? {email: entry.email, 'known email': entry.email, 'other emails': []} : {}, {body: entry ? entry.body : ''}), D.middle);
   const n = fields.length ? await apply(r[0]) : 0;
   (window.__fdbMissed || []).forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
+  (window.__fdbUnticked || []).forEach(label => r[1].push('Tick it yourself: "' + label + '" (it did not stay ticked)'));
   return {fields: fields.length, n: n, left: r[1], captcha: page.captcha || '', boxes: page.boxes || [], origin: self.origin}; };
 // Inside a box on the page (the browser button only): no panel here, the page itself asks for this. A hidden box is left alone.
 if (D.part) { self.__fdbPart = ref => innerWidth < 150 || innerHeight < 50 ? null : fill(D.forms.filter(e => e.ref === ref)[0] || null); return; }

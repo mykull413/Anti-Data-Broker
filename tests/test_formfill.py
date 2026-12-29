@@ -454,6 +454,18 @@ class BookmarkTest(FdbCase):
                   + 'const out=' + json.dumps(cases) + '.map(f=>plan(f,' + json.dumps(values) + ',' + json.dumps(middle) + ')[0]);console.log(JSON.stringify(out));')
         self.assertEqual(json.loads(self.node(script)), [formfill.plan(case, REPLY_ONLY, 'the letter')[0] for case in cases])
 
+    def test_a_tick_stays_on_a_form_that_counts_every_signal_as_a_click(self):
+        script = """
+          global.window = {}; global.document = {querySelector: () => null}; global.getComputedStyle = () => ({opacity: '1'});
+          global.Event = class { constructor(type) { this.type = type; } };
+          const box = stays => ({checked: false, style: {}, isConnected: true, value: 'Delete', focus() {}, blur() {}, getBoundingClientRect: () => ({width: 9, height: 9}),
+            click() { this.checked = stays && !this.checked; }, dispatchEvent(e) { if (e.type === 'input') this.checked = !this.checked; }});
+          const good = box(true), bad = box(false);
+          window.__fdb = [good, bad];
+          (async () => { const done = await (""" + formfill.APPLY.strip() + """)([{i: 0, check: true}, {i: 1, check: true}]);
+            console.log(JSON.stringify([done, good.checked, good.style.outline, bad.style.outline, window.__fdbUnticked])); })();"""
+        self.assertEqual(json.loads(self.node(script)), [1, True, '3px solid #16a34a', '3px solid #f59e0b', ['Delete']])
+
     def test_the_bookmark_is_a_working_script(self):
         import urllib.parse
         self.person()
