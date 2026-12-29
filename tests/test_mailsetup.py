@@ -145,11 +145,44 @@ class AppPasswordTests(FlowCase):
         self.set_up(GMAIL, '1', 'wrongwrongwrongw', '2', SECRET)
         self.assertEqual((self.result, self.saved), ('direct', {'main': SECRET}))
 
+    def test_a_known_provider_whose_servers_changed_can_be_corrected(self):
+        self.me(YAHOO)
+        self.refuse.add('imap.mail.yahoo.com')
+        said = self.set_up(YAHOO, '1', SECRET, '3', 'new.yahoo.example', '', '', '', '', '', '', '', '')
+        self.assertIn('3. Change the server settings', said)
+        self.assertTrue([q for q in self.asked if 'smtp.mail.yahoo.com' in q], 'what the table says is the suggestion')
+        self.assertEqual((self.result, self.saved), ('direct', {'main': SECRET}), 'Enter used the password typed before')
+        servers = self.state['profile']['servers']
+        self.assertEqual((servers['imap'], servers['smtp'], servers['port']), ('new.yahoo.example', 'smtp.mail.yahoo.com', 587))
+        self.set_up(YAHOO, '1', '', '', '', '', '', '', '', '', '', '')  # set up again: Enter keeps what was corrected
+        self.assertEqual(self.state['profile']['servers'], servers)
+
+    def test_the_new_servers_can_be_left_for_thunderbird(self):
+        self.me(YAHOO)
+        self.refuse.add('imap.mail.yahoo.com')
+        self.set_up(YAHOO, '1', SECRET, '3', 'T')
+        self.assertEqual((self.result, self.saved), ('thunderbird', {}))
+
+    def test_servers_set_outside_the_program_are_not_offered_for_change(self):
+        self.me(YAHOO)
+        self.refuse.add('mail.small-isp.example')
+        with mock.patch.dict(os.environ, {'FDB_IMAP_HOST': 'mail.small-isp.example'}):
+            self.assertNotIn('Change the server settings', self.set_up(YAHOO, '1', 'n', SECRET, '3'))
+        self.assertIsNone(self.result)
+
+    def test_without_thunderbird_the_servers_can_be_changed_too(self):
+        self.me(YAHOO)
+        self.refuse.add('imap.mail.yahoo.com')
+        with mock.patch.object(mailsetup.storage, 'windows', lambda: False), mock.patch.dict(os.environ):
+            os.environ.pop('FDB_SMTP_PASS', None)
+            self.set_up(YAHOO, SECRET, 'y', 'y', 'new.yahoo.example', '', '', '', '', '', '', '', '', how='direct')
+        self.assertEqual((self.result, self.state['profile']['servers']['imap']), ('direct', 'new.yahoo.example'))
+
     def test_leaving_it_keeps_the_password_and_the_way_that_worked(self):
         self.me(GMAIL)
         self.saved['main'] = SECRET
         self.refuse.add('wrongwrongwrongw')
-        self.set_up(GMAIL, '1', 'y', 'wrongwrongwrongw', '3')
+        self.set_up(GMAIL, '1', 'y', 'wrongwrongwrongw', '4')
         self.assertIsNone(self.result)
         self.assertEqual(self.saved, {'main': SECRET})
         self.assertEqual(mailboxes.route(self.state, GMAIL), 'direct')
@@ -181,7 +214,7 @@ class UnknownProviderTests(FlowCase):
     def test_you_can_type_the_servers_and_correct_them_after_a_failed_test(self):
         self.me(OWN)
         self.refuse.add('imap.small-isp.example')
-        self.set_up(OWN, '1', 'n', '', '', '', SECRET, '2', '', 'not a server', 'mail.small-isp.example', 'smtp.small-isp.example', SECRET)
+        self.set_up(OWN, '1', 'n', '', '', '', SECRET, '3', 'not a server!', 'mail.small-isp.example', '', '', '', '', '', '', '', '')
         self.directory.assert_not_called()
         self.assertEqual(self.result, 'direct')
         self.assertEqual((inbound.imap_host(self.state['profile']), outbound.smtp_host(self.state['profile'])),
@@ -236,7 +269,7 @@ class ServerOfYourOwnTests(FlowCase):
     def test_after_a_failed_test_what_you_typed_is_the_suggestion(self):
         self.me(OWN)
         self.refuse.add('mail.small-isp.example')
-        self.set_up(OWN, '1', 'n', 'y', *self.ANSWERS, SECRET, '2', '', 'mail2.small-isp.example', '', '', '', '', '', '', '', SECRET)
+        self.set_up(OWN, '1', 'n', 'y', *self.ANSWERS, SECRET, '3', 'mail2.small-isp.example', '', '', '', '', '', '', '', '')
         self.assertEqual((self.result, self.state['profile']['servers']['imap']), ('direct', 'mail2.small-isp.example'))
         self.assertEqual(outbound.own_settings(self.state['profile'])['imap_port'], 1143)
 

@@ -228,7 +228,7 @@ Any email address works, whatever its provider. For each one you choose how the 
 | **App Password** | A code you make in that account's security settings. The program signs in by itself. | Gmail |
 | **Mozilla Thunderbird Add-on** | Thunderbird, a free mail app, signs in with the provider's own window, and our add-on for it reads and sends. No app password needed. | Every other address |
 
-The default is only a suggestion. Gmail is the only provider known to work with app passwords so far, but you can try one for any address. The program tests it first. If the test fails, it tells you, keeps whatever worked before, and offers Thunderbird.
+The default is only a suggestion. Gmail is the only provider known to work with app passwords so far, but you can try one for any address. The program tests it first. If the test fails, it tells you, keeps whatever worked before, and offers Thunderbird. You can also try another password, or choose **Change the server settings** if the servers the program knows are wrong or out of date: your provider's help pages list the right ones.
 
 For an app password the program needs the provider's mail servers. It knows more than 150 kinds of address, listed below, and checks the domain's mail record for others. With your OK it also asks Thunderbird's public list of providers, which is sent only the domain. If nothing finds them, you can type the server names from your provider's help pages, or type `T` to use Thunderbird, which finds them itself.
 

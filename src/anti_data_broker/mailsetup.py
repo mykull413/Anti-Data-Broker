@@ -83,10 +83,9 @@ def ask_server(question, guess, shape=mailboxes.HOST):
         print('That does not look like a mail server name, such as ' + guess + '.' + (' Type T to use Thunderbird instead.' if storage.windows() else ''))
 
 
-def servers(state, address, given='', again=None):
+def servers(state, address, given=''):
     """The servers to sign in to: {'imap', 'smtp', 'port', 'help', 'typed'}. Any the program cannot find, you are asked
-    for; None when you would rather use Thunderbird. `given`: the reading server, when you named it already. `again`:
-    what you typed last time, offered again after a failed test."""
+    for; None when you would rather use Thunderbird. `given`: the reading server, when you named it already."""
     main, domain = is_main(state, address), mailboxes.domain_of(address)
     found = dict(mailboxes.find_servers(address), typed=False)
     if main:  # what you set yourself, then what worked before, comes first
@@ -105,11 +104,11 @@ def servers(state, address, given='', again=None):
         found['own'] = {} if given else reader.get('own') or {}
         given = given or reader.get('host', '')
     found['imap'] = given or found['imap']
-    if found['help'] and not again:
+    if found['help']:
         print('\n' + found['help'] + ('\n(The Thunderbird add-on works on Windows only.)' if 'Thunderbird' in found['help'] and not storage.windows() else ''))
     if found['imap'] and (found['smtp'] or not main):
         return found
-    if not again and not found['help'] and yes('\nThe program does not know the mail server of ' + domain + '. Look it up in Thunderbird\'s public list of providers? Only "'
+    if not found['help'] and yes('\nThe program does not know the mail server of ' + domain + '. Look it up in Thunderbird\'s public list of providers? Only "'
                                                + domain + '" is sent, not your address.', False):
         listed = mailboxes.directory_servers(domain)
         found['imap'] = found['imap'] or listed['imap']
@@ -121,18 +120,18 @@ def servers(state, address, given='', again=None):
     if need_imap or need_smtp:
         found['asked'] = True
         guess = dict(found, imap=found['imap'] or 'imap.' + domain, smtp=found['smtp'] or 'smtp.' + domain)
-        if not again and wants_own(address, found):  # then every setting is asked for together
+        if wants_own(address, found):  # then every setting is asked for together
             return own_settings(state, address, guess)
         print('\nThe program needs the name of your provider\'s mail server. The provider\'s help pages list it: search for its name\n'
               'and "' + ' and '.join(['IMAP'] * need_imap + ['SMTP'] * need_smtp) + ' server". Press Enter to try the name in brackets'
               + (', or type T to use Thunderbird instead:\nit finds the servers itself.' if storage.windows() else '.'))
         found['typed'] = True
     if need_imap:
-        found['imap'] = ask_server('Reading (IMAP) server', (again or {}).get('imap') or 'imap.' + domain)
+        found['imap'] = ask_server('Reading (IMAP) server', 'imap.' + domain)
         if not found['imap']:
             return None
     if need_smtp:
-        found['smtp'] = ask_server('Sending (SMTP) server', (again or {}).get('smtp') or re.sub(r'^imap(?=[.-])', 'smtp', found['imap']))
+        found['smtp'] = ask_server('Sending (SMTP) server', re.sub(r'^imap(?=[.-])', 'smtp', found['imap']))
         if not found['smtp']:
             return None
     return found
@@ -195,8 +194,8 @@ def own_settings(state, address, found):
 
 
 def wants_own(address, found):
-    """Asked only about a server that is not one of the big providers', where these settings are never needed."""
-    return storage.windows() and not found['help'] and found['imap'] not in mailboxes.SENDING and yes(
+    """Asked about a server that is not one of the big providers', and about any that was given settings of its own before."""
+    return storage.windows() and bool(found.get('own') or not found['help'] and found['imap'] not in mailboxes.SENDING) and yes(
         '\nDoes this mail server need settings of its own, such as another port, a sign-in name that is not your email\n'
         'address, or a certificate you made yourself? Most do not.', bool(found.get('own')))
 
@@ -235,12 +234,9 @@ def keep(state, address, found, secret):
     change(state, act)
 
 
-def again(state, address, server, found):
-    """The servers asked for once more, after a failed test, with what you typed as the suggestion."""
-    if wants_own(address, found):
-        return own_settings(state, address, found)
-    found['own'] = {}
-    return servers(state, address, server, again=dict(found, asked=True)) if found['typed'] else found
+def can_change(state, address):
+    """Whether other servers can be typed here: not while the settings file or the environment names them."""
+    return not (is_main(state, address) and (outbound.own_server('IMAP')[0] or outbound.own_server('SMTP')[0]))
 
 
 GOOGLE_STEPS = ('  1. Sign in to that Google account in your browser.\n'
@@ -263,6 +259,7 @@ def app_password(state, address, server=''):
     secret = saved_password(state, address) if found else None
     if secret and storage.windows() and yes('An app password is already saved for ' + address + '. Replace it?', False):
         secret = None
+    tried = ''
     while found:
         if not secret:
             if found['imap'] == mailboxes.GOOGLE[0]:
@@ -272,7 +269,7 @@ def app_password(state, address, server=''):
             print('Paste it below (right-click pastes). Nothing shows as you type; that is normal. It is saved encrypted, so only\n'
                   'your Windows account on this PC can read it. No app password? Just press Enter.' if storage.windows() else
                   'Paste it below. Nothing shows as you type; that is normal. It is only tested now, not saved.')
-            secret = winsys.without_gaps(typed('App password for ' + address + ': ', secret=True))
+            secret = winsys.without_gaps(typed('App password for ' + address + (' (Enter for the one you just tried)' if tried else '') + ': ', secret=True)) or tried
         if secret:
             print('Testing it: signing in to ' + found['imap'] + (' and ' + found['smtp'] if main else '') + '. Nothing is sent or changed...')
             try:
@@ -285,27 +282,34 @@ def app_password(state, address, server=''):
                 if not storage.windows():
                     print('For the daily run, put it in your settings file as FDB_SMTP_PASS: see linux/README.md.')
                 return 'direct'
-            secret = None
+            tried, secret = secret, None
         else:
             print('\nNo app password was typed.')
         if not storage.windows():
             if not yes('Try again?', False):
                 print('No app password is set up yet. When you have one: python3 anti_data_broker.py mailbox ' + address)
                 return None
-            if found['typed']:
-                found = again(state, address, server, found)
+            if can_change(state, address) and yes('Change the server settings first?', False):
+                found = own_settings(state, address, found)
+            else:
+                tried = ''
             continue
+        leave = '4' if can_change(state, address) else '3'
         print('\nThe Mozilla Thunderbird Add-on can do this instead, and needs no app password.\n'
-              '  1. Use the Mozilla Thunderbird Add-on for ' + address + '\n  2. Try an app password again\n  3. Leave it as it was')
+              '  1. Use the Mozilla Thunderbird Add-on for ' + address + '\n  2. Try an app password again'
+              + ('\n  3. Change the server settings' if can_change(state, address) else '') + '\n  ' + leave + '. Leave it as it was')
         answer = ''
-        while answer not in ('1', '2', '3'):
-            answer = typed('Type 1, 2 or 3, or press Enter for 1: ', '1')
-        if answer == '3':
+        while answer not in ('1', '2', '3', leave):
+            answer = typed('Type a number from 1 to ' + leave + ', or press Enter for 1: ', '1')
+        if answer == leave:
             print('Nothing was changed. ' + address + ' is set to be reached this way: ' + mailboxes.way(look(state), address) + '.')
             return None
         if answer == '1':
             break
-        found = again(state, address, server, found)
+        if answer == '3':
+            found = own_settings(state, address, found)
+        else:
+            tried = ''
     return use_thunderbird(state, address)
 
 
