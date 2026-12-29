@@ -199,6 +199,13 @@ FOR_AN_AGENT = r"\bagents?(?:[\'’]s?)? (?:portal|form|request)|\bfor (?:an |au
 FOR_EUROPE = r'\b(?:gdpr|eu|uk|eea|european union|united kingdom)\b'
 
 
+# A page that closes an account with them. A data broker holds you without one, so it does nothing for you, or asks you to log in.
+CLOSES_ACCOUNT = re.compile(r'(?:delet|clos|remov|eras|deactivat|cancel)[^/]*account(?!ab)|account(?!ab)[^/]*/?[^/]*(?:delet|clos|remov|eras|deactivat|cancel)', re.IGNORECASE)
+
+# A page that only tells you what they hold: their page for deleting or opting out comes first.
+TELLS_ONLY = re.compile(r'/(?:request|access|get|download|see|know)-?(?:my|your)-?(?:personal-?)?(?:info(?:rmation)?|data)/?$|right-?to-?know', re.IGNORECASE)
+
+
 def form_link(text, broker, profile, ref='', elsewhere=False):
     """The form a reply sends you to, if it names one we may read, or, with `elsewhere`, one on a site that is not known
     to be theirs, where the words before it plainly hand you a form. A link carrying your email address or the request's
@@ -207,6 +214,7 @@ def form_link(text, broker, profile, ref='', elsewhere=False):
     text = re.sub(r'(?<![\w./@:=-])www\.(?=[\w-]+(?:\.[\w-]+)+/\w)', 'https://www.', html.unescape(str(text)), flags=re.IGNORECASE)
     mine = [v.strip().lower() for v in ','.join(filter(None, (profile.get('email'), profile.get('email2'), ref))).split(',') if v.strip()]
     best, score = '', 2 if elsewhere else -1
+    tells, told = '', score
     for found in re.finditer(r'https://[^\s"<>\'\])]+', text):
         url = unwrapped(found.group(0).rstrip('.,;:!?'))
         if re.search(r'[…�]|\.\.\.', found.group(0) + text[found.end():found.end() + 3]):  # shortened for display: opens nowhere
@@ -216,7 +224,7 @@ def form_link(text, broker, profile, ref='', elsewhere=False):
             continue
         before = text[max(0, found.start() - 120):found.start()].lower().rsplit(NEXT_LINK, 1)[-1]
         path = urllib.parse.urlsplit(url).path.lower()
-        if re.search(r'/(?:purchase|checkout|cart|pricing)(?:/|$)', path):  # a page that sells: one was an example of what a listing's address looks like
+        if CLOSES_ACCOUNT.search(path) or re.search(r'/(?:purchase|checkout|cart|pricing)(?:/|$)', path):  # or a page that sells: one was an example of what a listing's address looks like
             continue
         points = (3 * bool(re.search(r'delet|eras', before)) + bool(re.search(FORM_WORD + r'|portal|request|privacy', before + url.lower())) - bool(re.search(r'opt.?out|unsubscribe', before))
                   # Words just before it that hand you a form ("submit a request through our portal at:"), and a path that is one.
@@ -225,9 +233,12 @@ def form_link(text, broker, profile, ref='', elsewhere=False):
                   - 6 * bool(re.search(FOR_AN_AGENT, before)) - 2 * bool(str(profile.get('country') or '').strip().lower() in laws.US_NAMES and re.search(FOR_EUROPE, before) and not re.search(r'\bccpa\b', before))
                   # Their privacy policy is where the registry already points: the reply cites it, it is not the form (issue: AppLovin).
                   - 4 * bool(re.search(r'polic(?:y|ies)\W{0,3}$', before) or POLICY_PATH.search(path)))
-        if points > score:
+        if TELLS_ONLY.search(path):
+            if points > told:
+                tells, told = url, points
+        elif points > score:
             best, score = url, points
-    return best
+    return best if best and score > 0 or not tells else tells
 
 
 # The address of a privacy policy, not of a form: /privacy, /privacy-policy, /legal/privacy.html and the like.

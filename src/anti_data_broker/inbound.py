@@ -640,7 +640,7 @@ def words_of(message, part, body):
     return str(message['Subject'] or '') + '\n' + (html_text(body) if part and part.get_content_subtype() == 'html' or MARKUP.search(body) else body)[:replies.READ_LIMIT]
 
 
-FORM_RULES = 2  # raise it when the rules for finding a form in a reply change, and waiting forms are looked at again
+FORM_RULES = 3  # raise it when the rules for finding a form in a reply change, and waiting forms are looked at again
 
 
 def read_confirms_again(state):

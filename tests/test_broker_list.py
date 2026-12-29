@@ -426,6 +426,10 @@ class BrokerListTests(FdbCase):
         # A registrant that has closed, or that its own pages show is no broker, is written to by nobody.
         registry.MORE_LIST.write_text(json.dumps({'left_out': {'ca-2': {'name': 'Once Listed LLC', 'checked': '2026-11-29', 'why': 'closed'}}}), encoding='utf-8')
         self.assertEqual(list(registry.usable(twice)), ['ca-1'])
+        # The page a broker really takes requests at, kept in our own list, wins over the registry's; its address stays.
+        page = {'ca-1': {'name': 'Twice Listed LLC', 'rights_url': 'https://twice-new.example.com/opt-out', 'checked': '2026-12-29', 'why': 'moved'}}
+        with mock.patch.object(registry, 'corrections', return_value={'pages': page}):
+            self.assertEqual((registry.usable(twice)['ca-1']['rights_url'], registry.usable(twice)['ca-1']['email']), ('https://twice-new.example.com/opt-out', 'gone@dead.example.com'))
         shipped = json.loads(self.more.read_text(encoding='utf-8'))
         self.assertTrue(shipped['left_out'] and all(entry.get('name') and entry.get('checked') and len(entry.get('why', '')) > 20 for entry in shipped['left_out'].values()), 'every registrant left out says when it was read and why')
         self.assertRegex(data['sources']['or']['captured'], r'^\d{4}-\d\d-\d\d$')

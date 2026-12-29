@@ -1,5 +1,5 @@
 {
- "about": "What this project keeps of its own, beside more_brokers.json, which follows the project this one is a fork of. \"brokers\" and the corrections (\"dead\", \"found\", \"same\", \"left_out\") are written as in more_brokers.json and win over it. \"not_taken\" names companies in that project's list that are not wanted here, each with the reason: {\"Company name\": \"why\"}. The weekly check never changes this file.",
+ "about": "What this project keeps of its own, beside more_brokers.json, which follows the project this one is a fork of. \"brokers\" and the corrections (\"dead\", \"found\", \"same\", \"left_out\") are written as in more_brokers.json and win over it. \"pages\" is only here: the page a broker really takes requests at, where the registries name an old or a general one. \"not_taken\" names companies in that project's list that are not wanted here, each with the reason: {\"Company name\": \"why\"}. The weekly check never changes this file.",
  "brokers": [
   {
    "name": "Clodura.AI",
@@ -22,5 +22,13 @@
   }
  },
  "left_out": {},
+ "pages": {
+  "ca-1226": {
+   "name": "Reklaim Ltd.",
+   "rights_url": "https://www.reklaimyou.com/do-not-sell",
+   "checked": "2026-12-29",
+   "why": "The company moved from reklaimyours.com to reklaimyou.com. Its Data Broker Privacy Notice sends opt-outs to this page, which needs no account. The registries name its privacy policy at the old address."
+  }
+ },
  "not_taken": {}
 }

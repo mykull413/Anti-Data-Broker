@@ -10,12 +10,12 @@
   },
   "our_brokers.json": {
    "kind": "reported",
-   "sha256": "81093cb2fc76f0089a591d1ef3250f7422b51015d6c11e2be3a830530d73cb27"
+   "sha256": "872039d83802242e2f55bb470e5816bad409062b7286f8b51ee3000cf912ef1b"
   },
   "platforms.json": {
    "kind": "platforms",
    "sha256": "4cc6784425e1ae6efe6780f6819cac2dd03a27337e5af484f46cbee24781939b"
   }
  },
- "version": "2026-12-23T02:50:36Z"
+ "version": "2026-12-29T19:07:54Z"
 }

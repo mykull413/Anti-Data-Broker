@@ -225,6 +225,19 @@ class FormCheckTests(FdbCase):
         self.assertEqual(formcheck.form_link(reply, broker, {'email': 'avery@' + 'example.com'}), 'https://www.broker1.example.com/optout')
         self.assertEqual(formcheck.form_link(reply.split('listing')[1], broker, {}), '')
 
+    def test_a_page_that_deletes_an_account_is_no_form_for_you(self):
+        broker, site = {'name': 'Broker 1', 'email': 'privacy@' + 'broker1.example.com', 'website': 'https://broker1.example.com'}, 'https://www.broker1.example.com'
+        for close in ('/delete-my-account', '/dashboard/account/delete', '/account-deletion', '/account/close/'):
+            reply = 'To opt out of data sales please visit ' + site + '/do-not-sell . To delete your data, including your accounts, visit ' + site + close
+            self.assertEqual(formcheck.form_link(reply, broker, {}), site + '/do-not-sell', close)
+            self.assertEqual(formcheck.form_link('To request deletion of your data visit ' + site + close, broker, {}), '', close)
+            self.assertEqual(formcheck.form_link('Submit a request through our form at https://other.example.net' + close, broker, {}, elsewhere=True), '', close)
+        three = 'To opt out, you may do so at this link ' + site + '/opt-out Right to delete: submit a request at ' + site + '/dashboard/account/delete Right to Know: please visit our page at ' + site + '/request-my-info'
+        self.assertEqual(formcheck.form_link(three, broker, {}), site + '/opt-out')
+        self.assertEqual(formcheck.form_link('Please submit your request at ' + site + '/request-my-info', broker, {}), site + '/request-my-info', 'the only one they give')
+        for fine in ('/delete-my-data', '/privacy/delete-my-personal-information', '/accountability/delete-request'):
+            self.assertEqual(formcheck.form_link('To delete your data visit ' + site + fine, broker, {}), site + fine, fine)
+
     def test_the_form_a_reply_names_is_kept_but_never_a_link_made_for_you(self):
         broker, profile = self.form_broker(), self.state['profile']
         reply = ('To opt out of sales click here https://privacyportal.onetrust.com/webform/t/optout.\n'
