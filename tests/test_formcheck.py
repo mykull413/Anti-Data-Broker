@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import addresses, errors, formcheck, pages, person, replies
+from anti_data_broker import addresses, errors, formcheck, formwatch, inbound, pages, person, replies
 
 from .support import FdbCase
 
@@ -324,6 +324,25 @@ class FormCheckTests(FdbCase):
         request.pop('form_url'), request.pop('policy_read')
         pages['https://www.broker1.example.com/privacy-policy/'] = '<html><body>Email privacy@broker1.example.com</body></html>'
         self.assertEqual([f['form'] for f in formcheck.find_forms_in_policies(self.state, read=read)], ['https://www.broker1.example.com/privacy-policy/'])
+
+    def test_a_home_page_that_is_the_request_form_itself_is_kept(self):
+        request = self.sent_request()
+        broker, home = self.state['brokers'][request['broker']], 'https://www.broker1.example.com'
+        broker.update(website=home, rights_url='')
+        # As older rules left it: the home page was passed over for the policy it links to.
+        request.update(state='form', via='form', policy_read='2026-01-01', form_url=home + '/privacy.html')
+        request['log'].append('2026-01-01  Their form link was their home page; their privacy policy is ' + home + '/privacy.html, and it links no form.')
+        page = ('<html><body><h1>State Rights Request</h1><form method="post"><input type="text" name="first"><input type="email" name="email_address">'
+                '<input type="checkbox" value="Please delete my personal information"></form><a href="/privacy.html">Privacy Policy</a></body></html>')
+        inbound.read_forms_again(self.state)
+        found = formcheck.find_forms_in_policies(self.state, read=lambda url, whose: page)
+        self.assertEqual([f['form'] for f in found], [home])
+        self.assertEqual((formcheck.known_form(self.state, request), formwatch.not_a_form(self.state, request)), (home, ''))
+        self.assertEqual((inbound.read_forms_again(self.state), formcheck.find_forms_in_policies(self.state, read=lambda url, whose: page)), ([], []))
+        # A newsletter box, a form with no email address and one inside a comment are no request form.
+        for other in ('<form><input name="email">Sign up for news</form><p>We delete your personal information.</p>',
+                      '<form><input name="q"> Delete my personal information</form>', '<!--' + page + '-->'):
+            self.assertFalse(formcheck.form_here(other), other)
 
     CHOICE_PAGE = (
         '<html><body><nav><a href="/dsr">English</a><a href="/ger/dsr">Deutsch</a><a href="/forms/contact-us">Contact</a></nav>'

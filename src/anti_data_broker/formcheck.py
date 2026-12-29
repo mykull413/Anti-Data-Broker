@@ -324,6 +324,21 @@ def form_among_forms(page, url, broker):
     return ranked[0][0]
 
 
+def form_here(page):
+    """Whether a page has a request form on it, not only a link to one: it asks for an email address and offers to
+    delete your information or to stop its sale. A quote, contact or newsletter form does not."""
+    page = re.sub(r'(?is)<!--.*?-->|<(script|style)\b.*?</\1\s*>', ' ', page)
+    for form in re.findall(r'(?is)<form\b.*?</form\s*>', page):
+        said = text_of(form) + ' ' + ' '.join(html.unescape(v) for v in re.findall(r'(?i)\bvalue\s*=\s*"([^"]*)"', form))
+        if re.search(r'(?i)<input\b[^>]*\b(?:type|name|id)\s*=\s*["\'][^"\']*e-?mail', form) and ASKS_HERE.search(said):
+            return True
+    return False
+
+
+ASKS_HERE = re.compile(r'\b(?:delet\w+|eras\w+|remov\w+) (?:of )?(?:all )?(?:my|your) (?:personal )?(?:information|info|data)\b|\bdo not sell\b|'
+                       r'\bopt(?:ing)?[- ]out of (?:the )?(?:shar\w+|sale|selling)\b', re.IGNORECASE)
+
+
 def on_their_own_site(url, broker):
     """A page on the broker's own site, not a privacy form service's: one that may be a page of forms."""
     host = (urllib.parse.urlsplit(str(url or '')).hostname or '').lower()
@@ -353,8 +368,9 @@ def policy_on_page(page, url, broker):
 def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
     """For forms waiting on you whose link is only their privacy policy, or only their home page (a broker whose email
     bounced and whose record names no privacy page): read that page once, on their own site, and keep the request form
-    it links to. From a home page that is the form inside the privacy policy it links to, or else that policy: the first
-    form on a home page is most often for something else, such as a quote. Nothing about you is sent, and a page that
+    it links to. A home page that is the request form itself is kept as it is. From any other home page it is the form
+    inside the privacy policy it links to, or else that policy: the first form on a home page is most often for
+    something else, such as a quote. Nothing about you is sent, and a page that
     cannot be read changes nothing.
 
     A page on their own site that offers several forms, one for each kind of person (Comscore's: web-tracking data,
@@ -372,7 +388,17 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
         unreadable = (errors.Oops, urllib.error.URLError, OSError, ValueError, http.client.HTTPException)
         try:
             if home_page(url, broker):
-                policy = policy_on_page(page_of(url), url, broker)
+                page = page_of(url)
+                if form_here(page):
+                    request.update(form_url=url, home_form=url)
+                    if request['state'] in ('bounced', 'unreachable'):
+                        request.pop('unreachable', None)
+                        request.pop('form_walls', None)
+                        after_bounce(state, request)
+                    records.log(request, 'Their home page is their request form: ' + url + '.')
+                    found.append({'ref': request['ref'], 'broker': broker['name'], 'form': url})
+                    continue
+                policy = policy_on_page(page, url, broker)
                 if not policy:
                     continue
                 url = policy
@@ -634,9 +660,10 @@ def request_form(state, request):
 
 
 def known_form(state, request):
-    """Their form, when one is known: '' when all there is on record is their privacy policy or their home page."""
+    """Their form, when one is known: '' when all there is on record is their privacy policy or their home page, unless
+    that home page was read and has the form on it."""
     url = request_form(state, request)
-    return url if request.get('form_by_you') else '' if not url or looks_like_policy(url) or home_page(url, state['brokers'][request['broker']]) else url
+    return url if request.get('form_by_you') or url and request.get('home_form') == url else '' if not url or looks_like_policy(url) or home_page(url, state['brokers'][request['broker']]) else url
 
 
 FORM_WALLS = ('not_resident', 'form_broken', 'site_blocked')

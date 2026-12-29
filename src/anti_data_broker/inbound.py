@@ -640,7 +640,7 @@ def words_of(message, part, body):
     return str(message['Subject'] or '') + '\n' + (html_text(body) if part and part.get_content_subtype() == 'html' or MARKUP.search(body) else body)[:replies.READ_LIMIT]
 
 
-FORM_RULES = 3  # raise it when the rules for finding a form in a reply change, and waiting forms are looked at again
+FORM_RULES = 4  # raise it when the rules for finding a form in a reply change, and waiting forms are looked at again
 
 
 def read_confirms_again(state):
@@ -937,6 +937,9 @@ def read_forms_again(state):
             continue
         request['form_read_again'] = FORM_RULES
         broker, before = state['brokers'][request['broker']], request.get('named_form')
+        if formcheck.looks_like_policy(request.get('form_url') or '') and any('Their form link was their home page' in line for line in request['log']):
+            request.pop('form_url')  # older rules never looked for a form on the home page itself: it is read once more
+            request.pop('policy_read', None)
         had = request.get('form_url') and formcheck.known_form(state, request)
         for saved in reversed([r for r in request.get('replies') or [] if r.get('kind') == 'use_form']):
             try:

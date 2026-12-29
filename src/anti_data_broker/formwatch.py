@@ -115,7 +115,7 @@ def warn_forms(state, read=None, most=LOOKS):
         broker, url = state['brokers'][request['broker']], formcheck.request_form(state, request)
         kinds = []
         try:
-            if formcheck.form_host_allowed(url, broker) and not formcheck.looks_like_policy(url) and not formcheck.home_page(url, broker):  # a policy talks of everyone
+            if formcheck.form_host_allowed(url, broker) and not formcheck.looks_like_policy(url) and formcheck.known_form(state, request):  # a policy talks of everyone
                 kinds = warnings_on(str(watch.timed('page from their site', read, url, broker)))
         except urllib.error.HTTPError as problem:
             kinds = ['gone'] if problem.code in (404, 410) else []
