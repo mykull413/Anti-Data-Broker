@@ -75,6 +75,34 @@ class ServerTests(FdbCase):
         for host, _ in list(mailboxes.KNOWN.values()):
             self.assertTrue(not host or host in mailboxes.SENDING, host)
 
+    def test_the_table_of_providers_is_complete_and_names_each_domain_once(self):
+        domains, ends = [], []
+        for (imap, told), smtp, port, own, records in mailboxes.PROVIDERS:
+            with self.subTest(imap or own):
+                self.assertTrue(told)
+                self.assertTrue(own or records)
+                if imap:
+                    self.assertRegex(imap, '^' + mailboxes.HOST + '$')
+                    self.assertRegex(smtp, '^' + mailboxes.HOST + '$')
+                    self.assertIn(port, (465, 587))
+                else:
+                    self.assertEqual((smtp, port), ('', None))
+            domains += own.split()
+            ends += records.split()
+        self.assertEqual(len(domains), len(set(domains)))
+        self.assertEqual(len(ends), len(set(ends)))
+        self.assertGreater(len(domains), 150)
+
+    def test_sister_addresses_and_domains_run_by_a_known_company_need_no_server_names(self):
+        run = mock.Mock(side_effect=AssertionError('the table knows it'))
+        for domain, imap, smtp in (('yahoo.fr', 'imap.mail.yahoo.com', 'smtp.mail.yahoo.com'), ('cox.net', 'imap.mail.yahoo.com', 'smtp.mail.yahoo.com'),
+                                   ('virginmedia.com', 'imap.virginmedia.com', 'smtp.virginmedia.com'), ('hotmail.co.uk', 'outlook.office365.com', 'smtp-mail.outlook.com')):
+            found = mailboxes.find_servers('someone@' + domain, run=run)
+            self.assertEqual((found['imap'], found['smtp']), (imap, smtp))
+        said = 'own-domain.example\tMX preference = 1, mail exchanger = mx1.titan.email.\n'
+        found = mailboxes.find_servers('me@own-domain.example', run=mock.Mock(return_value=subprocess.CompletedProcess([], 0, stdout=said)))
+        self.assertEqual((found['imap'], found['smtp'], found['port']), ('imap.titan.email', 'smtp.titan.email', 465))
+
     def test_a_domain_run_by_google_is_found_by_its_mail_record(self):
         said = 'own-domain.example\tMX preference = 1, mail exchanger = aspmx.l.google.com.\n'
         run = mock.Mock(return_value=subprocess.CompletedProcess([], 0, stdout=said))

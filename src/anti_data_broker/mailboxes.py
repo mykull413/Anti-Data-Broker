@@ -22,45 +22,121 @@ import xml.etree.ElementTree as ElementTree
 from . import errors, storage
 
 GOOGLE = ('imap.gmail.com', 'Google: turn on 2-Step Verification, then make an app password at https://myaccount.google.com/apppasswords')
-YAHOO = ('imap.mail.yahoo.com', 'Yahoo: Account security, then "Generate app password": https://login.yahoo.com/account/security' + chr(10) +
-         'Many Yahoo accounts no longer show that button. If yours does not, use the Thunderbird add-on instead.')
+YAHOO_HELP = 'Many Yahoo accounts no longer show that button. If yours does not, use the Thunderbird add-on instead.'
+YAHOO = ('imap.mail.yahoo.com', 'Yahoo: Account security, then "Generate app password": https://login.yahoo.com/account/security' + chr(10) + YAHOO_HELP)
 AOL = ('imap.aol.com', 'AOL: Account security, then "Generate app password": https://login.aol.com/account/security')
 APPLE = ('imap.mail.me.com', 'Apple: Sign-In and Security, then "App-Specific Passwords": https://account.apple.com')
 MICROSOFT = ('outlook.office365.com', 'Outlook.com, Hotmail and Live: Microsoft normally refuses app passwords here and accepts only its own sign-in window. You can try one, but expect to need the Thunderbird add-on.')
 PROTON = ('', 'Proton Mail: Proton has no server that takes an app password from this tool. It lets mail apps in only through its paid Bridge program, which works with Thunderbird.')
+CLOSED = ('', 'This provider lets no other mail program in, so neither an app password nor Thunderbird can reach this address. Use another address for your letters; a new free Gmail account works well.')
+ATT = ('imap.mail.att.net', 'AT&T: make a "secure mail key" in your AT&T profile, under Sign-in info, and use it as the app password')
 
-# Domain: (reading server, where to make the app password). No server: the provider has none this tool can sign in to.
-KNOWN = {
-    'gmail.com': GOOGLE, 'googlemail.com': GOOGLE,
-    'yahoo.com': YAHOO, 'ymail.com': YAHOO, 'rocketmail.com': YAHOO, 'yahoo.co.uk': YAHOO, 'yahoo.ca': YAHOO,
-    'aol.com': AOL, 'verizon.net': AOL, 'aim.com': AOL,
-    'att.net': ('imap.mail.att.net', 'AT&T: make a "secure mail key" in your AT&T profile, under Sign-in info'),
-    'sbcglobal.net': ('imap.mail.att.net', 'AT&T: make a "secure mail key" in your AT&T profile, under Sign-in info'),
-    'bellsouth.net': ('imap.mail.att.net', 'AT&T: make a "secure mail key" in your AT&T profile, under Sign-in info'),
-    'icloud.com': APPLE, 'me.com': APPLE, 'mac.com': APPLE,
-    'fastmail.com': ('imap.fastmail.com', 'Fastmail: Settings, Privacy & Security, then "App passwords"'),
-    'zoho.com': ('imap.zoho.com', 'Zoho: My Account, Security, then "App Passwords"'),
-    'gmx.com': ('imap.gmx.com', 'GMX: Settings, then "POP3 & IMAP": allow access; GMX uses your normal password'),
-    'gmx.net': ('imap.gmx.net', 'GMX: Settings, then "POP3 & IMAP": allow access; GMX uses your normal password'),
-    'mail.com': ('imap.mail.com', 'mail.com: Settings, then "POP3 & IMAP": allow access'),
-    'comcast.net': ('imap.comcast.net', 'Xfinity: Settings, then "Third party access security": allow it'),
-    'yandex.com': ('imap.yandex.com', 'Yandex: Security, then "App passwords"'),
-    'outlook.com': MICROSOFT, 'hotmail.com': MICROSOFT, 'live.com': MICROSOFT, 'msn.com': MICROSOFT,
-    'proton.me': PROTON, 'protonmail.com': PROTON, 'pm.me': PROTON,
-}
+
+def usual(name, more=''):
+    """The help for a provider that is not known to need one kind of password: said as what to try, not as a fact."""
+    return name + ': try the password of your mailbox. If it is refused, look in the account\'s security settings for an "app password".' + (' ' + more if more else '')
+
+
+# Windows does not have the certificate these servers use until something on the PC needed it; Thunderbird brings its own.
+GERMAN = 'If the test says the certificate could not be checked, use the Thunderbird add-on instead.'
+GMX_HELP = 'GMX: Settings, then "POP3 & IMAP": allow access; GMX uses your normal password'
+ZOHO_HELP = 'Zoho: Settings, Mail Accounts: turn on "IMAP Access" (new free accounts do not have it). With two-step sign-in, make a password under My Account, Security, "App Passwords"; without it, use your normal one.'
+VIRGIN_HELP = 'Virgin Media: in My Virgin Media, open Account settings, Account details, Virgin Media Mail, then make an app password'
+YANDEX_HELP = 'Yandex: turn on access for mail programs in the mail settings, then make a password under Security, "App passwords"'
+
+# Each provider: ((reading server, where to make the app password), sending server, its port, its domains, the ends of the
+# mail records (MX) that say it runs someone's own domain). Reading is always on port 993, encrypted from the start.
+# From Mozilla's public directory of providers (https://autoconfig.thunderbird.net) or the provider's own help pages.
+# Not here: a provider whose sign-in name is not the full address, or that lets apps in only through its sign-in window.
+PROVIDERS = [
+    (GOOGLE, 'smtp.gmail.com', 587, 'gmail.com googlemail.com', 'google.com googlemail.com'),
+    (YAHOO, 'smtp.mail.yahoo.com', 587,
+     'yahoo.com ymail.com rocketmail.com myyahoo.com yahoo.ca yahoo.co.uk yahoo.ie yahoo.fr yahoo.de yahoo.it yahoo.es yahoo.gr yahoo.ro yahoo.pl '
+     'yahoo.se yahoo.dk yahoo.no yahoo.com.br yahoo.com.mx yahoo.com.ar yahoo.com.co yahoo.com.au yahoo.co.nz yahoo.co.za yahoo.in yahoo.co.in '
+     'yahoo.co.id yahoo.com.my yahoo.com.sg yahoo.com.ph yahoo.com.hk yahoo.com.tw yahoo.com.vn', 'yahoodns.net mail.yahoo.com'),
+    (('imap.mail.yahoo.com', 'Cox moved its mail to Yahoo: sign in with your Cox address, then Account security, "Generate app password": https://login.yahoo.com/account/security' + chr(10) + YAHOO_HELP),
+     'smtp.mail.yahoo.com', 587, 'cox.net', ''),
+    (AOL, 'smtp.aol.com', 587, 'aol.com aim.com verizon.net netscape.net netscape.com compuserve.com cs.com wow.com ygm.com', ''),
+    (ATT, 'smtp.mail.att.net', 465, 'att.net sbcglobal.net bellsouth.net ameritech.net pacbell.net swbell.net flash.net nvbell.net prodigy.net snet.net wans.net currently.com', ''),
+    (APPLE, 'smtp.mail.me.com', 587, 'icloud.com me.com mac.com', 'icloud.com'),
+    (MICROSOFT, 'smtp-mail.outlook.com', 587,
+     'outlook.com hotmail.com live.com msn.com windowslive.com passport.com hotmail.co.uk hotmail.ca hotmail.fr hotmail.de hotmail.it hotmail.es hotmail.nl '
+     'hotmail.be hotmail.se hotmail.dk hotmail.no hotmail.com.br hotmail.com.ar hotmail.co.jp live.ca live.co.uk live.ie live.fr live.de live.it live.nl live.be '
+     'live.se live.dk live.no live.com.au live.com.mx live.cn outlook.ie outlook.fr outlook.de outlook.it outlook.es outlook.dk outlook.jp outlook.com.br '
+     'outlook.com.au', 'outlook.com mx.microsoft'),
+    (PROTON, '', None, 'proton.me protonmail.com pm.me', 'protonmail.ch'),
+    (CLOSED, '', None, 'tuta.com tutanota.com tutanota.de tutamail.com tuta.io keemail.me hey.com', 'tutanota.de hey.com'),
+
+    # Internet providers: USA and Canada
+    (('imap.comcast.net', 'Xfinity: in Xfinity Email, Settings, Security, tick "Third Party Access Security", then use your normal Xfinity password. '
+      'If Xfinity has moved your address to Yahoo Mail and this is refused, use the Thunderbird add-on.'), 'smtp.comcast.net', 587, 'comcast.net', ''),
+    (('mobile.charter.net', usual('Spectrum')), 'mobile.charter.net', 587, 'charter.net spectrum.net', ''),
+    (('mail.optimum.net', usual('Optimum')), 'mail.optimum.net', 465, 'optimum.net optonline.net', ''),
+    (('imap.earthlink.net', usual('EarthLink')), 'smtpauth.earthlink.net', 587, 'earthlink.net mindspring.com', ''),
+    (('mail.centurylink.net', usual('CenturyLink')), 'smtp.centurylink.net', 587, 'centurylink.net embarqmail.com', ''),
+    (('imap.bell.net', usual('Bell')), 'smtphm.sympatico.ca', 587, 'bell.net sympatico.ca', ''),
+
+    # Internet providers: United Kingdom, Australia and New Zealand
+    (('mail.btinternet.com', usual('BT')), 'mail.btinternet.com', 465, 'btinternet.com', ''),
+    (('imap.tools.sky.com', usual('Sky')), 'smtp.tools.sky.com', 465, 'sky.com', ''),
+    (('imap.virginmedia.com', VIRGIN_HELP), 'smtp.virginmedia.com', 465, 'virginmedia.com', ''),
+    (('imap.ntlworld.com', VIRGIN_HELP), 'smtp.ntlworld.com', 465, 'ntlworld.com', ''),
+    (('imap4.blueyonder.co.uk', VIRGIN_HELP), 'smtp.blueyonder.co.uk', 465, 'blueyonder.co.uk', ''),
+    (('imap.telstra.com', usual('Telstra')), 'smtp.telstra.com', 465, 'bigpond.com', ''),
+    (('imap.xtra.co.nz', usual('Xtra')), 'send.xtra.co.nz', 465, 'xtra.co.nz', ''),
+
+    # Internet providers and free mail: Europe
+    (('imap.gmx.com', GMX_HELP), 'mail.gmx.com', 587, 'gmx.com gmx.us', ''),
+    (('imap.gmx.net', GMX_HELP + '. ' + GERMAN), 'mail.gmx.net', 587, 'gmx.net gmx.de gmx.at gmx.ch', ''),
+    (('secureimap.t-online.de', 'Telekom: make a password for email programs in your account; it is not your normal one. ' + GERMAN), 'securesmtp.t-online.de', 465, 't-online.de', ''),
+    (('imap.vodafonemail.de', usual('Vodafone')), 'smtp.vodafonemail.de', 465, 'vodafone.de arcor.de', ''),
+    (('imap.orange.fr', usual('Orange')), 'smtp.orange.fr', 465, 'orange.fr wanadoo.fr', ''),
+    (('imapmail.libero.it', usual('Libero')), 'smtp.libero.it', 465, 'libero.it', ''),
+    (('in.virgilio.it', usual('Virgilio')), 'out.virgilio.it', 465, 'virgilio.it', ''),
+    (('imap.ziggo.nl', usual('Ziggo')), 'smtp.ziggo.nl', 587, 'ziggo.nl home.nl', ''),
+    (('imap.kpnmail.nl', usual('KPN')), 'smtp.kpnmail.nl', 587, 'kpnmail.nl xs4all.nl', ''),
+    (('imaps.bluewin.ch', usual('Swisscom')), 'smtpauths.bluewin.ch', 465, 'bluewin.ch', ''),
+    (('imap.poczta.onet.pl', usual('Onet')), 'smtp.poczta.onet.pl', 465, 'onet.pl', ''),
+    (('imap.seznam.cz', usual('Seznam')), 'smtp.seznam.cz', 465, 'seznam.cz email.cz', ''),
+
+    # Mail services
+    (('imap.mail.com', 'mail.com: Settings, then "POP3 & IMAP": allow access'), 'smtp.mail.com', 587,
+     'mail.com email.com usa.com post.com consultant.com engineer.com myself.com dr.com europe.com asia.com iname.com writeme.com cheerful.com techie.com workmail.com', 'mx00.mail.com mx01.mail.com'),
+    (('imap.fastmail.com', 'Fastmail: Settings, Privacy & Security, then "App passwords"'), 'smtp.fastmail.com', 587, 'fastmail.com fastmail.fm fastmail.net sent.com', 'messagingengine.com'),
+    (('imap.zoho.com', ZOHO_HELP), 'smtp.zoho.com', 587, 'zoho.com zohomail.com', ''),
+    (('imap.zoho.eu', ZOHO_HELP), 'smtp.zoho.eu', 587, 'zoho.eu zohomail.eu', ''),
+    (('imap.zoho.in', ZOHO_HELP), 'smtp.zoho.in', 587, 'zoho.in zohomail.in', ''),
+    (('imappro.zoho.com', ZOHO_HELP), 'smtppro.zoho.com', 587, '', 'zoho.com'),  # a domain of your own has servers of its own there
+    (('imappro.zoho.eu', ZOHO_HELP), 'smtppro.zoho.eu', 587, '', 'zoho.eu'),
+    (('imappro.zoho.in', ZOHO_HELP), 'smtppro.zoho.in', 587, '', 'zoho.in'),
+    (('imap.yandex.com', YANDEX_HELP), 'smtp.yandex.com', 465, 'yandex.com yandex.ru ya.ru yandex.by yandex.kz', 'yandex.net yandex.ru'),
+    (('posteo.de', usual('Posteo')), 'posteo.de', 465, 'posteo.de posteo.net', ''),
+    (('imap.mailbox.org', usual('mailbox.org')), 'smtp.mailbox.org', 465, 'mailbox.org', 'mailbox.org'),
+    (('mail.runbox.com', usual('Runbox')), 'mail.runbox.com', 465, 'runbox.com', 'runbox.com'),
+    (('imap.hushmail.com', usual('Hushmail')), 'smtp.hushmail.com', 465, 'hushmail.com hush.com hushmail.me', 'hushmail.com'),
+    (('imap.startmail.com', usual('StartMail')), 'smtp.startmail.com', 465, 'startmail.com', 'startmail.com'),
+    (('imap.mailfence.com', usual('Mailfence', 'A free account may not let mail programs in.')), 'smtp.mailfence.com', 465, 'mailfence.com', 'mailfence.com'),
+    (('imap.naver.com', usual('Naver', 'Turn on IMAP in the mail settings first.')), 'smtp.naver.com', 465, 'naver.com', ''),
+
+    # Companies that run the mail of your own domain
+    (('imap.ionos.com', usual('IONOS')), 'smtp.ionos.com', 465, '', 'ionos.com 1and1.com'),
+    (('imap.secureserver.net', usual('GoDaddy')), 'smtpout.secureserver.net', 465, '', 'mailstore1.secureserver.net smtp.secureserver.net'),
+    (('mail.privateemail.com', usual('Namecheap Private Email')), 'mail.privateemail.com', 465, 'privateemail.com', 'privateemail.com'),
+    (('imap.hostinger.com', usual('Hostinger')), 'smtp.hostinger.com', 465, '', 'hostinger.com'),
+    (('imap.titan.email', usual('Titan')), 'smtp.titan.email', 465, 'titan.email', 'titan.email'),
+    (('imap.dreamhost.com', usual('DreamHost')), 'smtp.dreamhost.com', 465, '', 'dreamhost.com'),
+    (('secure.emailsrvr.com', usual('Rackspace')), 'secure.emailsrvr.com', 465, '', 'emailsrvr.com'),
+    (('mail.gandi.net', usual('Gandi')), 'mail.gandi.net', 465, '', 'gandi.net'),
+    (('ssl0.ovh.net', usual('OVH')), 'ssl0.ovh.net', 465, '', 'ovh.net'),
+    (('imap.migadu.com', usual('Migadu')), 'smtp.migadu.com', 465, '', 'migadu.com'),
+    (('imap.purelymail.com', usual('Purelymail')), 'smtp.purelymail.com', 465, '', 'purelymail.com'),
+]
+# Domain: (reading server, help). No server: the provider has none this tool can sign in to.
+KNOWN = {domain: read for read, _, _, domains, _ in PROVIDERS for domain in domains.split()}
 # Whose servers take a domain's mail, by the end of its mail record (MX).
-BY_MAIL_RECORD = [('google.com', GOOGLE), ('googlemail.com', GOOGLE), ('yahoodns.net', YAHOO), ('outlook.com', MICROSOFT),
-                  ('protonmail.ch', PROTON), ('zoho.com', ('imap.zoho.com', 'Zoho: My Account, Security, then "App Passwords"')),
-                  ('messagingengine.com', ('imap.fastmail.com', 'Fastmail: Settings, Privacy & Security, then "App passwords"')),
-                  ('icloud.com', APPLE)]
+BY_MAIL_RECORD = [(end, read) for read, _, _, _, ends in PROVIDERS for end in ends.split()]
 # The sending server (and its port) that goes with each reading server above, for the address your letters go out from.
-SENDING = {
-    'imap.gmail.com': ('smtp.gmail.com', 587), 'imap.mail.yahoo.com': ('smtp.mail.yahoo.com', 587), 'imap.aol.com': ('smtp.aol.com', 587),
-    'imap.mail.me.com': ('smtp.mail.me.com', 587), 'outlook.office365.com': ('smtp-mail.outlook.com', 587), 'imap.mail.att.net': ('smtp.mail.att.net', 465),
-    'imap.fastmail.com': ('smtp.fastmail.com', 587), 'imap.zoho.com': ('smtp.zoho.com', 587), 'imap.gmx.com': ('mail.gmx.com', 587),
-    'imap.gmx.net': ('mail.gmx.net', 587), 'imap.mail.com': ('smtp.mail.com', 587), 'imap.comcast.net': ('smtp.comcast.net', 587),
-    'imap.yandex.com': ('smtp.yandex.com', 465),
-}
+SENDING = {read[0]: (smtp, port) for read, smtp, port, _, _ in PROVIDERS if read[0]}
 DIRECTORY = 'https://autoconfig.thunderbird.net/v1.1/'
 
 

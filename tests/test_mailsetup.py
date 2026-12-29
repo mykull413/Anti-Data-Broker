@@ -118,6 +118,12 @@ class AppPasswordTests(FlowCase):
         self.assertEqual(inbound.imap_host(self.state['profile']), 'outlook.office365.com')
         self.assertFalse(mailboxes.main_via_thunderbird(self.state))
 
+    def test_a_provider_that_lets_no_mail_program_in_is_said_and_nothing_is_asked(self):
+        address = 'avery@' + 'tuta.com'
+        self.me(address)
+        self.assertIn('a new free Gmail account works well', self.set_up(address))
+        self.assertIsNone(self.result)
+
     def test_a_failed_test_says_so_saves_nothing_and_offers_thunderbird(self):
         self.me(YAHOO)
         self.refuse.add('imap.mail.yahoo.com')

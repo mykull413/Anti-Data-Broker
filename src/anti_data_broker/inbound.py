@@ -27,7 +27,9 @@ def reading_server(sending):
 
 def imap_host(profile):  # the reading server is the sending server's twin: smtp.example.com, imap.example.com
     outbound.check_sign_in(profile)
-    host = outbound.own_server('IMAP')[0] or outbound.saved_servers(profile).get('imap') or reading_server(outbound.smtp_host(profile))
+    host = outbound.own_server('IMAP')[0] or outbound.saved_servers(profile).get('imap')
+    listed, _, _ = outbound.listed(profile)
+    host = host or ('' if outbound.own_server('SMTP')[0] or outbound.saved_servers(profile).get('smtp') else listed) or reading_server(outbound.smtp_host(profile))
     if not host:
         raise errors.Oops('I do not know your provider\'s mail server. Run "mailbox" with your address to set it up, or paste replies with "reply".')
     return host

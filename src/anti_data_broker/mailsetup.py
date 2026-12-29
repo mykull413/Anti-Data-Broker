@@ -196,8 +196,7 @@ def own_settings(state, address, found):
 
 def wants_own(address, found):
     """Asked only about a server that is not one of the big providers', where these settings are never needed."""
-    big = {server for server, _ in mailboxes.KNOWN.values() if server}
-    return storage.windows() and not found['help'] and found['imap'] not in big and yes(
+    return storage.windows() and not found['help'] and found['imap'] not in mailboxes.SENDING and yes(
         '\nDoes this mail server need settings of its own, such as another port, a sign-in name that is not your email\n'
         'address, or a certificate you made yourself? Most do not.', bool(found.get('own')))
 
@@ -317,6 +316,9 @@ def use_thunderbird(state, address):
 
 def set_up(state, address, how='', server=''):
     """Choose (unless `how` says) and set up one address. Returns 'direct', 'thunderbird', or None when left as it was."""
+    if not server and mailboxes.known(mailboxes.domain_of(address)) == mailboxes.CLOSED:
+        print('\n' + address + ': ' + mailboxes.CLOSED[1])
+        return None
     how = how or choose(state, address)
     return app_password(state, address, server) if how == 'direct' else use_thunderbird(state, address)
 

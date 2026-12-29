@@ -10,13 +10,11 @@ import ssl
 import time
 from email.message import EmailMessage
 
-from . import addresses, errors, storage
+from . import addresses, errors, mailboxes, storage
 
 
-# You do not need to pay for an email service. A free mailbox sends these letters fine.
-# These are the sending servers of the common free providers; the tool picks one from your address.
-FREE_MAIL = {'gmail.com': 'smtp.gmail.com', 'googlemail.com': 'smtp.gmail.com', 'outlook.com': 'smtp-mail.outlook.com', 'hotmail.com': 'smtp-mail.outlook.com',
-             'live.com': 'smtp-mail.outlook.com', 'yahoo.com': 'smtp.mail.yahoo.com', 'icloud.com': 'smtp.mail.me.com', 'me.com': 'smtp.mail.me.com'}
+# You do not need to pay for an email service. A free mailbox sends these letters fine. The servers of the common
+# providers are in mailboxes.py; the tool picks them from your address.
 SMTP_HELP = ('Sending from here uses your own free mailbox. Create an "app password" in your email account\'s security settings '
              '(the provider needs two-step sign-in turned on first), then run "send" and paste it when asked. It is never saved. '
              'For a provider it does not know, "send" asks for the sending server too (FDB_SMTP_HOST skips that question; add FDB_SMTP_PORT=465 if the server only takes encrypted connections there).')
@@ -122,8 +120,14 @@ def why(problem):
     return (str(problem) or type(problem).__name__)[:120]
 
 
+def listed(profile):
+    """What the table of providers says for the address your letters go out from: (reading server, sending server, its port)."""
+    imap = (mailboxes.known(addresses.email_domain(profile['email'])) or ('',))[0]
+    return (imap, *mailboxes.SENDING.get(imap, ('', None)))
+
+
 def smtp_host(profile):
-    return own_server('SMTP')[0] or saved_servers(profile).get('smtp') or FREE_MAIL.get(addresses.email_domain(profile['email']), '')
+    return own_server('SMTP')[0] or saved_servers(profile).get('smtp') or listed(profile)[1]
 
 
 # Your own provider refusing to send more is not a dead broker address (issue 139). Posteo answers a new account's 51st
@@ -154,7 +158,7 @@ def check_sign_in(profile):
     """Outlook.com, Hotmail and Live take only Microsoft's own sign-in (Modern Auth, OAuth2), never a password or an app
     password: https://support.microsoft.com/office/d088b986-291d-42b8-9564-9c414e2aa040 (issue 52). Say so before
     asking for a password the mailbox refuses whatever it is."""
-    if smtp_host(profile) == FREE_MAIL['outlook.com'] and not saved_servers(profile):  # unless setup signed in there with one
+    if smtp_host(profile) == mailboxes.SENDING[mailboxes.MICROSOFT[0]][0] and not saved_servers(profile):  # unless setup signed in there with one
         raise errors.Oops('Outlook.com, Hotmail and Live mailboxes take only Microsoft\'s own sign-in, not a password or app password, '
                    'so this tool cannot send or read mail there. ' + (USE_THUNDERBIRD if storage.windows() else 'Use an address that takes an app password, such as a new Gmail account.') + or_the_page('Or use the send page; it needs nothing.'))
 
@@ -213,7 +217,7 @@ def smtp_send(profile, items, password=None, sent=lambda item, bounced=False: No
                    'Type it when "send" asks, or set FDB_SMTP_HOST to it.' + or_the_page('No server or app password? Use the send page instead; it needs nothing.'))
     check_sign_in(profile)
     own_host, own_port = own_server('SMTP')
-    port = port_number('SMTP', own_port or (not own_host and saved_servers(profile).get('port')) or ('465' if security('SMTP') == 'ssl' else '587'))
+    port = port_number('SMTP', own_port or (not own_host and (saved_servers(profile).get('port') if saved_servers(profile).get('smtp') else not security('SMTP') and listed(profile)[2])) or ('465' if security('SMTP') == 'ssl' else '587'))
     host, own = smtp_host(profile), own_settings(profile)
     with signed_out(host, port, own) as server:
         server.login(os.environ.get('FDB_SMTP_USER') or own.get('user') or profile['email'], password or os.environ.get('FDB_SMTP_PASS') or '')

@@ -230,11 +230,25 @@ Any email address works, whatever its provider. For each one you choose how the 
 
 The default is only a suggestion. Gmail is the only provider known to work with app passwords so far, but you can try one for any address. The program tests it first. If the test fails, it tells you, keeps whatever worked before, and offers Thunderbird.
 
-For an app password the program needs the provider's mail servers. It knows the big providers, and checks the domain's mail record for others. With your OK it also asks Thunderbird's public list of providers, which is sent only the domain. If nothing finds them, you can type the server names from your provider's help pages, or type `T` to use Thunderbird, which finds them itself.
+For an app password the program needs the provider's mail servers. It knows more than 150 kinds of address, listed below, and checks the domain's mail record for others. With your OK it also asks Thunderbird's public list of providers, which is sent only the domain. If nothing finds them, you can type the server names from your provider's help pages, or type `T` to use Thunderbird, which finds them itself.
+
+The program already knows the servers of these, so you only paste a password. It tells you where to find or make it:
+
+| | Known |
+|---|---|
+| **Free mail** | Gmail, Yahoo, AOL, iCloud, Outlook.com and Hotmail, GMX, mail.com, Zoho, Yandex, Naver, Onet, Seznam |
+| **Paid mail** | Fastmail, mailbox.org, Posteo, Runbox, Hushmail, StartMail, Mailfence |
+| **USA and Canada** | AT&T (and SBC Global, BellSouth), Verizon, Xfinity (Comcast), Cox, Spectrum (Charter), Optimum, EarthLink, CenturyLink, Bell |
+| **UK, Australia, New Zealand** | BT, Sky, Virgin Media, Telstra, Xtra |
+| **Rest of Europe** | T-Online, Vodafone, Orange, Libero, Virgilio, Ziggo, KPN, Swisscom |
+| **Your own domain at** | Google, Microsoft, Zoho, Fastmail, iCloud, IONOS, GoDaddy, Namecheap, Hostinger, Titan, DreamHost, Rackspace, Gandi, OVH, Migadu, Purelymail |
+
+Knowing the servers does not mean that the provider accepts a password from this program. Only the test shows that:
 
 - **Outlook.com, Hotmail, Live and MSN** normally refuse app passwords.
 - Many **Yahoo** accounts no longer offer them.
 - **Proton Mail** lets mail apps in only through its paid Bridge program, which you would add to Thunderbird.
+- **Tuta** and **HEY** let no other mail program in at all, not even Thunderbird. Use another address for your letters.
 
 To change it later, use **Your email addresses** in **Your info and Settings** on the dashboard, or a command prompt in this folder:
 

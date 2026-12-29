@@ -923,6 +923,7 @@ class InboxTests(FdbCase):
         """The app password goes to the reading server, so a name that only contains "smtp" is never rewritten into
         another company's domain: mail.smtp2go.com is not mail.imap2go.com."""
         self.assertEqual(inbound.imap_host({'email': 'avery@gmail.com'}), 'imap.gmail.com')
+        self.assertEqual(inbound.imap_host({'email': 'avery@' + 'gmx.com'}), 'imap.gmx.com', 'its sending server is mail.gmx.com')
         for sending, reading in (('smtp.gmail.com', 'imap.gmail.com'), ('smtp.mail.yahoo.com', 'imap.mail.yahoo.com'), ('smtp.mail.me.com', 'imap.mail.me.com'),
                                  ('mail.example.org', 'mail.example.org'), ('mail.smtp2go.com', 'mail.smtp2go.com'), ('smtp.smtpmail.example', 'imap.smtpmail.example')):
             os.environ['FDB_SMTP_HOST'] = sending

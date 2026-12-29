@@ -88,7 +88,7 @@ export FDB_SMTP_HOST='smtp.example.com'
 export FDB_IMAP_HOST='imap.example.com'
 ```
 
-The program already knows the servers of Yahoo and iCloud, so those two need only the first line.
+The program already knows the servers of the [common providers](../windows/README.md#app-password-or-thunderbird), such as Yahoo, AOL, iCloud, AT&T, Xfinity, GMX and Fastmail. Those need only the first line. For your own domain, give all three.
 
 ### Option C: Your own mail server
 

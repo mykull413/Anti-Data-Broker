@@ -77,6 +77,8 @@ class SendingTests(FdbCase):
     def test_free_mailboxes_are_recognised_and_sending_without_a_known_server_explains_itself(self):
         self.assertEqual(outbound.smtp_host({'email': 'someone@gmail.com'}), 'smtp.gmail.com')
         self.assertEqual(outbound.smtp_host({'email': 'someone@unknown.example.org'}), '')
+        self.assertEqual(outbound.listed({'email': 'someone@' + 'virginmedia.com'}), ('imap.virginmedia.com', 'smtp.virginmedia.com', 465))
+        self.assertEqual(outbound.smtp_host({'email': 'someone@' + 'proton.me'}), '')
         self.person()
         tracker.prepare(self.state, 1)
         with self.assertRaises(errors.Oops) as caught:
