@@ -45,7 +45,7 @@ TOP = 'AntiDataBroker'
 PICK = [('Setup.cmd', 'Setup.cmd'), ('Uninstall.cmd', 'Uninstall.cmd'), ('windows/README.md', 'README.txt'), ('LICENSE', 'LICENSE'),
         ('anti_data_broker.py', 'app/anti_data_broker.py'), ('src/anti_data_broker/', 'app/src/anti_data_broker/')]
 CRLF = ('.cmd', '.txt')  # cmd.exe misreads labels in a batch file with bare LF line ends; Notepad prefers CRLF too
-NEVER = ('state.json', '.dpapi', '.eml', '.lock', 'send.html', 'forms.html', 'dashboard.json')
+NEVER = ('state.json', '.dpapi', '.password', '.eml', '.lock', 'send.html', 'forms.html', 'dashboard.json')
 
 
 def git(*words):

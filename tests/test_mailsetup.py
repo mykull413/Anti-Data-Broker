@@ -167,7 +167,7 @@ class AppPasswordTests(FlowCase):
         self.me(YAHOO)
         self.refuse.add('mail.small-isp.example')
         with mock.patch.dict(os.environ, {'FDB_IMAP_HOST': 'mail.small-isp.example'}):
-            self.assertNotIn('Change the server settings', self.set_up(YAHOO, '1', 'n', SECRET, '3'))
+            self.assertNotIn('Change the server settings', self.set_up(YAHOO, '1', SECRET, '3'))
         self.assertIsNone(self.result)
 
     def test_without_thunderbird_the_servers_can_be_changed_too(self):

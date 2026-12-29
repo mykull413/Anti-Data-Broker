@@ -1488,7 +1488,7 @@ def read_other_addresses(state, profile, sent, mine, seen, domains, out, connect
         secret = mailboxes.password(address)
         if not secret:
             reader['problem'] = ('No saved app password on this computer: run Setup.cmd again to add it.' if storage.windows()
-                                 else 'Other addresses cannot be read on this system.')
+                                 else 'No saved app password on this computer. To add it, run in a terminal: python3 anti_data_broker.py mailbox ' + address)
             continue
         try:
             own = reader.get('own') or {}

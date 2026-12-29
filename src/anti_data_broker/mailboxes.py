@@ -13,11 +13,15 @@ Google runs is read like Gmail), then, if you agree, Thunderbird's public direct
 domain), and last the server name you type."""
 
 import hashlib
+import os
 import re
+import socket
+import struct
 import subprocess
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
+from pathlib import Path
 
 from . import errors, storage
 
@@ -149,14 +153,63 @@ def known(domain):
     return KNOWN.get(domain)
 
 
+def ask_dns(domain, settings=Path('/etc/resolv.conf')):
+    """The same question put straight to the name server this computer uses, where there is no nslookup (most Linux)."""
+    try:
+        servers = re.findall(r'^\s*nameserver\s+(\S+)', settings.read_text(encoding='utf-8', errors='replace'), re.M)
+        name = b''.join(bytes([len(part)]) + part for part in domain.encode('idna').split(b'.')) + b'\0'
+    except (OSError, ValueError):
+        return []
+    for server in servers[:3]:
+        ident = os.urandom(2)
+        try:
+            with socket.socket(socket.AF_INET6 if ':' in server else socket.AF_INET, socket.SOCK_DGRAM) as line:
+                line.settimeout(5)
+                line.connect((server, 53))
+                line.send(ident + struct.pack('>5H', 0x0100, 1, 0, 0, 0) + name + struct.pack('>2H', 15, 1))
+                answer = line.recv(4096)
+            if answer[:2] == ident:
+                return read_dns(answer)
+        except (OSError, ValueError, IndexError, struct.error):
+            continue
+    return []
+
+
+def read_dns(answer):
+    """The mail servers in a name server's answer."""
+    def name(at):
+        parts, after, hops = [], None, 0
+        while answer[at]:
+            if answer[at] >= 0xc0:  # the rest is written elsewhere in the answer
+                after, at, hops = after or at + 2, struct.unpack('>H', answer[at:at + 2])[0] & 0x3fff, hops + 1
+                if hops > 20:
+                    raise ValueError('a name that points to itself')
+                continue
+            parts.append(answer[at + 1:at + 1 + answer[at]].decode('ascii', 'replace'))
+            at += 1 + answer[at]
+        return '.'.join(parts).lower(), after or at + 1
+
+    questions, answers = struct.unpack('>2H', answer[4:8])
+    at, found = 12, []
+    for _ in range(questions):
+        at = name(at)[1] + 4
+    for _ in range(answers):
+        at = name(at)[1]
+        kind, _, _, size = struct.unpack('>2HIH', answer[at:at + 10])
+        if kind == 15:
+            found.append((struct.unpack('>H', answer[at + 10:at + 12])[0], name(at + 12)[0]))
+        at += 10 + size
+    return [server for _, server in sorted(found) if server]
+
+
 def mail_record(domain, run=subprocess.run):
-    """The servers that take this domain's mail, from Windows' own nslookup. An empty list when it cannot tell."""
+    """The servers that take this domain's mail, from nslookup or the name server. An empty list when it cannot tell."""
     try:
         done = run(['nslookup', '-type=mx', domain], capture_output=True, text=True, timeout=20,
                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     except (OSError, subprocess.SubprocessError):
-        return []
-    return [name.strip().rstrip('.').lower() for name in re.findall(r'mail exchanger\s*=\s*(\S+)', done.stdout or '')]
+        return [] if storage.windows() else ask_dns(domain)
+    return [name.strip().rstrip('.').lower() for name in re.findall(r'mail exchanger\s*=\s*(?:\d+\s+)?(\S+)', done.stdout or '')]
 
 
 def by_mail_record(domain, run=subprocess.run):
@@ -209,10 +262,10 @@ def find_servers(address, online=False, run=subprocess.run, fetch=None):
     return dict(directory_servers(domain, fetch) if online else {'imap': '', 'smtp': '', 'port': None}, help='')
 
 
-# --- The app passwords, one encrypted file each, named by a fingerprint of the address --------------------------------
+# --- The app passwords, one file each, named by a fingerprint of the address (how it is kept: winsys.save_secret) -------
 
 def secret_file(address):
-    return storage.home() / 'mailboxes' / (hashlib.sha256(str(address).strip().lower().encode('utf-8')).hexdigest()[:32] + '.dpapi')
+    return storage.home() / 'mailboxes' / (hashlib.sha256(str(address).strip().lower().encode('utf-8')).hexdigest()[:32] + storage.secret_ending())
 
 
 def password(address):
@@ -224,6 +277,7 @@ def save_password(address, text):
     from . import winsys
     file = secret_file(address)
     file.parent.mkdir(parents=True, exist_ok=True)
+    storage.only_you(file.parent, 0o700)
     winsys.save_secret(file, text)
 
 
@@ -231,7 +285,7 @@ def forget_all():
     """Delete every saved password for reading. Returns how many there were."""
     folder = storage.home() / 'mailboxes'
     gone = 0
-    for file in folder.glob('*.dpapi') if folder.is_dir() else []:
+    for file in [*folder.glob('*.dpapi'), *folder.glob('*.password')]:
         file.unlink()
         gone += 1
     return gone

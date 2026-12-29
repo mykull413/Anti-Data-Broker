@@ -261,8 +261,7 @@ def through_thunderbird(main=False):
 
 def take_up_password():
     """An app password saved since this dashboard started is used from now on, without starting it again."""
-    if os.name == 'nt':
-        winsys.with_saved_password()
+    winsys.with_saved_password()
 
 
 def run(command, given, runner=subprocess.run):
@@ -272,11 +271,13 @@ def run(command, given, runner=subprocess.run):
     take_up_password()
     if command == 'send' or command == 'auto' and given.get('send'):
         if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird(main=True):
-            raise errors.Oops('No app password in this dashboard, so it cannot send. Start the dashboard with its shortcut '
-                              'on your desktop, which reads your saved password, or let the daily run send.')
+            raise errors.Oops('No app password in this dashboard, so it cannot send. ' + (
+                              'Start the dashboard with its shortcut on your desktop, which reads your saved password, or let the daily run send.'
+                              if storage.windows() else 'To save one, run in a terminal: python3 anti_data_broker.py mailbox'))
     if command == 'inbox' or command == 'auto' and given.get('inbox'):
         if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird():
-            raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. Start it with its shortcut.')
+            raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. ' + (
+                              'Start it with its shortcut.' if storage.windows() else 'To save one, run in a terminal: python3 anti_data_broker.py mailbox'))
     reply_file = None
     typed = {'input': details_given(given)} if command == 'details' else {'stdin': subprocess.DEVNULL}
     if command == 'reply':
@@ -731,7 +732,7 @@ def mail_panel(state):
         problem = reader.get('problem', '') if how == 'direct' else ''
         if how == 'direct' and address == main and (not os.environ.get('FDB_SMTP_PASS') or state.get('password_for', address) != address):
             problem = 'No app password is saved for it yet.'
-        rows.append({'address': address, 'main': address == main, 'how': how, 'choices': mailboxes.choices(address) if address in own and (storage.windows() or address == main) else [],
+        rows.append({'address': address, 'main': address == main, 'how': how, 'choices': mailboxes.choices(address) if address in own else [],
                      'usual': mailboxes.default_way(address), 'problem': problem, 'read': ago(read) if read else ''})
     return rows
 
@@ -913,7 +914,7 @@ def serve(port=0, open_browser=True):
     print('The dashboard is running on this computer only.' + chr(10) + ('It can send and read mail with your saved app password.' + chr(10)
           if os.environ.get('FDB_SMTP_PASS') else 'It sends and reads mail through Thunderbird.' + chr(10) if through_thunderbird(main=True)
           else 'No app password here: sending and reading mail are off. ' + ('Run Setup.cmd to save one.' if storage.windows()
-                else 'Set FDB_SMTP_PASS first: see linux/README.md.') + chr(10))
+                else 'To save one: python3 anti_data_broker.py mailbox') + chr(10))
           + 'Open: ' + address + chr(10) + 'Close its tab, press Stop on the page, close this window, or press Ctrl+C, to stop it.')
     threading.Thread(target=look_up_daily, daemon=True).start()
     TABS.update(open=0, since=None)
@@ -1104,9 +1105,9 @@ const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
 const el=(tag,props,...kids)=>{const e=document.createElement(tag);Object.assign(e,props||{});for(const k of kids)e.append(k);return e};
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:Object.assign({'X-Key':KEY},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});return r.json()}
 async function restartIt(){try{await api('/api/run',{do:'restart'})}catch(e){}document.body.innerHTML='<p style="padding:28px">The dashboard is restarting with the new version. It opens in a new tab in a few seconds; you can close this one.</p>'}
-async function stopIt(){if(!confirm('Stop the dashboard? The daily run carries on. Open it again from the "Anti Data Broker" shortcut on your desktop.'))return;try{await api('/api/run',{do:'stop'})}catch(e){}document.body.innerHTML='<p style="padding:28px">The dashboard has stopped. You can close this tab, and open it again from the &quot;Anti Data Broker&quot; shortcut on your desktop.</p>'}
+async function stopIt(){if(!confirm('Stop the dashboard? The daily run carries on. Open it again %AGAIN%.'))return;try{await api('/api/run',{do:'stop'})}catch(e){}document.body.innerHTML='<p style="padding:28px">The dashboard has stopped. You can close this tab, and open it again %AGAIN%.</p>'}
 async function load(quiet){
-  let now;try{now=await api('/api/state')}catch(e){$('who').textContent='The dashboard has stopped. Start it again from its shortcut.';return}
+  let now;try{now=await api('/api/state')}catch(e){$('who').textContent='The dashboard has stopped. Start it again %AGAIN%.';return}
   if(quiet&&inUse())return;  // opened or highlighted while this was fetched: the next look draws it
   data=now;
   if(data.update){$('updated').hidden=!data.update.restart}
@@ -1667,7 +1668,7 @@ async function look(){
   if(inUse())return;  // a redraw would wipe the highlight or close the drop-down; one left behind holds it for two minutes
   looking=true;
   try{const now=await api('/api/stamp');if(lost||!data||now.stamp!==data.stamp){lost=false;await load(true)}}
-  catch(e){lost=true;if($('who'))$('who').textContent='The dashboard has stopped. Start it again from its shortcut.'}
+  catch(e){lost=true;if($('who'))$('who').textContent='The dashboard has stopped. Start it again %AGAIN%.'}
   finally{looking=false}
 }
 document.addEventListener('visibilitychange',look);
@@ -1675,5 +1676,5 @@ document.addEventListener('visibilitychange',look);
 function hold(){if(!$('who'))return;const s=new WebSocket('ws://'+location.host+'/api/tab?t='+encodeURIComponent(KEY));s.onclose=()=>setTimeout(hold,2000)}
 hold();
 load();const looker=setInterval(look,5000);
-</script></body></html>'''.replace('%REOPEN%', '; open it again from its desktop shortcut' if storage.windows() else '').replace(
-    '%NODAILY%', 'No daily run is set up. Run Setup.cmd to create one.' if storage.windows() else 'Cron starts the daily run here, if you set it up: change it with crontab -e.').replace('%SETTABLE%', json.dumps(manage.STATUSES)).replace('%MOST_TIMES%', str(winsys.MOST_TIMES)).replace('%LEAST_AGAIN%', str(tracker.LEAST_AGAIN)).replace('%MOST_AGAIN%', str(tracker.MOST_AGAIN))
+</script></body></html>'''.replace('%AGAIN%', 'from its shortcut on your desktop' if storage.windows() else 'with its command in a terminal').replace('%REOPEN%', '; open it again from its desktop shortcut' if storage.windows() else '').replace(
+    '%NODAILY%', 'No daily run is set up. Run Setup.cmd to create one.' if storage.windows() else 'No daily run is set up. To have one, run in a terminal: python3 anti_data_broker.py install').replace('%SETTABLE%', json.dumps(manage.STATUSES)).replace('%MOST_TIMES%', str(winsys.MOST_TIMES)).replace('%LEAST_AGAIN%', str(tracker.LEAST_AGAIN)).replace('%MOST_AGAIN%', str(tracker.MOST_AGAIN))

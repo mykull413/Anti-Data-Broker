@@ -24,9 +24,14 @@ def only_you(path, mode):
 
 
 def windows():
-    """Whether this is Windows. Elsewhere (Linux, experimental) there is no Setup.cmd, saved app password, daily task or
-    Thunderbird add-on: the password comes from FDB_SMTP_PASS and cron starts the daily run. See linux/README.md."""
+    """Whether this is Windows. Elsewhere (Linux, experimental) there is no Setup.cmd or Thunderbird add-on, a saved
+    password is not encrypted (see winsys.save_secret) and cron starts the daily run (cron.py). See linux/README.md."""
     return os.name == 'nt'
+
+
+def secret_ending():
+    """The end of the name of a file with a saved password: each system passes over the other's, which it cannot use."""
+    return '.dpapi' if windows() else '.password'
 
 
 MARKER = 'Setup.cmd'  # the file at the top of an Anti Data Broker folder; the data folder sits beside it

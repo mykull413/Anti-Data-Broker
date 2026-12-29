@@ -1,8 +1,8 @@
-"""Setup on Windows (Setup.cmd runs this with the Python inside the program folder) and the daily run the task starts.
+"""Setup (on Windows, Setup.cmd runs this with the Python inside the program folder) and the daily run the task starts.
 
 Setup: check where the folder sits, clear the download mark, bring over an earlier version's records if asked, your
 details, how each address is reached (an app password, tested and saved encrypted, or Thunderbird and its add-on),
-the daily task and a desktop shortcut."""
+the daily task and a desktop shortcut. On Linux the same, without Thunderbird and the shortcut: install_on_linux."""
 
 import os
 import shutil
@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from . import errors, mailboxes, mailsetup, moving, storage, tbmail, tbridge, updater, winsys
+from . import cron, errors, mailboxes, mailsetup, moving, storage, tbmail, tbridge, updater, winsys
 
 
 def ask(question, default=True):
@@ -36,10 +36,8 @@ def policy_notice():
 def install(limit=None, at=None):
     """The guided setup. Returns 0 when it finished, 1 when it stopped. A daily run already there keeps the times and the
     number of letters you gave it, unless `limit` or `at` say otherwise."""
-    from . import cli  # cli imports this module
     if not storage.windows():
-        print('This setup is for Windows. Here, run: python3 anti_data_broker.py setup   (the steps are in linux/README.md)')
-        return 1
+        return install_on_linux(limit, at)
     top = storage.install_folder() or winsys.launcher().parent
     print('\n  ' + winsys.APP_NAME + '\n  Asks data brokers to delete what they hold about you, and keeps after them until they do.\n'
           '  Everything you type stays on this computer, in ' + str(storage.home()) + '\n\n' + policy_notice())
@@ -52,21 +50,7 @@ def install(limit=None, at=None):
               '\nMove the AntiDataBroker folder somewhere like Documents and run Setup.cmd from there.')
         return 1
     winsys.unblock(top)
-
-    if moving.earlier() and not (storage.home() / 'state.json').exists():
-        print('\nFound records from an earlier version in ' + str(storage.LEGACY_HOME) + '.')
-        if ask('Copy them into this folder and carry on with them?'):
-            try:
-                print(moving.bring_over())
-            except errors.Oops as problem:
-                print(str(problem) + '\nRun Setup again when that is sorted out.')
-                return 1
-
-    heading('1. Your details')
-    print('Best: make a new free Gmail account just for this. It sends the letters and gets the brokers\' replies,\n'
-          'so none of it lands in your own inbox. Your real email addresses go under "other email addresses".')
-    if cli.main(['setup', '--details-only']) != 0 or not storage.load().get('profile'):
-        print('Setup stopped before your details were saved. Run Setup.cmd again.')
+    if not bring_earlier() or not your_details('Setup.cmd'):
         return 1
 
     main = storage.load()['profile']['email']
@@ -121,6 +105,87 @@ def install(limit=None, at=None):
           'To stop the daily run and forget the app password: Setup.cmd remove')
     if ask('Open the dashboard now?'):
         subprocess.Popen(winsys.program('dashboard', windowless=True), cwd=str(winsys.launcher().parent), creationflags=winsys.NO_WINDOW)
+    return 0
+
+
+def bring_earlier():
+    """An earlier version's records, copied in if you say so. False when that went wrong."""
+    if moving.earlier() and not (storage.home() / 'state.json').exists():
+        print('\nFound records from an earlier version in ' + str(storage.LEGACY_HOME) + '.')
+        if ask('Copy them into this folder and carry on with them?'):
+            try:
+                print(moving.bring_over())
+            except errors.Oops as problem:
+                print(str(problem) + '\nRun Setup again when that is sorted out.')
+                return False
+    return True
+
+
+def your_details(again):
+    """The first step. False when you stopped before your details were saved; `again` is what starts setup."""
+    from . import cli  # cli imports this module
+    heading('1. Your details')
+    print('Best: make a new free Gmail account just for this. It sends the letters and gets the brokers\' replies,\n'
+          'so none of it lands in your own inbox. Your real email addresses go under "other email addresses".')
+    if cli.main(['setup', '--details-only']) != 0 or not storage.load().get('profile'):
+        print('Setup stopped before your details were saved. Run ' + again + ' again.')
+        return False
+    return True
+
+
+LINUX_SETUP = 'python3 anti_data_broker.py install'
+
+
+def install_on_linux(limit=None, at=None):
+    """The guided setup on Linux: your details, a password for each address, and the daily run in your crontab."""
+    top = winsys.launcher().parent
+    print('\n  ' + winsys.APP_NAME + '\n  Asks data brokers to delete what they hold about you, and keeps after them until they do.\n'
+          '  Everything you type stays on this computer, in ' + str(storage.home()) + '\n\n' + policy_notice())
+    if hasattr(os, 'geteuid') and os.geteuid() == 0 and not ask('\nYou are running this as root. It is safer as your normal user. Go on as root anyway?', False):
+        return 1
+    if not winsys.can_write(top):
+        print('\nThis folder cannot be written to, and the program keeps your records in it: ' + str(top) + '\nPut it in your home folder and run setup from there.')
+        return 1
+    if not bring_earlier() or not your_details(LINUX_SETUP):
+        return 1
+
+    main = storage.load()['profile']['email']
+    heading('2. The password for your mail')
+    print('Your letters go out from ' + main + ', and brokers reply there. The program signs in by itself, with an app\n'
+          'password: a code you make in your account\'s security settings.')
+    try:
+        mailsetup.set_up(None, main)
+    except errors.Oops as problem:
+        print(problem)
+
+    heading('3. Replies at your other addresses (read only)')
+    other_addresses()
+
+    heading('4. Daily run')
+    had = winsys.daily_run() or {}
+    limit, times = limit or had.get('limit', 40), [at] if at else had.get('times', ['09:00'])
+    print('Every day at ' + ', '.join(times) + ' it writes up to ' + str(limit) + ' new letters, sends them, reads replies and chases late brokers.\n'
+          'The computer has to be on at that time. cron starts it, and logs go to ' + str(storage.home() / 'logs'))
+    if ask('Set up the daily run?', had.get('on', True)):
+        try:
+            winsys.make_task(limit, times)
+            print('Done. To change the time: python3 anti_data_broker.py schedule 18:30   To stop it: python3 anti_data_broker.py schedule off')
+            if not cron.running():
+                print('But cron is not running on this computer. To start it: sudo systemctl enable --now cron   (crond on Fedora and similar)')
+        except errors.Oops as problem:
+            print(problem)
+
+    from . import extension
+    try:
+        extension.write(storage.load())
+    except OSError as problem:
+        print('Could not write the browser button\'s folder (' + str(problem) + '); the dashboard writes it when asked.')
+
+    heading('All set')
+    print('Open the dashboard: python3 anti_data_broker.py dashboard\n'
+          'From another computer: see step 3 in linux/README.md.\n'
+          'If you move this folder later, run  ' + LINUX_SETUP + '  again from its new place.\n'
+          'To stop the daily run and forget the passwords: ' + LINUX_SETUP + ' --remove')
     return 0
 
 
@@ -217,20 +282,23 @@ def remove(ask_first=False):
     top, data = storage.install_folder() or winsys.launcher().parent, storage.home()
     if ask_first:
         print('\n  Uninstall ' + winsys.APP_NAME + ' from ' + str(top) + '\n')
-        if not ask('Stop the daily run and remove the shortcut and saved passwords of this copy?', False):
+        if not ask('Stop the daily run and remove the ' + ('shortcut and ' if storage.windows() else '') + 'saved passwords of this copy?', False):
             print('Nothing was changed.')
             return 1
     if dashboard.stop_running():
         print('Stopped the dashboard.')
-    removed = winsys.remove_tasks()
-    print('Removed the task "' + '", "'.join(removed) + '".' if removed else 'No daily task to remove.')
-    print('Removed the desktop shortcut.' if winsys.remove_shortcut() else 'No desktop shortcut to remove.')
+    if storage.windows():
+        removed = winsys.remove_tasks()
+        print('Removed the task "' + '", "'.join(removed) + '".' if removed else 'No daily task to remove.')
+        print('Removed the desktop shortcut.' if winsys.remove_shortcut() else 'No desktop shortcut to remove.')
+    else:
+        print('Took the daily run out of your crontab.' if cron.remove() else 'No daily run in your crontab.')
     if winsys.secret_file().is_file():
         winsys.secret_file().unlink()
         print('Deleted the saved app password. Also revoke it in your email account\'s security settings.')
     else:
         print('No saved app password.')
-    if tbridge.unregister():
+    if storage.windows() and tbridge.unregister():
         print('Thunderbird no longer starts this program. Remove the Anti Data Broker add-on in Thunderbird\'s Add-ons and Themes too.')
     readers = mailboxes.forget_all()
     if readers:
@@ -241,11 +309,11 @@ def remove(ask_first=False):
         print('\nYour details, requests, letters and the brokers\' replies are in ' + str(data) + '.')
         if ask('Delete them too? This cannot be undone.', False):
             print(delete_data(data))
-            print('\nTo remove the program too, close this window and delete the folder ' + str(top) + '.')
+            print('\nTo remove the program too, ' + ('close this window and ' if storage.windows() else '') + 'delete the folder ' + str(top) + '.')
             return 0
     print('Your details, requests, letters and replies are still in ' + str(data) + '. Delete the folder to remove them too.')
     if ask_first:
-        print('To remove the program too, close this window and delete the folder ' + str(top) + '.')
+        print('To remove the program too, ' + ('close this window and ' if storage.windows() else '') + 'delete the folder ' + str(top) + '.')
     return 0
 
 
@@ -287,7 +355,7 @@ def daily(limit=40):
         words = words[:3]
     write('==== ' + time.strftime('%Y-%m-%dT%H:%M:%S') + '  ' + ' '.join(words))
     if len(words) == 3:
-        write(('No saved app password: run Setup.cmd first.' if storage.windows() else 'No app password: set FDB_SMTP_PASS (see linux/README.md).') + ' Running without sending.')
+        write(('No saved app password: run Setup.cmd first.' if storage.windows() else 'No saved app password: run  python3 anti_data_broker.py mailbox  first.') + ' Running without sending.')
     env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
     try:
         with subprocess.Popen(winsys.program(*words, windowless=True), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,

@@ -2,10 +2,9 @@
 
 import argparse
 import json
-import os
 import sys
 
-from . import commands, dashboard, errors, extension, formfill, history, install, mailsetup, manage, mcp_server, menu, moving, person, registry, replies, report, roster, storage, tbridge, tracker, winsys
+from . import commands, dashboard, errors, extension, formfill, history, install, mailboxes, mailsetup, manage, mcp_server, menu, moving, person, registry, replies, report, roster, storage, tbridge, tracker, winsys
 
 
 # Every command: its name, what it does, and what it takes.
@@ -73,9 +72,9 @@ COMMANDS = [
     ('update', 'bring the lists up to date, and install a newer version from GitHub if there is one; "check" only looks for a newer version; "on" or "off" sets Auto update, "lists-on" or "lists-off" the same for the broker lists', [('switch', dict(nargs='?', default='', choices=['', 'check', 'on', 'off', 'lists-on', 'lists-off']))]),
     ('password', 'is a password of yours in a known leak? only 5 characters of its fingerprint leave your computer', []),
     ('bring-over', 'copy the records of an earlier version into this folder', [('--from', dict(dest='old', default='', help='the earlier data folder (default: ~/.fuck_data_brokers)'))]),
-    ('install', 'Windows: the guided setup Setup.cmd runs', [('--limit', dict(type=int, default=None, help='new letters per run (default 40)')), ('--at', dict(default=None, help='time of the daily run (default 09:00)')), ('--remove', dict(action='store_true', help='stop the daily run, remove the shortcut, forget the app password')),
+    ('install', 'the guided setup (on Windows, Setup.cmd runs it)', [('--limit', dict(type=int, default=None, help='new letters per run (default 40)')), ('--at', dict(default=None, help='time of the daily run (default 09:00)')), ('--remove', dict(action='store_true', help='stop the daily run, remove the shortcut, forget the app password')),
                                                        ('--uninstall', dict(action='store_true', help='as --remove, asking first, and offering to delete your records'))]),
-    ('daily', 'Windows: the scheduled run, with the saved app password, written to the log', [('--limit', dict(type=int, default=40))]),
+    ('daily', 'the scheduled run, with the saved app password, written to the log', [('--limit', dict(type=int, default=40))]),
     ('status', 'where things stand', []), ('more', 'free official steps beyond brokers, for where you live', []), ('mcp', 'run as an MCP server for your AI', []),
 ]
 
@@ -114,11 +113,12 @@ def run_cli(argv=None):
             pass
     if args.command == 'index-lists':
         return commands.do_index_lists()
+    if not args.command:
+        saved_password_here(storage.load())
     if args.command in (None, 'mcp', 'update-list'):
         return menu.menu() if not args.command else mcp_server.mcp_serve() if args.command == 'mcp' else commands.do_update_list(args)
     if args.command == 'dashboard':  # its buttons run commands of their own, and each takes the lock for itself
-        if os.name == 'nt':  # its send and inbox buttons use the saved app password
-            winsys.with_saved_password()
+        winsys.with_saved_password()  # for its send and inbox buttons
         return commands.attempt(lambda: dashboard.serve(args.port, not args.no_browser))
     if args.command == 'install':  # runs setup and the rest itself, each taking the lock as it needs
         if args.uninstall:
@@ -167,8 +167,17 @@ def clicked_on(args):
     return [args.ref] if args.command in UNDOABLE else []
 
 
+def saved_password_here(state):
+    """On Linux these are typed in a terminal and use the saved password; on Windows the dashboard and the daily run take
+    it up. Never the one of an address that sent your letters before."""
+    if not storage.windows() and state.get('password_for', mailboxes.main_address(state)) == mailboxes.main_address(state):
+        winsys.with_saved_password()
+
+
 def run_command(args):
     state = storage.load()
+    if args.command in ('send', 'inbox', 'auto', 'link', 'stranger'):
+        saved_password_here(state)
     kept = history.before(state, clicked_on(args)) if args.command in UNDOABLE else {}
     if args.command not in ('brokers', 'auto') and not (args.command == 'update' and not args.switch):  # these bring the list up to date themselves, and say what came new
         roster.keep_current(state)

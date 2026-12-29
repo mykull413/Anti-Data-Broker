@@ -7,7 +7,6 @@ test fails, it says so and offers Thunderbird.
 `state`: your records, when the caller holds them and saves them itself; None reads and saves them here, with the
 lock held only for the moment of writing, so nothing waits while you look for an app password."""
 
-import os
 import re
 
 from . import errors, inbound, mailboxes, outbound, prompts, storage, tbmail, tbridge, winsys
@@ -44,13 +43,20 @@ def is_main(state, address):
     return address == mailboxes.main_address(look(state))
 
 
+def in_settings_file():
+    """The app password from your settings file, on Linux: it goes before a saved one."""
+    return None if storage.windows() else winsys.set_outside()
+
+
 def saved_password(state, address):
     """The app password saved for this address, or None."""
     if not is_main(state, address):
         return mailboxes.password(address)
+    if in_settings_file():
+        return in_settings_file()
     if look(state).get('password_for', address) != address:  # it belongs to the address that sent before this one
         return None
-    return winsys.read_password() if storage.windows() else os.environ.get('FDB_SMTP_PASS')
+    return winsys.read_password()
 
 
 def choose(state, address):
@@ -120,7 +126,7 @@ def servers(state, address, given=''):
     if need_imap or need_smtp:
         found['asked'] = True
         guess = dict(found, imap=found['imap'] or 'imap.' + domain, smtp=found['smtp'] or 'smtp.' + domain)
-        if wants_own(address, found):  # then every setting is asked for together
+        if wants_own(state, address, found):  # then every setting is asked for together
             return own_settings(state, address, guess)
         print('\nThe program needs the name of your provider\'s mail server. The provider\'s help pages list it: search for its name\n'
               'and "' + ' and '.join(['IMAP'] * need_imap + ['SMTP'] * need_smtp) + ' server". Press Enter to try the name in brackets'
@@ -157,7 +163,7 @@ def ask_security(question, usual):
 
 def ask_certificate(saved):
     """The text of the certificate file you name, or what was saved before."""
-    print('Did you make the server\'s certificate yourself? Then type where its file is, such as D:\\mail.crt.\n'
+    print('Did you make the server\'s certificate yourself? Then type where its file is, such as ' + ('D:\\mail.crt' if storage.windows() else '~/mail.crt') + '.\n'
           + ('Press Enter to keep the one saved now, or type - to stop using it.' if saved else 'If not, or if you are not sure, press Enter.'))
     while True:
         file = typed('Certificate file: ').strip('"')
@@ -193,9 +199,9 @@ def own_settings(state, address, found):
     return dict(found, own=own)
 
 
-def wants_own(address, found):
+def wants_own(state, address, found):
     """Asked about a server that is not one of the big providers', and about any that was given settings of its own before."""
-    return storage.windows() and bool(found.get('own') or not found['help'] and found['imap'] not in mailboxes.SENDING) and yes(
+    return can_change(state, address) and bool(found.get('own') or not found['help'] and found['imap'] not in mailboxes.SENDING) and yes(
         '\nDoes this mail server need settings of its own, such as another port, a sign-in name that is not your email\n'
         'address, or a certificate you made yourself? Most do not.', bool(found.get('own')))
 
@@ -215,12 +221,11 @@ def test(state, address, found, secret):
 
 
 def keep(state, address, found, secret):
-    """The test passed: save the password (encrypted; on Windows only), the servers and the choice."""
+    """The test passed: save the password, the servers and the choice."""
     main, own = is_main(state, address), found.get('own') or {}
-    if not storage.windows():
-        os.environ['FDB_SMTP_PASS'] = secret  # for this run alone: it is written nowhere
-    elif main:
-        winsys.save_password(secret)
+    if main:
+        if secret != in_settings_file():  # that one is there already
+            winsys.save_password(secret)
     else:
         mailboxes.save_password(address, secret)
 
@@ -249,15 +254,13 @@ def app_password(state, address, server=''):
     """Set an address up with an app password: the servers, the password, a test, and Thunderbird when it fails.
     Returns 'direct', 'thunderbird' (you chose it instead), or None: left as it was."""
     main = is_main(state, address)
-    if not main and not storage.windows():
-        raise errors.Oops('On this system only the address your letters go out from can be read, not your other addresses.')
     print('\nAn app password is a code you make in your email account\'s security settings, just for this program. It is not\n'
           'your normal password. Gmail is the only provider known to work so far, but you can try one for any address.')
     found = servers(state, address, server)
     if found and not found.get('asked'):
-        found = own_settings(state, address, found) if wants_own(address, found) else dict(found, own={})
+        found = own_settings(state, address, found) if wants_own(state, address, found) else dict(found, own={})
     secret = saved_password(state, address) if found else None
-    if secret and storage.windows() and yes('An app password is already saved for ' + address + '. Replace it?', False):
+    if secret and secret != in_settings_file() and yes('An app password is already saved for ' + address + '. Replace it?', False):
         secret = None
     tried = ''
     while found:
@@ -268,7 +271,8 @@ def app_password(state, address, server=''):
                 print(mailboxes.ASK_PROVIDER if not found.get('own') else 'Use the password of your mailbox on that server, or an app password if it has them.')
             print('Paste it below (right-click pastes). Nothing shows as you type; that is normal. It is saved encrypted, so only\n'
                   'your Windows account on this PC can read it. No app password? Just press Enter.' if storage.windows() else
-                  'Paste it below. Nothing shows as you type; that is normal. It is only tested now, not saved.')
+                  'Paste it below. Nothing shows as you type; that is normal. It is saved in a file that only your user account can\n'
+                  'open, but not encrypted. No app password? Just press Enter.')
             secret = winsys.without_gaps(typed('App password for ' + address + (' (Enter for the one you just tried)' if tried else '') + ': ', secret=True)) or tried
         if secret:
             print('Testing it: signing in to ' + found['imap'] + (' and ' + found['smtp'] if main else '') + '. Nothing is sent or changed...')
@@ -279,8 +283,8 @@ def app_password(state, address, server=''):
             else:
                 keep(state, address, found, secret)
                 print('It works. ' + address + (' sends and reads with its app password.' if main else ' is read with its app password. Nothing is ever sent from it.'))
-                if not storage.windows():
-                    print('For the daily run, put it in your settings file as FDB_SMTP_PASS: see linux/README.md.')
+                if main and in_settings_file() and secret != in_settings_file():
+                    print('But the FDB_SMTP_PASS line in your settings file is used before it. Take that line out, so that the new one counts.')
                 return 'direct'
             tried, secret = secret, None
         else:
@@ -370,8 +374,5 @@ def follow_up():
     """After "setup" on its own: how to reach each new address."""
     new, NEW[:] = list(NEW), []
     for address in new:
-        if not storage.windows() and not is_main(None, address):
-            print('\n' + address + ' goes in your letters, but replies sent to it are not read: on this system only ' + mailboxes.main_address(look(None)) + ' is.')
-            continue
         if (set_up(None, address) if is_main(None, address) else offer(None, address)) == 'thunderbird':
             thunderbird_steps(None, address)

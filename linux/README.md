@@ -2,25 +2,24 @@
 
 This guide sets up Anti Data Broker on a Linux computer or a server without a screen.
 
-The program is made for Windows. On Linux it runs from the command line, with the same dashboard in your browser. Every change is tested on both, but there is no installer, and [a few parts are Windows only](#what-is-different-from-windows).
+The program is made for Windows. On Linux you install and update it from the command line, and it has the same dashboard in your browser. Every change is tested on both, but [a few parts are Windows only](#what-is-different-from-windows).
 
 - [Before you start](#before-you-start)
-- [Step 1: Install it](#step-1-install-it), or [move over from f*ck data brokers](#coming-from-fck-data-brokers)
-- [Step 2: Set up your email](#step-2-set-up-your-email): Gmail, another provider, or your own mail server
-- [Step 3: Send your first letters](#step-3-send-your-first-letters)
-- [Step 4: Let it run every day](#step-4-let-it-run-every-day)
-- [Step 5: Open the dashboard](#step-5-open-the-dashboard): on the same computer, or from another one with SSH
+- [Step 1: Set it up](#step-1-set-it-up), also if you are [coming from f*ck data brokers](#coming-from-fck-data-brokers)
+- [Step 2: Send your first letters](#step-2-send-your-first-letters)
+- [Step 3: Open the dashboard](#step-3-open-the-dashboard): on the same computer, or from another one with SSH
+- [The daily run](#the-daily-run) and [your email settings](#your-email-settings)
 - [Forms](#forms), [useful commands](#useful-commands), [problems](#if-something-goes-wrong), [updating](#updating) and [removing it](#removing-it)
 
 ## Before you start
 
-**Pick your setup.** Steps 1 to 4 are the same for everyone. Only the way you open the dashboard is different:
+**Pick your setup.** Steps 1 and 2 are the same for everyone. Only the way you open the dashboard is different:
 
 | Your setup | How you open the dashboard |
 |---|---|
 | A Linux computer with a desktop | In its own browser: [option A](#option-a-on-the-same-computer) |
 | A server or small computer without a screen | In the browser of your everyday computer, through SSH: [option B](#option-b-from-another-computer-with-ssh) |
-| No dashboard at all | Skip step 5. Everything except filling in forms works from the command line |
+| No dashboard at all | Skip step 3. Everything except filling in forms works from the command line |
 
 **You need:**
 
@@ -28,124 +27,55 @@ The program is made for Windows. On Linux it runs from the command line, with th
 - `git`, and `cron` for the daily run. On Debian or Ubuntu: `sudo apt install git cron`
 - An email address for the letters. **A new Gmail account made just for this is the easiest choice**, and it keeps the replies out of your own inbox.
 
-Outlook.com, Hotmail and Live addresses don't work on Linux. Microsoft wants its own sign-in window, which this program only gets through its Windows add-on.
+Outlook.com, Hotmail and Live addresses don't work on Linux. Microsoft wants its own sign-in window, which this program only gets through its Windows add-on. The same goes for Yahoo accounts that no longer offer app passwords.
 
-## Step 1: Install it
+## Step 1: Set it up
 
 Run these as your normal user, not as root:
 
 ```sh
 git clone https://github.com/mykull413/Anti-Data-Broker.git ~/Anti-Data-Broker
 cd ~/Anti-Data-Broker
-python3 anti_data_broker.py setup
+python3 anti_data_broker.py install
 ```
 
-Setup asks for your name, your email addresses and where you live. Press Enter to skip anything marked optional.
+Setup asks you everything in four steps:
 
-At the end it asks for an app password, a special password made just for this program. If you don't have one yet, **press Enter to skip it**. Step 2 shows how to make one.
+1. **Your details:** your name, your email addresses and where you live. Press Enter to skip anything marked optional.
+2. **The password for your mail:** the program signs in to the address that sends your letters. It wants an app password, a code made just for this program. For Gmail, turn on [2-Step Verification](https://myaccount.google.com/signinoptions/twosv), then [make an app password](https://myaccount.google.com/apppasswords). For other providers it says where to look. It tests the password, and **sends nothing**.
+3. **Your other addresses:** brokers often write to the address they already know. The program can read those too, each with its own password. It only looks: it never sends, moves, deletes or marks anything there.
+4. **The daily run:** say yes, and `cron` starts it every day at 9:00.
 
-Your details and letters are kept in `~/Anti-Data-Broker/data`, which only your user account can open.
-
-### Coming from f*ck data brokers?
-
-You can bring your requests and replies with you, so nobody is written to twice. Turn off the old program's schedule first. Then clone as above, but run this **instead of** `setup`:
-
-```sh
-cd ~/Anti-Data-Broker
-python3 anti_data_broker.py bring-over
-```
-
-It copies everything from `~/.fuck_data_brokers` and leaves the old folder as a backup. If yours is somewhere else, add `--from` and its path. A password you saved in the old program isn't copied, so go on with step 2.
-
-## Step 2: Set up your email
-
-First make a settings file that only you can read, and open it:
+No app password yet? Press Enter to skip it, and run this when you have one, with your own address:
 
 ```sh
-install -m 600 /dev/null ~/Anti-Data-Broker/data/settings
-nano ~/Anti-Data-Broker/data/settings
-```
-
-Then fill it in with **one** of the three options below. In `nano`, save with Ctrl+O and Enter, and close with Ctrl+X.
-
-### Option A: Gmail
-
-1. Turn on 2-Step Verification: https://myaccount.google.com/signinoptions/twosv
-2. Make an app password: https://myaccount.google.com/apppasswords
-3. Put this one line in the settings file, with your own 16 letters between the quotes, without spaces:
-
-```sh
-export FDB_SMTP_PASS='your app password'
-```
-
-### Option B: Another provider
-
-Look for "app password" in your account's security settings. Some providers take your normal password instead. Their help pages also list their mail servers, called SMTP (sending) and IMAP (reading):
-
-```sh
-export FDB_SMTP_PASS='your app password'
-export FDB_SMTP_HOST='smtp.example.com'
-export FDB_IMAP_HOST='imap.example.com'
-```
-
-The program already knows the servers of the [common providers](../windows/README.md#app-password-or-thunderbird), such as Yahoo, AOL, iCloud, AT&T, Xfinity, GMX and Fastmail. Those need only the first line. For your own domain, give all three.
-
-### Option C: Your own mail server
-
-Start with your server's name and the password of your mailbox:
-
-```sh
-export FDB_SMTP_PASS='your mailbox password'
-export FDB_SMTP_HOST='mail.example.org'
-export FDB_IMAP_HOST='mail.example.org'
-```
-
-Many servers need nothing else. Add a line for anything that is different on yours:
-
-| Setting | What it is | If you leave it out |
-|---|---|---|
-| `FDB_SMTP_PORT` | Port for sending | 587 |
-| `FDB_IMAP_PORT` | Port for reading | 993 |
-| `FDB_SMTP_SECURITY` | `starttls` or `ssl` for sending | `starttls`, or `ssl` on port 465 |
-| `FDB_IMAP_SECURITY` | `starttls` or `ssl` for reading | `ssl` |
-| `FDB_SMTP_USER` | Sign-in name, if it isn't your email address | Your email address |
-| `FDB_IMAP_USER`, `FDB_IMAP_PASS` | A different sign-in for reading | The same as for sending |
-| `FDB_MAIL_CA_FILE` | Your server's certificate file (PEM), if you made it yourself | Only certificates Linux already trusts |
-
-For example, a server that reads on port 143 with STARTTLS and has a home-made certificate also needs:
-
-```sh
-export FDB_IMAP_PORT='143'
-export FDB_IMAP_SECURITY='starttls'
-export FDB_MAIL_CA_FILE="$HOME/mail-cert.pem"
-```
-
-- The certificate has to be for the server name you use here.
-- Mail is always encrypted. A server without encryption or without a password doesn't work.
-- These are the same names as in f*ck data brokers, so mail server settings made for it work here too.
-- Proton Mail needs its paid Bridge program. It should work with these settings, but nobody has tried it with this program yet.
-
-### Test it
-
-This signs in to your mailbox and leaves again. **It sends nothing.** Use your own address:
-
-```sh
-cd ~/Anti-Data-Broker
-. data/settings
 python3 anti_data_broker.py mailbox you@example.com
 ```
 
-You are ready when it says **It works**.
+You can run `install` again at any time. It keeps what you had.
 
-> **About the settings file:** the password in it is not encrypted. Anyone who can sign in as you, or as root, can read it. That is another good reason to use an email address made just for this.
+Everything is kept in `~/Anti-Data-Broker/data`, which only your user account can open.
 
-## Step 3: Send your first letters
+> **About saved passwords:** on Linux they are not encrypted. Each is in a file that only your user account can open, but anyone who can sign in as you, or as root, can read it. The daily run has to read them with nobody there, so a key would have to lie right beside them. That is a good reason to use app passwords and an address made just for this. If you don't want a password for your own mailbox on this computer, say no when setup asks about it.
+
+### Coming from f*ck data brokers?
+
+You can bring your requests and replies with you, so nobody is written to twice. Turn off the old program's schedule first. Then set it up as above. Setup finds `~/.fuck_data_brokers`, asks if it may copy it, and leaves the old folder as a backup.
+
+If yours is somewhere else, run this before `install`, with your own path:
+
+```sh
+python3 anti_data_broker.py bring-over --from /path/to/the/old/folder
+```
+
+A password you saved in the old program isn't copied, so setup asks for it.
+
+## Step 2: Send your first letters
 
 Start with five, so you can see how it goes:
 
 ```sh
 cd ~/Anti-Data-Broker
-. data/settings
 python3 anti_data_broker.py brokers
 python3 anti_data_broker.py letters --limit 5
 ```
@@ -162,30 +92,7 @@ Replies can take minutes or weeks. To read them now:
 python3 anti_data_broker.py inbox
 ```
 
-The line `. data/settings` loads your password. You need it once in every new terminal window, before you send or read mail.
-
-## Step 4: Let it run every day
-
-The daily run writes new letters, sends them, reads the replies and reminds brokers that are late. Open your schedule:
-
-```sh
-crontab -e
-```
-
-Add this line at the bottom, then save:
-
-```
-5 9 * * * . $HOME/Anti-Data-Broker/data/settings; cd $HOME/Anti-Data-Broker && python3 anti_data_broker.py daily --limit 40 >/dev/null 2>&1
-```
-
-- **When:** `5 9` means 9:05 in the morning. `30 18` would be 6:30 in the evening.
-- **How many:** `--limit 40` is the most new letters for each run. With a new email account, start with 10 or 20.
-- **What it did:** each day has its own log in `data/logs`. The dashboard shows it too.
-- **Stop it:** remove the line again with `crontab -e`.
-
-The computer has to be on at that time.
-
-## Step 5: Open the dashboard
+## Step 3: Open the dashboard
 
 The dashboard is a page in your browser. It shows every request and has a button for most commands.
 
@@ -193,7 +100,6 @@ The dashboard is a page in your browser. It shows every request and has a button
 
 ```sh
 cd ~/Anti-Data-Broker
-. data/settings
 python3 anti_data_broker.py dashboard
 ```
 
@@ -221,7 +127,7 @@ The second command shows the server's address.
 **2. Start the dashboard.** Run this on your own computer, as one line:
 
 ```sh
-ssh -t -L 8123:127.0.0.1:8123 you@your-server '. ~/Anti-Data-Broker/data/settings; cd ~/Anti-Data-Broker && python3 anti_data_broker.py dashboard --port 8123 --no-browser'
+ssh -t -L 8123:127.0.0.1:8123 you@your-server 'cd ~/Anti-Data-Broker && python3 anti_data_broker.py dashboard --port 8123 --no-browser'
 ```
 
 **3. Open the address it prints** in the browser on your own computer. It looks like this, with a different key each time:
@@ -240,7 +146,7 @@ Host databroker
     User you
     LocalForward 8123 127.0.0.1:8123
     RequestTTY yes
-    RemoteCommand . ~/Anti-Data-Broker/data/settings; cd ~/Anti-Data-Broker && python3 anti_data_broker.py dashboard --port 8123 --no-browser
+    RemoteCommand cd ~/Anti-Data-Broker && python3 anti_data_broker.py dashboard --port 8123 --no-browser
 ```
 
 From then on, this is all you type:
@@ -268,6 +174,74 @@ Get-Content $env:USERPROFILE\.ssh\id_ed25519.pub | ssh you@your-server "mkdir -p
 ```
 
 > **Keep the dashboard off the internet.** Don't open port 8123 in your firewall or router, and don't put the dashboard behind a public web server. It shows your personal details and can send mail as you. SSH is all you need. Away from home, connect to your own VPN first.
+
+## The daily run
+
+The daily run writes new letters, sends them, reads the replies and reminds brokers that are late. Setup adds it to your `crontab`. Change it in the dashboard, under **Your info and Settings**, or here:
+
+```sh
+python3 anti_data_broker.py schedule 18:30
+python3 anti_data_broker.py schedule 09:00,18:30 20
+python3 anti_data_broker.py schedule off
+python3 anti_data_broker.py schedule on
+```
+
+- **How many:** the limit is the most new letters for each run, 40 unless you change it. With a new email account, start with 10 or 20.
+- **What it did:** each day has its own log in `data/logs`. The dashboard shows it too.
+- **The computer has to be on at that time.** A run that was missed is not made up for, but the next one carries on where things were.
+- Your other lines in the crontab stay as they are. A line you added yourself from an earlier version of this guide is taken over.
+
+## Your email settings
+
+This lists your addresses and how each is reached:
+
+```sh
+python3 anti_data_broker.py mailbox
+```
+
+- `mailbox you@example.com` gives an address its password, or replaces it.
+- `mailbox you@example.com none` stops reading one of your other addresses.
+
+### Your own mail server
+
+When setup doesn't know your mail server, it asks for its name, and whether it needs settings of its own: ports, encryption, a sign-in name that is not your email address, or a certificate you made yourself. When a test fails, you can change those settings and try again.
+
+- A certificate has to be for the server name you use.
+- Mail is always encrypted. A server without encryption or without a password doesn't work.
+- Proton Mail needs its paid Bridge program. It should work with these settings, but nobody has tried it with this program yet.
+
+### A settings file instead (optional)
+
+If you would rather keep the settings of the address that sends your letters in a file, as in f*ck data brokers, that works too. The names are the same. What is in the file goes before what setup saved.
+
+```sh
+install -m 600 /dev/null ~/Anti-Data-Broker/data/settings
+nano ~/Anti-Data-Broker/data/settings
+```
+
+```sh
+export FDB_SMTP_PASS='your app password'
+export FDB_SMTP_HOST='mail.example.org'
+export FDB_IMAP_HOST='mail.example.org'
+```
+
+The [common providers](../windows/README.md#app-password-or-thunderbird) need only the first line. Add a line for anything that is different on your server:
+
+| Setting | What it is | If you leave it out |
+|---|---|---|
+| `FDB_SMTP_PORT` | Port for sending | 587 |
+| `FDB_IMAP_PORT` | Port for reading | 993 |
+| `FDB_SMTP_SECURITY` | `starttls` or `ssl` for sending | `starttls`, or `ssl` on port 465 |
+| `FDB_IMAP_SECURITY` | `starttls` or `ssl` for reading | `ssl` |
+| `FDB_SMTP_USER` | Sign-in name, if it isn't your email address | Your email address |
+| `FDB_IMAP_USER`, `FDB_IMAP_PASS` | A different sign-in for reading | The same as for sending |
+| `FDB_MAIL_CA_FILE` | Your server's certificate file (PEM), if you made it yourself | Only certificates Linux already trusts |
+
+The daily run reads this file by itself. In a terminal, load it first, once in every new window:
+
+```sh
+. ~/Anti-Data-Broker/data/settings
+```
 
 ## Forms
 
@@ -326,17 +300,19 @@ Run them in `~/Anti-Data-Broker`, each starting with `python3 anti_data_broker.p
 | `chase` | Writes reminders to brokers that are late |
 | `find NAME` | Looks up a broker by name |
 | `setup` | Changes your details |
+| `mailbox` | Shows how each of your addresses is reached |
+| `schedule 18:30` | Changes when the daily run starts |
 | `--help` | Lists every command |
 
 ## If something goes wrong
 
 | What you see | What to do |
 |---|---|
-| `No app password` or a question for it | Run `. data/settings` first, in the same terminal |
-| The password is refused | Use an app password, not your normal one, and type it without spaces |
-| `its certificate could not be checked` | Set `FDB_MAIL_CA_FILE`, and use the server name the certificate is for ([option C](#option-c-your-own-mail-server)) |
+| `No app password` or a question for it | Save one: `python3 anti_data_broker.py mailbox you@example.com`. If you use a settings file, load it first |
+| The password is refused | Use an app password, not your normal one |
+| `its certificate could not be checked` | Give setup the certificate file, and use the server name the certificate is for ([your own mail server](#your-own-mail-server)) |
 | `Another run of this tool is still working` | The daily run is busy. Try again in a few minutes |
-| The daily run does nothing | Look in `data/logs`. If there is no log for today, check the line in `crontab -e`, and that cron is running: `systemctl status cron` (`crond` on Fedora and similar) |
+| The daily run does nothing | Look in `data/logs`. If there is no log for today, run `install` again, and check that cron is running: `systemctl status cron` (`crond` on Fedora and similar) |
 | The dashboard page doesn't open over SSH | Keep the terminal open, use the whole address with its key, and keep 8123 the same in every place |
 | `The dashboard is already running` | Close its other tab, wait half a minute, then start it again |
 | `Address already in use` | Another program uses port 8123. Pick another number, such as 8124, and change it everywhere in the command |
@@ -353,16 +329,21 @@ Your details and letters stay as they are. The broker lists update by themselves
 
 ## Removing it
 
-1. Remove the line from `crontab -e`.
+1. Stop the daily run and delete the saved passwords:
+
+   ```sh
+   cd ~/Anti-Data-Broker && python3 anti_data_broker.py install --remove
+   ```
+
 2. Delete `~/Anti-Data-Broker`. Its `data` folder holds all your records, so copy that first if you want to keep them.
-3. Delete the app password in your email account.
+3. Delete the app passwords in your email accounts.
 
 ## What is different from Windows
 
 | | Windows | Linux |
 |---|---|---|
-| Installing and updating | Setup.cmd, and a button in the dashboard | `git` |
-| App password | Saved encrypted | In your settings file, not encrypted |
-| Daily run | Windows' own scheduler, changed in the dashboard | `cron`, changed with `crontab -e` |
-| Thunderbird add-on | Yes | No |
-| Replies to your *other* email addresses | Read | Not read. They are still listed in your letters |
+| Installing and updating | Setup.cmd, and a button in the dashboard | `git` and a setup command |
+| Saved passwords | Encrypted | In files only you can open, not encrypted |
+| Daily run | Windows' own scheduler, which makes up for a missed run | `cron`, which doesn't |
+| Changing an email password from the dashboard | Opens a window for it | Shows the command to type in a terminal |
+| Thunderbird add-on, for Outlook.com and others without app passwords | Yes | No |

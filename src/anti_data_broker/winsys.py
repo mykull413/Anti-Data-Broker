@@ -1,6 +1,7 @@
 """The Windows side, in plain Python: the saved app password, the daily task, the desktop shortcut, and the checks on
 where the program folder sits. It runs on the Python inside the program folder, so nothing here needs PowerShell
-scripts (which school and work PCs often block) or anything installed."""
+scripts (which school and work PCs often block) or anything installed.
+Linux shares the saved passwords, kept in private files there, and the daily run, which cron.py sets."""
 
 import ctypes
 import os
@@ -13,7 +14,7 @@ import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from . import errors, storage
+from . import cron, errors, storage
 
 APP_NAME = 'Anti Data Broker'
 TASK_NAME = APP_NAME + ' (daily)'
@@ -54,14 +55,18 @@ def unprotect(saved):
 
 
 def secret_file():
-    return storage.home() / storage.SECRET_NAME
+    return storage.home() / (storage.SECRET_NAME if storage.windows() else 'app' + storage.secret_ending())
 
 
 def read_secret(file):
     """A saved password, or None when there is none (or it cannot be read on this account)."""
-    if os.name != 'nt' or not file.is_file():
+    if not file.is_file():
         return None
     try:
+        if not storage.windows():
+            return file.read_text(encoding='utf-8').rstrip('\n') or None
+        if os.name != 'nt':
+            return None
         return unprotect(file.read_text(encoding='ascii')) or None
     except (OSError, ValueError):
         return None
@@ -75,6 +80,15 @@ def without_gaps(text):
 
 
 def save_secret(file, text):
+    """Encrypted on Windows. Linux has nothing of the kind that also works for cron on a computer without a screen, and a
+    key kept beside the password would hide nothing: there it is a file that only your own account can open."""
+    if not storage.windows():
+        new = file.with_name(file.name + '.new')
+        new.unlink(missing_ok=True)
+        with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w', encoding='utf-8') as out:  # private before anything is in it
+            out.write(without_gaps(text) + '\n')
+        os.replace(new, file)
+        return
     file.write_text(protect(without_gaps(text)), encoding='ascii')
     storage.only_you(file, 0o600)
 
@@ -89,6 +103,12 @@ def save_password(text):
 
 
 LOADED = None  # the saved password this process put in its environment, if it did
+
+
+def set_outside():
+    """The app password set in the environment by you (on Linux: from your settings file), not by this program, or None."""
+    given = os.environ.get('FDB_SMTP_PASS')
+    return given if given and given != LOADED else None
 
 
 def with_saved_password():
@@ -255,6 +275,8 @@ def task_name_for():
 def make_task(limit=40, times=('09:00',), on=True):
     """Create (or replace) this copy's daily task. It runs this program windowless: `daily` sends, reads and logs.
     Returns the task's name."""
+    if not storage.windows():
+        return cron.make(limit, times, on)
     name = task_name_for()
     for old in my_tasks():
         if old in OLD_TASK_NAMES:  # this folder's task from before the rename
@@ -277,6 +299,8 @@ def make_task(limit=40, times=('09:00',), on=True):
 def daily_run():
     """When this copy's daily task starts, how many new letters each run writes, and whether it is switched on:
     {'times': ['09:00'], 'limit': 40, 'on': True}. None without one."""
+    if not storage.windows():
+        return cron.daily_run()
     for name in my_tasks() if os.name == 'nt' else []:
         xml = schtasks('/Query', '/TN', name, '/XML').stdout or ''
         times, limit = sorted(set(re.findall(r'<StartBoundary>[^<T]*T(\d\d:\d\d)', xml))), re.search(r'--limit (\d+)', xml)
