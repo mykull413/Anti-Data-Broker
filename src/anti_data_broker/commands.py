@@ -9,7 +9,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, mailsetup, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbmail, tbridge, tracker, updater, winsys
+from . import VERSION, addresses, clock, errors, formcheck, formwatch, history, inbound, keep, laws, mailboxes, mailopen, mailsetup, outbound, pages, person, prompts, records, registry, replies, roster, storage, tbmail, tbridge, tracker, updater, winsys
 
 
 def pick_place(default, guess=''):
@@ -586,6 +586,16 @@ def do_reask(state, days=None):
     print('A broker that deleted your data, or said it has none, is asked again ' + str(now) + ' days after you last asked, in case it bought your data again: by a new letter, or by its form where it takes no email. '
           + ('Due now: ' + str(due) + '. They go with the next runs, within the most new letters per run; forms go on your Forms list.' if due else 'None is due now.')
           + ('' if days is not None else ' Run "reask" with a number of days to change it.'))
+
+
+def do_openmail(state, program=''):
+    """Choose what opens your saved emails. Nothing given: say what does now and what there is to pick from."""
+    if program:
+        mailopen.choose(state, program)
+    now, there = mailopen.chosen(state), mailopen.choices()
+    print('Your saved emails open in: ' + dict(there)[now] + '.')
+    if not program:
+        print('\nTo change it, run "openmail" with one of these:\n' + '\n'.join('  ' + ident + '  ' + name for ident, name in there))
 
 
 def do_registered(state, switch=None):

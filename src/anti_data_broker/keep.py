@@ -13,7 +13,7 @@ import hashlib
 import re
 import time
 
-from . import addresses, clock, errors, inbound, storage, winsys
+from . import addresses, clock, errors, inbound, mailopen, storage
 
 FOLDER = 'replies'
 NOT_ACTED_ON = ('stranger', 'unconfirmed')  # what a reply is listed as when it was read and changed nothing
@@ -175,11 +175,10 @@ def sent_to(state, ref, name):
         return ''
 
 
-def open_saved(state, ref, name):
-    """Open a saved letter or reply in the program Windows uses for it (your mail program, for .eml)."""
+def open_saved(state, ref, name, in_program=False):
+    """Open a saved letter or reply in your mail program, or hand it to the dashboard's reader (mailopen.open_file)."""
     path = path_of(state, ref, name)
     try:
-        winsys.open_in_front(path)  # Windows only: the file's own program, as a double-click opens it
-    except (AttributeError, OSError) as problem:
+        return mailopen.open_file(state, path, in_program)
+    except OSError as problem:
         raise errors.Oops('Could not open it (' + str(problem)[:120] + '). The file is ' + str(path)) from None
-    return 'Opened ' + name + '.'

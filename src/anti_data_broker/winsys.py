@@ -290,11 +290,58 @@ def remove_tasks():
 
 # --- The desktop shortcut -------------------------------------------------------------------------------------------
 
-def program_for(ending):
-    """The file of the program that opens files with this ending (.eml: your mail program), or ''."""
+PROGRAM_FILE, PROGRAM_NAME, FILE_KIND = 2, 4, 20  # what Windows is asked about a kind of file
+
+
+def opens(kind, what):
+    """What Windows says about the program for a kind of file (".eml", or its name in the registry, "ThunderbirdEML"), or ''."""
     text, size = ctypes.create_unicode_buffer(1024), ctypes.c_uint32(1024)
-    failed = ctypes.WinDLL('shlwapi').AssocQueryStringW(0, 2, ctypes.c_wchar_p(ending), None, text, ctypes.byref(size))  # 2: the program's file
+    failed = ctypes.WinDLL('shlwapi').AssocQueryStringW(0x400, what, ctypes.c_wchar_p(kind), None, text, ctypes.byref(size))  # 0x400: an unknown kind has none
     return '' if failed else text.value
+
+
+def mail_programs():
+    """(the kind of file .eml is now or '', {kind: name} of every mail program that opens saved emails)."""
+    import winreg
+
+    def values(root, path):
+        try:
+            with winreg.OpenKey(root, path) as key:
+                return [winreg.EnumValue(key, n)[:2] for n in range(winreg.QueryInfoKey(key)[1])]
+        except OSError:
+            return []
+
+    def folders(root, path):
+        try:
+            with winreg.OpenKey(root, path) as key:
+                return [winreg.EnumKey(key, n) for n in range(winreg.QueryInfoKey(key)[0])]
+        except OSError:
+            return []
+    first = opens('.eml', FILE_KIND)
+    kinds = [first, *(name for name, _ in values(winreg.HKEY_CLASSES_ROOT, r'.eml\OpenWithProgids'))]
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for mail in folders(root, r'Software\Clients\Mail'):
+            kinds += [kind for ending, kind in values(root, 'Software\\Clients\\Mail\\' + mail + r'\Capabilities\FileAssociations') if ending.lower() == '.eml']
+    names = {}
+    for kind in kinds:
+        name = opens(kind, PROGRAM_NAME) if kind else ''
+        if name and (kind == first or name not in names.values()):
+            names[kind] = name
+    return (first if first in names else ''), names
+
+
+class ShellExecute(ctypes.Structure):
+    _fields_ = [('size', ctypes.c_uint32), ('mask', ctypes.c_ulong), ('window', ctypes.c_void_p), ('verb', ctypes.c_wchar_p), ('file', ctypes.c_wchar_p),
+                ('parameters', ctypes.c_wchar_p), ('folder', ctypes.c_wchar_p), ('show', ctypes.c_int), ('instance', ctypes.c_void_p), ('id_list', ctypes.c_void_p),
+                ('kind', ctypes.c_wchar_p), ('kind_key', ctypes.c_void_p), ('hot_key', ctypes.c_uint32), ('icon', ctypes.c_void_p), ('process', ctypes.c_void_p)]
+
+
+def open_as(path, kind):
+    """Open a file as a double-click would if it were of this kind: in that kind's program, whichever is the default."""
+    asked = ShellExecute(mask=0x1 | 0x100 | 0x400, file=os.path.abspath(path), show=1, kind=kind)  # by kind; waits until it is handed over; no error box
+    asked.size = ctypes.sizeof(asked)
+    if not ctypes.WinDLL('shell32', use_last_error=True).ShellExecuteExW(ctypes.byref(asked)):
+        raise ctypes.WinError(ctypes.get_last_error())
 
 
 def windows_of(program_file):
@@ -334,14 +381,14 @@ def bring_forward(window):
     user.SetForegroundWindow(window)  # the keyboard too, where Windows allows it
 
 
-def open_in_front(path, wait=15):
-    """Open a file in its own program, as a double-click does, and bring the window it opens in front of your browser."""
+def open_in_front(path, kind, wait=15):
+    """Open a file in the program for this kind of file (see mail_programs), and bring the window it opens in front of your browser."""
     try:
-        opener = program_for(os.path.splitext(str(path))[1])
+        opener = opens(kind, PROGRAM_FILE)
         before = windows_of(opener) if opener else None
     except (AttributeError, OSError):
         before = None
-    os.startfile(str(path))
+    open_as(path, kind)
 
     def watch():
         until = time.monotonic() + wait  # a mail program that was closed takes a while to start

@@ -6,7 +6,7 @@ import io
 from email.message import EmailMessage
 from unittest import mock
 
-from anti_data_broker import commands, errors, inbound, keep, storage, tracker, winsys
+from anti_data_broker import commands, errors, inbound, keep, mailopen, storage, tracker
 
 from .support import FdbCase
 
@@ -88,33 +88,18 @@ class KeepTest(FdbCase):
         self.assertEqual(letter, request['ref'] + '-request.eml')
         self.assertEqual(next(name for line, name in lines.items() if 'Reply: done.' in line), request['replies'][0]['file'])
         self.assertEqual(extra, [])
-        with mock.patch('os.startfile', create=True) as opened, mock.patch.object(winsys, 'program_for', return_value=''):
+        with mock.patch.object(mailopen, 'programs', return_value=('mail', {'mail': 'Mail Example'})), mock.patch.object(mailopen, 'start') as opened:
             keep.open_saved(self.state, request['ref'], letter)
             keep.open_saved(self.state, request['ref'], request['replies'][0]['file'])
-        self.assertEqual([call.args[0].split('\\')[-1].split('/')[-1] for call in opened.call_args_list], [letter, request['replies'][0]['file']])
+        self.assertEqual([call.args[0].name for call in opened.call_args_list], [letter, request['replies'][0]['file']])
         other = tracker.prepare(self.state, 1)[0]  # another broker's request
         self.assertNotEqual(other['ref'], request['ref'])
         for ref, name in ((other['ref'], letter), (request['ref'], '..\\state.json'), (request['ref'], request['ref'] + '-../../state.json'),
                           (request['ref'], request['ref'] + '-request.exe'), ('req-00000000', letter)):
-            with self.subTest(name=name), mock.patch('os.startfile', create=True) as opened:
+            with self.subTest(name=name), mock.patch.object(mailopen, 'start') as opened:
                 with self.assertRaises(errors.Oops):
                     keep.open_saved(self.state, ref, name)
                 opened.assert_not_called()
-
-    def test_a_letter_opens_in_front_of_the_browser(self):
-        # The dashboard runs in the background, and Windows leaves what such a program opens behind the browser.
-        class Now:  # a thread that runs at once
-            def __init__(self, target, daemon):
-                self.start = target
-        with (mock.patch('os.startfile', create=True) as opened, mock.patch.object(winsys, 'program_for', return_value='mail.exe'),
-              mock.patch.object(winsys, 'windows_of', side_effect=[{1}, {1}, {1, 2}]), mock.patch.object(winsys.threading, 'Thread', Now),
-              mock.patch.object(winsys.time, 'sleep'), mock.patch.object(winsys, 'bring_forward') as raised):
-            winsys.open_in_front('letter.eml')
-        opened.assert_called_once_with('letter.eml')
-        raised.assert_called_once_with(2)  # the new window only, never one that was open already
-        with mock.patch('os.startfile', create=True) as opened, mock.patch.object(winsys, 'program_for', side_effect=OSError):
-            winsys.open_in_front('letter.eml')
-        opened.assert_called_once_with('letter.eml')  # it opens all the same
 
     def test_a_saved_reply_no_history_line_names_is_still_listed(self):
         request = self.sent_request()

@@ -23,7 +23,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, manage, person, records, replies, roster, rounds, storage, tbridge, templates, tracker, updater, winsys
+from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, mailopen, manage, person, records, replies, roster, rounds, storage, tbridge, templates, tracker, updater, winsys
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -42,7 +42,7 @@ COMMANDS = {
     'sent': {'ref': REF}, 'noid': {'ref': REF, 'address': TEXT}, 'notmine': {'ref': REF, 'address': TEXT}, 'checkform': {'ref': REF}, 'confirmed': {'ref': REF}, 'expired': {'ref': REF}, 'opened': {'ref': REF},
     'ignore': {'ref': REF, 'text': TEXT}, 'unignore': {'text': TEXT}, 'stranger': {'key': TEXT, 'answer': TEXT}, 'link': {'ref': REF, 'address': TEXT, 'undo': FLAG},
     'skip': {'text': TEXT, 'undo': FLAG},
-    'business': {'switch': TEXT}, 'registered': {'switch': TEXT}, 'reask': {'days': INT}, 'update': {'switch': TEXT},
+    'business': {'switch': TEXT}, 'registered': {'switch': TEXT}, 'reask': {'days': INT}, 'update': {'switch': TEXT}, 'openmail': {'program': TEXT},
     'add': {'name': TEXT, 'email': TEXT, 'website': TEXT},
     'theirs': {'ref': REF, 'number': TEXT},
     'reply': {'ref': REF, 'text': TEXT},  # this and 'saved' have no button for now: replies are read from the mailbox
@@ -106,6 +106,10 @@ def arguments(command, given):
         if value.get('switch', '') not in ('', 'check', 'on', 'off', 'lists-on', 'lists-off'):
             raise errors.Oops('Update: check, on, off, lists-on or lists-off.')
         return ['update'] + ([value['switch']] if value.get('switch') else [])
+    if command == 'openmail':
+        if value.get('program') not in dict(mailopen.choices()):
+            raise errors.Oops('Pick what opens your emails from the list.')
+        return ['openmail', value['program']]
     if command == 'reask':
         if 'days' not in value:
             raise errors.Oops('Give the number of days.')
@@ -704,6 +708,7 @@ def snapshot():
         'thunderbird': thunderbird_panel(state),
         'changes': history.recent(state),
         'reask': {'days': tracker.again_days(state)},
+        'open_mail': {'now': mailopen.chosen(state), 'choices': mailopen.choices()},
         'update': {'auto': updater.is_on(state), 'lists': roster.auto_lists(state), 'help': 'https://github.com/' + updater.repo() + '/issues' if updater.repo() else '', 'source': bool(updater.repo()), 'restart': updater.running_old()},
         'mail_on': bool(os.environ.get('FDB_SMTP_PASS')) or mailboxes.main_via_thunderbird(state), 'log': latest_log(), 'today': clock.day(now),
     }
@@ -828,8 +833,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.answer(200, open_page(str(given.get('name', ''))))
             if what == 'seen':  # the browser button said hello: remember its version, for Status
                 return self.answer(200, {'command': 'seen', 'code': 0, 'output': extension_seen(str(given.get('version', '')))})
-            if what == 'view':  # a saved letter or reply, in the program Windows opens it with
-                return self.answer(200, {'command': 'view', 'code': 0, 'output': keep.open_saved(storage.load(), given.get('ref', ''), str(given.get('name', '')))})
+            if what == 'view':  # a saved letter or reply, in your mail program or the page's own reader
+                return self.answer(200, {'command': 'view', 'code': 0, **keep.open_saved(storage.load(), given.get('ref', ''), str(given.get('name', '')), bool(given.get('program')))})
             return self.answer(200, run(what, given))
         except errors.Oops as problem:
             return self.answer(200, {'command': '', 'code': 1, 'output': str(problem)})
@@ -977,6 +982,9 @@ a.btn{text-decoration:none;display:inline-block}a.btn[hidden]{display:none}a.bm{
 .chips{display:flex;flex-wrap:wrap;gap:3px;margin:8px 0}.chips button{font-size:10.5px;line-height:1.2;padding:1px 6px;min-height:0;border-radius:5px}
 .manage{margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}.manage .row>.muted{flex:0 0 125px}
 td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size:12px}
+dialog.mail{color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:0;width:min(720px,94vw);max-height:88vh;overflow:auto}
+dialog.mail>*{margin:6px 16px}dialog.mail .fhead{position:sticky;top:0;background:var(--card);margin:0;padding:12px 16px 6px}dialog.mail::backdrop{background:rgba(0,0,0,.5)}
+dialog.mail pre.out{max-height:none;margin:10px 16px 16px;font-family:inherit;font-size:14px}
 .fhead{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.fhead button.nav{padding:2px 10px;font-size:12px}
 </style></head><body>
 <header><h1>Anti Data Broker Dashboard</h1><div class="who" id="who">Loading...</div><button style="margin-left:auto" onclick="stopIt()" title="Close the dashboard program%REOPEN%">Stop the dashboard</button></header>
@@ -998,6 +1006,7 @@ td.act{padding:4px 8px;text-align:right}td.act button{padding:2px 10px;font-size
     <div class="row"><label title="On: only brokers on a government registry get new letters. Brokers people reported, such as many people-search sites, are left out. The ones you added yourself always get one"><input type="checkbox" id="setreg" onchange="regOnly(this)"> Write to registered brokers only</label></div>
     <div class="row"><label for="ra" title="Brokers buy the same data again, so one that deleted yours, or had none, is asked again after this long">Ask brokers again after</label><input class="num" id="ra" oninput="reaskEdited=true;reaskSay()"><span>days</span><button id="rsave" onclick="saveReask()" disabled>Save</button><button id="rdrop" onclick="reaskEdited=false;settingsBox()" disabled>Cancel changes</button></div>
     <div class="muted small" id="rnote"></div>
+    <div class="row" id="mailrow" hidden><label for="setmail" title="What the View and View Email buttons open an email in. The built-in reader shows it as text in this page">Open emails with</label><select id="setmail" onchange="go('openmail',{program:this.value})"></select></div>
     <div id="dailyrow" hidden><h3>Daily task</h3>
     <div class="row"><label title="Off: Windows does not start it. Its times are kept for when you turn it on again"><input type="checkbox" id="don" onchange="switchDaily(this)"> Enabled</label></div>
     <div class="muted small" id="doffnote" hidden>It is off: no letters, reminders or answers go out and no replies are read, unless you press Run daily task now.</div>
@@ -1302,7 +1311,7 @@ function strangersPanel(){
   for(const s of data.strangers){const from=s.sender.split('@').pop();
     const yes=el('button',{className:'primary',textContent:"It's theirs"});yes.onclick=()=>go('stranger',{key:s.key,answer:'theirs'},'Count mail from '+from+' as '+s.company+"'s from now on, and read this email again to set its status?");
     const no=el('button',{textContent:'Not theirs'});no.onclick=()=>go('stranger',{key:s.key,answer:'not'},'Set this email aside for good?');
-    const see=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});see.onclick=()=>view(s.ref,s.file);
+    const see=el('button',{textContent:'View Email',title:'Open the saved email'});see.onclick=()=>view(s.ref,s.file);
     box.append(el('div',{},el('b',{textContent:s.company}),' · from '+s.sender+(s.day?' · '+s.day:''),el('div',{className:'muted',textContent:s.subject}),el('div',{className:'row'},...(s.file?[see]:[]),yes,no)))}
 }
 function readersPanel(){
@@ -1402,7 +1411,7 @@ function messages(){
   if(e.asks)box.append(el('div',{style:'margin:8px 0'},el('b',{textContent:'They ask for '+e.asks+'.'})),el('div',{className:'small',textContent:'That tells them something new about you, so nothing was sent. View their email first, then pick one. '+(e.send?e.send.label+' gives them what you saved, and shows it to you first.':'If you want them to have it, reply to their email yourself, then press I Answered Them.')}));
   const row=el('div',{className:'row'});
   if(safe){const a=el('a',{className:'btn primary',href:e.link,target:'_blank',rel:'noopener noreferrer',textContent:e.log_in?'Open Their Website':'Open Their Portal'});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)}
-  if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
+  if(e.file){const m=el('button',{textContent:'View Email',title:'Open the saved email'});m.onclick=()=>view(e.ref,e.file);row.append(m)}
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);messages()};row.append(skip);
   if(e.log_in)box.append(el('div',{className:'small',style:'margin:4px 0',textContent:'They only delete it when you ask from inside your account with them. Open their website, log in and ask there; their email says where. Then press "They asked me something, and I answered".'}));
   const said=el('div',{className:'row'},el('span',{className:'muted small',textContent:e.asks?'What do you want to do?':'What did it say?'}));
@@ -1453,7 +1462,7 @@ function confirms(){
   if(/^https:\/\//i.test(e.portal))row.append(el('a',{className:'btn',href:e.portal,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Portal'}));
   if(!e.access&&e.code&&!safe&&/^https?:\/\//i.test(e.form))row.append(el('a',{className:'btn',href:e.form,target:'_blank',rel:'noopener noreferrer',textContent:'Open Their Form'}));
   if(safe)[e.link,...e.more].forEach((link,n)=>{const a=el('a',{className:'btn primary',href:link,target:'_blank',rel:'noopener noreferrer',textContent:'Open Confirmation Link'+(n?' '+(n+1):e.more.length?' 1':'')});a.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';row.append(a)})
-  for(const [n,file] of (e.file?[e.file,...e.more_files]:[]).entries()){const m=el('button',{textContent:'View Email'+(e.more_files.length?' '+(n+1):''),title:'Open the saved email in your mail program'});m.onclick=()=>view(e.ref,file);row.append(m)}
+  for(const [n,file] of (e.file?[e.file,...e.more_files]:[]).entries()){const m=el('button',{textContent:'View Email'+(e.more_files.length?' '+(n+1):''),title:'Open the saved email'});m.onclick=()=>view(e.ref,file);row.append(m)}
   const move=()=>{confirmRef=(todo[at+1]||todo[0]).ref};  // the next one comes up
   const ok=el('button',{textContent:e.access?'I Used It':e.reply?'I Replied':'I Confirmed It'});ok.onclick=()=>{move();go('confirmed',{ref:e.ref})};
   const skip=el('button',{textContent:'Skip for now'});skip.onclick=()=>{move();skipped.add(e.ref);confirms()};
@@ -1485,11 +1494,21 @@ async function regOnly(box){
 async function win(name,address){const r=await api('/api/run',{do:'window',args:{name,address:address||''}});$('out').textContent=r.output}
 function logLines(r){const box=el('div',{className:'log'});
   const line=(text,name)=>{const row=el('div',{className:'logline'},el('span',{textContent:text}));
-    if(name){const b=el('button',{className:'view',textContent:'View',title:'Open the saved email in your mail program'});b.onclick=e=>{e.stopPropagation();view(r.ref,name)};row.append(b)}
+    if(name){const b=el('button',{className:'view',textContent:'View',title:'Open the saved email'});b.onclick=e=>{e.stopPropagation();view(r.ref,name)};row.append(b)}
     box.append(row)};
   r.log.forEach((text,i)=>line(text,(r.views||[])[i]));
   (r.extra||[]).forEach(([text,name,day])=>line(day+'  '+text,name));return box}
-async function view(ref,name){const r=await api('/api/run',{do:'view',args:{ref,name}});$('out').textContent=r.output}
+async function view(ref,name,program){const r=await api('/api/run',{do:'view',args:{ref,name,program:!!program}});$('out').textContent=r.output;if(r.mail)reader(r.mail,()=>view(ref,name,true))}
+// The built-in reader: a saved email as text only. Nothing in it is a link, and no picture is fetched.
+function reader(m,inProgram){
+  const box=el('dialog',{className:'mail'}),line=(what,text)=>text?[el('div',{className:'small'},el('span',{className:'muted',textContent:what+': '}),text)]:[];
+  box.setAttribute('aria-label',m.subject);
+  const top=el('div',{className:'fhead'},el('b',{textContent:m.subject,style:'flex:1;overflow-wrap:anywhere'}));
+  if(m.program){const b=el('button',{textContent:'Open in '+m.program});b.onclick=()=>{box.close();inProgram()};top.append(b)}
+  top.append(el('button',{textContent:'Close',onclick:()=>box.close()}));
+  box.append(top,...line('From',m.from),...line('To',m.to),...line('Date',m.date),...line('Attached files (not shown here)',m.files.join(', ')),el('pre',{className:'out',textContent:m.text}));
+  box.onclose=()=>box.remove();box.onmousedown=e=>{const r=box.getBoundingClientRect();if(e.target===box&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))box.close()};  // a click beside it
+  document.body.append(box);box.showModal();top.lastChild.focus()}
 const WRONG=[['broken',"The form doesn't work",'their form would not submit. Send your request by email instead, saying so?'],
   ['blocked','Their site blocks me','their website blocks you. Send your request by email instead, saying so?'],
   ['noid','It wants my ID','their form demands ID. Carry on in writing instead?'],
@@ -1605,6 +1624,8 @@ function settingsBox(){
   $('dailyoff').hidden=$('doffnote').hidden=!data.daily||data.daily.on;$('don').checked=!!data.daily&&data.daily.on;
   if(data.daily&&!dailyEdited){dailyTimes(data.daily.times);$('dm').value=data.daily.limit}
   dailySay();
+  const m=data.open_mail;$('mailrow').hidden=!m;
+  if(m){$('setmail').replaceChildren(...m.choices.map(([id,name])=>el('option',{value:id,textContent:name})));$('setmail').value=m.now}
   if(!reaskEdited)$('ra').value=data.reask.days;
   reaskSay();
 }
