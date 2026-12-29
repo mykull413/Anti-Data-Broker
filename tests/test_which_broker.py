@@ -86,6 +86,30 @@ class WhichBrokerTests(FdbCase):
         found = self.mail('requests@' + 'bigdesk.example.org', 'Your privacy request', DELETED, '<m2@x.example>')
         self.assertEqual((found['ref'], one['state']), (one['ref'], 'done'))
 
+    def test_a_help_desk_linked_to_two_brokers_or_to_a_finished_one(self):
+        three = self.requests(('Acme Labs LLC', 'support@' + 'acmelabs.example.com', ''), ('Borealis Data Inc', 'privacy@' + 'borealis.example.net', ''), ('Cobalt Lists Inc', 'privacy@' + 'cobalt.example.net', ''))
+        one, two, third = three
+        desk, numbers = 'requests@' + 'bigdesk.example.org', iter(range(99))
+
+        def told(words, linked, finished=()):
+            self.state['also_from'] = {r['broker']: ['bigdesk.example.org'] for r in linked}
+            self.state['strangers'] = []
+            for request in three:
+                request['state'] = 'done' if request in finished else 'sent'
+            found = self.mail(desk, 'Your privacy request', words + DELETED, '<d%d@x.example>' % next(numbers))
+            return found and (found['kind'], found['ref'])
+        both = (one, two)
+        self.assertEqual(told('Acme Labs LLC: ', both), ('done', one['ref']))
+        self.assertEqual(told('Borealis Data Inc: ', both), ('done', two['ref']))
+        self.assertEqual(told('Cobalt Lists Inc: ', both), ('stranger', third['ref']))
+        self.assertEqual(told('Cobalt Lists Inc: ', [one], [one]), ('stranger', third['ref']))
+        self.assertEqual(told('Borealis Data Inc: ', both, [one]), ('done', two['ref']))
+        self.assertIsNone(told('Acme Labs LLC: ', both, [one]), 'about the finished one')
+        kind, ref = told('', both)
+        self.assertEqual((kind, [r['state'] for r in three]), ('stranger', ['sent'] * 3), 'names none: you are asked')
+        inbound.answer_stranger(self.state, self.state['strangers'][0]['key'], True)
+        self.assertEqual([r['ref'] for r in three if r['state'] == 'done'], [ref])
+
     def test_a_web_address_that_is_only_like_their_name_is_listed_and_changes_nothing(self):
         request = self.requests(('Acme Rewards, LLC', 'privacy@' + 'acme.example.com', 'https://acme.example.com'))[0]
         found = self.mail('privacyrequests@' + 'acmerewards.com', 'Privacy Request: update', DELETED)

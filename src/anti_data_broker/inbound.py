@@ -517,7 +517,7 @@ def read_saved_copy(state, entry):
         return None
     try:
         raw = keep.path_of(state, entry['ref'], saved['file']).read_bytes()
-        found = read_message(state, ctx['profile'], ctx['sent'], ctx['mine'], ctx['seen'], entry['ref'], saved.get('how') or 'form', raw)
+        found = read_message(state, ctx['profile'], ctx['sent'], ctx['mine'], ctx['seen'], entry['ref'], 'yours' if saved.get('how') == 'desk' else saved.get('how') or 'form', raw)
     except (errors.Oops, OSError, LookupError, ValueError):
         return None
     if found:
@@ -667,6 +667,49 @@ def plainly_about(state, request, words):
         re.search(r'(?<![a-z0-9])' + re.escape(number) + r'(?![a-z0-9])', words) for number in numbers)
 
 
+def desks(state, sent):
+    """Who else's mail a sender may bring: {address or domain: brokers}, for the senders you said are a broker's and the
+    outside addresses that answered a letter, whether that request is still open or not."""
+    found = {}
+    for key, said in (state.get('also_from') or {}).items():
+        for one in said:
+            found.setdefault(one, set()).add(key)
+    for request in state['requests'].values():
+        home = addresses.email_domain((state['brokers'].get(request['broker']) or {}).get('email'))
+        for reply in request.get('replies') or ():
+            sender = str(reply.get('from') or '').lower()
+            if reply.get('how') == 'replied' and sender and addresses.plain_domain(sender) != home and not form_service(sender) and sender.split('@')[0] not in DAEMONS:
+                found.setdefault(sender, set()).add(request['broker'])
+    for request in sent.values():  # and the broker whose own domain it is
+        home = addresses.email_domain((state['brokers'].get(request['broker']) or {}).get('email'))
+        for one, brokers in found.items():
+            if home and home not in SHARED_MAIL and one.split('@')[-1] == home:
+                brokers.add(request['broker'])
+    return found
+
+
+def known_at(found, sender):
+    """The brokers a sender is known to write for, from `desks`."""
+    return {key for one, brokers in found.items() if (sender == one if '@' in one else under(addresses.plain_domain(sender), one)) for key in brokers}
+
+
+def at_the_desk(state, sent, sender, words, arrived):
+    """Whose mail this is, from a help desk known for several brokers or for one that is finished: (reference, how).
+    The one it names. Naming none, it is listed for you to say ("desk"); about a finished one, it is left alone."""
+    known = known_at(desks(state, sent), sender)
+    waiting = [r for r, request in sent.items() if request['state'] not in CLOSED and (not arrived or arrived >= (request['sent_at'] or answers_from(request)) - clock.DAY)]
+    theirs = [r for r in waiting if sent[r]['broker'] in known]
+    named = [r for r in theirs if plainly_about(state, sent[r], words)]
+    if len(named) == 1:
+        return named[0], 'linked'
+    others = [] if named else [r for r in waiting if r not in theirs and names_it(core_name(state['brokers'][sent[r]['broker']]['name']), words, '')]
+    if len(others) == 1:
+        return others[0], 'name'
+    if not theirs or not named and any(plainly_about(state, request, words) for request in sent.values() if request['state'] in CLOSED and request['broker'] in known):
+        return '', 'desk'
+    return max(named or theirs, key=lambda r: sent[r]['sent_at'] or 0), 'desk'
+
+
 def whose_desk(state, sent, ref, how, sender, words):
     """A help desk may answer for several brokers, so an address known from one of them does not settle whose mail this is.
     It goes to the one other broker it names; when it names none, only your own word makes it this one's. What is not
@@ -690,6 +733,7 @@ def identify(state, sent, ref, how, raw, fallback):
     full = (raw.decode('utf-8', 'replace') + ' '.join(str(piece.get_content()) for piece in message.walk() if piece.get_content_maintype() == 'text')).lower()  # decoded, so no line break splits an address
     bounce = how == 'bounce' or sender.split('@')[0] in DAEMONS or any(piece.get_content_type() == 'message/delivery-status' for piece in message.walk())
     words = str(message['Subject'] or '').lower() + ' ' + (html_text(body) if part and part.get_content_subtype() == 'html' else body).lower()
+    among_several = ref is None and how == 'desk'  # settled below
     if ref is None:  # a bounce carries a copy of the letter's headers, and so its reference, in a part of its own
         ref = next((r for r in re.findall(r'req-[0-9a-f]{8}', full) if r in sent), '')
         if not ref and fallback:
@@ -702,11 +746,13 @@ def identify(state, sent, ref, how, raw, fallback):
             among = sharing(state, sent, sender)
             told = [r for r in among if names_it(core_name(state['brokers'][sent[r]['broker']]['name']), words, '')]
             ref, how = (told[0], 'domain') if len(told) == 1 else ('', how)
+        if not ref and how == 'desk':
+            ref, how = at_the_desk(state, sent, sender, words, came_at(message))
     if how == 'linked':  # it may quote another of your requests: that one, then
         quoted = [r for r in re.findall(r'req-[0-9a-f]{8}', full) if r in sent]
         if quoted and ref not in quoted:
             ref, how = quoted[0], 'text'
-        elif not quoted and not bounce:
+        elif not quoted and not bounce and not among_several:
             ref, how = whose_desk(state, sent, ref, how, sender, words)
     elif how == 'domain' and ref and not bounce and vouched(state, ref, sender) and ref not in full:  # a domain you vouched for may be a help desk's too
         ref, how = whose_desk(state, sent, ref, how, sender, words)
@@ -1167,9 +1213,9 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     theirs = theirs or how == 'subject' and any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL)
     # A reply to the very letter you sent, carrying the ID it went out with, which only those it reached know: from
     # whoever answers for the broker (a parent company, an outside privacy desk). Checked above that it is not forged.
-    theirs = theirs or how in ('replied', 'linked')
+    theirs = theirs or how in ('replied', 'linked', 'yours')
     # A sender you said is theirs, on the dashboard ("It's theirs"): a parent company's domain, say.
-    theirs = theirs or vouched(state, ref, sender)
+    theirs = (theirs or vouched(state, ref, sender)) and how != 'desk'  # a help desk of several, and the mail names none of them
     if bounce or addresses.plain_domain(sender) and theirs:
         return replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message), at=came_at(message))
     if how == 'form':
@@ -1320,7 +1366,7 @@ def reading_context(state):
                 domains.setdefault(domain, []).append(ref)
     sent.update({**unmarked, **walled})
     by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
-    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
+    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'desks': desks(state, sent), 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
 
 
 def their_sites(state, sent):
@@ -1384,6 +1430,9 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
         return None, 'replied', None
     if sender.split('@')[0] in DAEMONS:  # a bounce comes back to the mailbox that sent the letter, never to your other addresses
         return None if lookup else (None, 'bounce', refs[0] if len(refs) == 1 else None)
+    known = set() if form_service(sender) else known_at(ctx['desks'], sender)
+    if known and (len(known) > 1 or not any(r['broker'] in known and r['state'] not in CLOSED for r in sent.values())):
+        return None, 'desk', None  # a help desk of several brokers, or of one that is finished: the mail names which
     linked = [r for r in ctx['linked'].get(sender, []) if not arrived or arrived >= answers_from(sent[r]) - clock.DAY]
     if len(linked) == 1:
         return linked[0], 'linked', None
@@ -1439,7 +1488,7 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     by_link = {ref for refs in linked.values() for ref in refs}
     first = min((answers_from(r) if ref in by_link or r['state'] == 'id_wall' else r['sent_at'] or clock.now() for ref, r in sent.items()), default=0)
     wanted = []
-    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'linked': linked, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': seen, 'earlier': keep.earlier(state),
+    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'desks': desks(state, sent), 'linked': linked, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': seen, 'earlier': keep.earlier(state),
            'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}
     for number, head, arrived, quoting in (box.heads(first) if sent else []) if isinstance(box, Listed) else imap_heads(box, first, sent):
         try:  # header lines no parser takes are passed over, and the rest still looked at
