@@ -366,6 +366,21 @@ class DashboardTests(FlowCase):
             winsys.with_saved_password()
             self.assertEqual(os.environ['FDB_SMTP_PASS'], 'set by you')
 
+    def test_the_password_of_the_address_that_sent_before_is_never_used(self):
+        self.person()
+        self.saved['main'] = 'the old one'
+        self.state['password_for'] = 'earlier@' + 'example.net'
+        storage.save(self.state)
+        with mock.patch.object(winsys, 'LOADED', None):
+            winsys.with_saved_password()
+            self.assertNotIn('FDB_SMTP_PASS', os.environ)
+            with self.assertRaisesRegex(errors.Oops, 'went out from before'):
+                dashboard.run('send', {})
+            self.state['password_for'] = self.state['profile']['email'].lower()
+            storage.save(self.state)
+            winsys.with_saved_password()
+            self.assertEqual(os.environ['FDB_SMTP_PASS'], 'the old one')
+
     def test_mailbox_with_no_address_yet_says_to_set_up_first(self):
         with self.assertRaises(errors.Oops):
             commands.do_mailbox(None)

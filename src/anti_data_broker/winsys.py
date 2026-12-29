@@ -111,13 +111,25 @@ def set_outside():
     return given if given and given != LOADED else None
 
 
-def with_saved_password():
+def for_another_address(state=None):
+    """Whether the saved password is that of the address your letters went out from before. It must not go to the mail
+    server of the one that sends now."""
+    from . import mailboxes  # mailboxes imports this module
+    try:
+        state = storage.load() if state is None else state
+    except Exception:  # records that cannot be read: nothing can be sent either
+        return True
+    main = mailboxes.main_address(state)
+    return state.get('password_for', main) != main
+
+
+def with_saved_password(state=None):
     """Put the saved app password in this process's environment, for the commands that send and read mail. Called again
     it takes up one saved since (the dashboard stays open while you change it). One you set yourself is left alone."""
     global LOADED
     if os.environ.get('FDB_SMTP_PASS') and os.environ['FDB_SMTP_PASS'] != LOADED:
         return
-    LOADED = read_password()
+    LOADED = None if for_another_address(state) else read_password()
     if LOADED:
         os.environ['FDB_SMTP_PASS'] = LOADED
     else:

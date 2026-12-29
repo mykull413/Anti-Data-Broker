@@ -355,6 +355,8 @@ def daily(limit=40):
         words = words[:3]
     write('==== ' + time.strftime('%Y-%m-%dT%H:%M:%S') + '  ' + ' '.join(words))
     if len(words) == 3:
+        if winsys.for_another_address():
+            write('The saved app password belongs to the address your letters went out from before, so it is not used.')
         write(('No saved app password: run Setup.cmd first.' if storage.windows() else 'No saved app password: run  python3 anti_data_broker.py mailbox  first.') + ' Running without sending.')
     env = dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUTF8='1')
     try:

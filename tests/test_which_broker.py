@@ -62,8 +62,29 @@ class WhichBrokerTests(FdbCase):
         self.assertIsNone(self.mail(desk, 'Deletion Request Update', 'We were unable to locate any record of you.'))  # not known yet
         self.mail(desk, 'Request received', 'We have received your privacy request.', '<m2@x.example>', In_Reply_To='<letter1@example.com>')
         self.assertEqual(request['replies'][-1]['how'], 'replied')
-        found = self.mail(desk, 'Deletion Request Update', 'About your privacy request: we have no record of you in our systems.', '<m3@x.example>')
+        found = self.mail(desk, 'Deletion Request Update', 'About your privacy request to Acme Labs: we have no record of you in our systems.', '<m3@x.example>')
         self.assertEqual((found['ref'], request['state'], other['state']), (request['ref'], 'no_record', 'sent'))
+
+    def test_a_help_desk_of_several_brokers_never_settles_the_wrong_one(self):
+        one, two = self.requests(('Acme Labs LLC', 'support@' + 'acmelabs.example.com', ''), ('Borealis Data Inc', 'privacy@' + 'borealis.example.net', ''))
+        one['sent_ids'], desk = ['<letter1@example.com>'], 'requests@' + 'bigdesk.example.org'
+        self.mail(desk, 'Case 0496514 received', 'We have received your privacy request.', In_Reply_To='<letter1@example.com>')
+        found = self.mail(desk, 'Your privacy request', 'Borealis Data Inc: ' + DELETED, '<m2@x.example>')
+        self.assertEqual((found['kind'], found['ref'], one['state'], two['state']), ('stranger', two['ref'], 'acknowledged', 'sent'))  # listed for the one it names
+        found = self.mail(desk, 'Your privacy request', DELETED, '<m3@x.example>')
+        self.assertEqual((found['kind'], found['ref'], one['state']), ('stranger', one['ref'], 'acknowledged'))  # names nobody
+        inbound.answer_stranger(self.state, next(s['key'] for s in self.state['strangers'] if s['ref'] == two['ref']), True)
+        self.assertEqual((one['state'], two['state']), ('acknowledged', 'done'))
+        found = self.mail(desk, 'Case 0496514 update', DELETED, '<m4@x.example>')  # their number for the first
+        self.assertEqual((found['ref'], one['state']), (one['ref'], 'done'))
+
+    def test_a_sender_you_vouched_for_still_names_another_broker(self):
+        one, two = self.requests(('Acme Labs LLC', 'support@' + 'acmelabs.example.com', ''), ('Borealis Data Inc', 'privacy@' + 'borealis.example.net', ''))
+        self.state['also_from'] = {one['broker']: ['bigdesk.example.org']}
+        found = self.mail('requests@' + 'bigdesk.example.org', 'Your privacy request', 'Borealis Data Inc: ' + DELETED)
+        self.assertEqual((found['kind'], found['ref'], one['state'], two['state']), ('stranger', two['ref'], 'sent', 'sent'))
+        found = self.mail('requests@' + 'bigdesk.example.org', 'Your privacy request', DELETED, '<m2@x.example>')
+        self.assertEqual((found['ref'], one['state']), (one['ref'], 'done'))
 
     def test_a_web_address_that_is_only_like_their_name_is_listed_and_changes_nothing(self):
         request = self.requests(('Acme Rewards, LLC', 'privacy@' + 'acme.example.com', 'https://acme.example.com'))[0]

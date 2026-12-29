@@ -264,6 +264,12 @@ def take_up_password():
     winsys.with_saved_password()
 
 
+def other_password():
+    """What to do when the only saved password is that of the address that sent before, or ''."""
+    return ('The saved one belongs to the address your letters went out from before. Press New app password beside your new address, in "Your info and Settings".'
+            if winsys.for_another_address() else '')
+
+
 def run(command, given, runner=subprocess.run):
     """Run one button's command and return what it printed. One at a time: the tool keeps a lock of its own as well."""
     line = arguments(command, given)
@@ -271,12 +277,12 @@ def run(command, given, runner=subprocess.run):
     take_up_password()
     if command == 'send' or command == 'auto' and given.get('send'):
         if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird(main=True):
-            raise errors.Oops('No app password in this dashboard, so it cannot send. ' + (
+            raise errors.Oops('No app password in this dashboard, so it cannot send. ' + other_password() or (
                               'Start the dashboard with its shortcut on your desktop, which reads your saved password, or let the daily run send.'
                               if storage.windows() else 'To save one, run in a terminal: python3 anti_data_broker.py mailbox'))
     if command == 'inbox' or command == 'auto' and given.get('inbox'):
         if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird():
-            raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. ' + (
+            raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. ' + other_password() or (
                               'Start it with its shortcut.' if storage.windows() else 'To save one, run in a terminal: python3 anti_data_broker.py mailbox'))
     reply_file = None
     typed = {'input': details_given(given)} if command == 'details' else {'stdin': subprocess.DEVNULL}

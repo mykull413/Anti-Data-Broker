@@ -652,6 +652,34 @@ def sharing(state, sent, sender):
             and addresses.email_domain(state['brokers'][request['broker']].get('email')) == domain]
 
 
+def vouched(state, ref, sender):
+    """Whether you said mail from this sender is this broker's."""
+    return any(sender == said if '@' in said else under(addresses.plain_domain(sender), said)
+               for said in (state.get('also_from') or {}).get(state['requests'][ref]['broker'], ()))
+
+
+def plainly_about(state, request, words):
+    """Whether mail names this request's broker or its website, or repeats the case number they gave it before."""
+    broker = state['brokers'][request['broker']]
+    earlier = ' '.join(re.sub(r'req-[0-9a-f]{8}', ' ', str(reply.get('subject') or '').lower()) for reply in request.get('replies') or ())
+    numbers = {number for number in re.findall(r'[a-z0-9]{5,}', earlier) if re.search(r'\d', number)} | {str(request.get('their_ref') or '').lower()} - {''}
+    return names_it(core_name(broker['name']), words, '') or names_their_site(broker, words) or any(
+        re.search(r'(?<![a-z0-9])' + re.escape(number) + r'(?![a-z0-9])', words) for number in numbers)
+
+
+def whose_desk(state, sent, ref, how, sender, words):
+    """A help desk may answer for several brokers, so an address known from one of them does not settle whose mail this is.
+    It goes to the one other broker it names; when it names none, only your own word makes it this one's. What is not
+    settled is listed for you to say ("name")."""
+    if plainly_about(state, sent[ref], words):
+        return ref, how
+    others = [r for r, request in sent.items() if r != ref and request['state'] not in CLOSED and request.get('sent_at')
+              and names_it(core_name(state['brokers'][request['broker']]['name']), words, '')]
+    if len(others) == 1:
+        return others[0], 'linked' if vouched(state, others[0], sender) else 'name'
+    return ref, how if vouched(state, ref, sender) else 'name'
+
+
 def identify(state, sent, ref, how, raw, fallback):
     """One message taken apart: who sent it, its ID, whether it is a bounce, and the request it is about, if any."""
     message = email.message_from_bytes(raw, policy=email.policy.default)
@@ -661,6 +689,7 @@ def identify(state, sent, ref, how, raw, fallback):
     ident = (message['Message-ID'] or '').strip() or ('sha256:' + hashlib.sha256(stable.encode('utf-8') if stable.strip('\0') else raw).hexdigest())
     full = (raw.decode('utf-8', 'replace') + ' '.join(str(piece.get_content()) for piece in message.walk() if piece.get_content_maintype() == 'text')).lower()  # decoded, so no line break splits an address
     bounce = how == 'bounce' or sender.split('@')[0] in DAEMONS or any(piece.get_content_type() == 'message/delivery-status' for piece in message.walk())
+    words = str(message['Subject'] or '').lower() + ' ' + (html_text(body) if part and part.get_content_subtype() == 'html' else body).lower()
     if ref is None:  # a bounce carries a copy of the letter's headers, and so its reference, in a part of its own
         ref = next((r for r in re.findall(r'req-[0-9a-f]{8}', full) if r in sent), '')
         if not ref and fallback:
@@ -671,13 +700,16 @@ def identify(state, sent, ref, how, raw, fallback):
             ref = named_request(state, fresh_forms(state, sent), full, email.utils.parseaddr(str(message['From'] or ''))[0], body.lower(), message['Subject'] or '')
         if not ref and how == 'shared':  # two brokers of one group: the one it names, or below the one whose letter it answers
             among = sharing(state, sent, sender)
-            words = html_text(body).lower() if part and part.get_content_subtype() == 'html' else body.lower()
-            told = [r for r in among if names_it(core_name(state['brokers'][sent[r]['broker']]['name']), str(message['Subject'] or '').lower() + ' ' + words, '')]
+            told = [r for r in among if names_it(core_name(state['brokers'][sent[r]['broker']]['name']), words, '')]
             ref, how = (told[0], 'domain') if len(told) == 1 else ('', how)
     if how == 'linked':  # it may quote another of your requests: that one, then
         quoted = [r for r in re.findall(r'req-[0-9a-f]{8}', full) if r in sent]
         if quoted and ref not in quoted:
             ref, how = quoted[0], 'text'
+        elif not quoted and not bounce:
+            ref, how = whose_desk(state, sent, ref, how, sender, words)
+    elif how == 'domain' and ref and not bounce and vouched(state, ref, sender) and ref not in full:  # a domain you vouched for may be a help desk's too
+        ref, how = whose_desk(state, sent, ref, how, sender, words)
     if not bounce:
         # A reply carries the ID your letter went out with (In-Reply-To, References, a quoted header): that names the
         # request better than the sender's domain, which two brokers of one group may share. With your reference in
@@ -1137,8 +1169,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     # whoever answers for the broker (a parent company, an outside privacy desk). Checked above that it is not forged.
     theirs = theirs or how in ('replied', 'linked')
     # A sender you said is theirs, on the dashboard ("It's theirs"): a parent company's domain, say.
-    theirs = theirs or any(sender == said if '@' in said else under(addresses.plain_domain(sender), said)
-                           for said in (state.get('also_from') or {}).get(sent[ref]['broker'], ()))
+    theirs = theirs or vouched(state, ref, sender)
     if bounce or addresses.plain_domain(sender) and theirs:
         return replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message), at=came_at(message))
     if how == 'form':

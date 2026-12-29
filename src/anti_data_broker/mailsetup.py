@@ -54,7 +54,7 @@ def saved_password(state, address):
         return mailboxes.password(address)
     if in_settings_file():
         return in_settings_file()
-    if look(state).get('password_for', address) != address:  # it belongs to the address that sent before this one
+    if winsys.for_another_address(look(state)):
         return None
     return winsys.read_password()
 

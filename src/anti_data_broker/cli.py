@@ -4,7 +4,7 @@ import argparse
 import json
 import sys
 
-from . import commands, dashboard, errors, extension, formfill, history, install, mailboxes, mailsetup, manage, mcp_server, menu, moving, person, registry, replies, report, roster, storage, tbridge, tracker, winsys
+from . import commands, dashboard, errors, extension, formfill, history, install, mailsetup, manage, mcp_server, menu, moving, person, registry, replies, report, roster, storage, tbridge, tracker, winsys
 
 
 # Every command: its name, what it does, and what it takes.
@@ -169,9 +169,9 @@ def clicked_on(args):
 
 def saved_password_here(state):
     """On Linux these are typed in a terminal and use the saved password; on Windows the dashboard and the daily run take
-    it up. Never the one of an address that sent your letters before."""
-    if not storage.windows() and state.get('password_for', mailboxes.main_address(state)) == mailboxes.main_address(state):
-        winsys.with_saved_password()
+    it up."""
+    if not storage.windows():
+        winsys.with_saved_password(state)
 
 
 def run_command(args):
