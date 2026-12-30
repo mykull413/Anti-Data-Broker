@@ -29,11 +29,15 @@ class PlanTest(FdbCase):
         got, _ = self.steps(form, REPLY_ONLY)
         self.assertEqual({i: s['value'] for i, s in got.items()}, {0: 'aq@example.org', 1: 'avery@example.com'})
         # The site already put an address in the email box: the extra boxes get only the others.
-        for there, extra in (('aq@example.org', ['avery@example.com']), ('avery@example.com', ['aq@example.org']), ('requests@example.net', ['aq@example.org', 'avery@example.com'])):
+        for there, extra in (('aq@example.org', ['avery@example.com']), ('avery@example.com', []), ('requests@example.net', ['avery@example.com'])):
             standing = [dict(form[0], filled=True, holds=there)] + form[1:]
             self.assertEqual([s['value'] for s in self.steps(standing, REPLY_ONLY)[0].values()], extra, there)
             steps, _ = formfill.plan(form[1:], REPLY_ONLY, 'the letter', locked=[there])
             self.assertEqual([s['value'] for s in steps], extra, there + ' in a box you cannot change')
+        # The extra box holds the main one, from an earlier press: the next in line takes its place. Any other address there stays.
+        for holds, extra in (('aq@example.org', ['avery@example.com']), ('someone@example.com', [])):
+            pressed = [dict(form[0], filled=True, holds='aq@example.org'), dict(form[1], filled=True, holds=holds)]
+            self.assertEqual([s['value'] for s in self.steps(pressed, REPLY_ONLY)[0].values()], extra, holds)
 
     def test_an_address_that_is_not_where_you_live_never_gets_your_street(self):
         home = dict(PROFILE, street='12 Sample Road', uses={'street': {'forms': True}})
@@ -418,6 +422,15 @@ class BookmarkTest(FdbCase):
           console.log(JSON.stringify(nodes.filter(e => e.tag === 'input').map(twinLabel)));"""
         self.assertEqual(json.loads(self.node(script)), ['Address', '', 'Phone', ''])
 
+    def test_a_hidden_name_is_read_as_words(self):
+        start = formfill.COLLECT.index('  const spaced =')
+        script = ("const txt = s => (s || '').replace(/\\s+/g, ' ').trim();" + formfill.COLLECT[start:formfill.COLLECT.index('\n', start)]
+                  + "console.log(JSON.stringify(['streetAddress', 'street_address', 'additionalEmail', 'email2', 'zipCode', 'phone_number', 'user[last_name]', 'userName', 'city'].map(spaced)));")
+        names = json.loads(self.node(script))
+        self.assertEqual(names[:4], ['street Address', 'street address', 'additional Email', 'email 2'])
+        wants = [formfill.what_text_field(field(0, name)) for name in names]
+        self.assertEqual(wants, ['street address', 'street address', 'other email', 'other email', 'postal code', 'phone number', 'last', '', 'city'])
+
     def node(self, code):
         import shutil
         import subprocess
@@ -460,6 +473,8 @@ class BookmarkTest(FdbCase):
                  [field(0, 'Email', type='email'), field(1, 'Name')],
                  [field(0, 'Email', type='email'), field(1, 'Confirm email', type='email'), field(2, 'Alternate email address')],
                  [dict(field(0, 'Email', type='email', filled=True), holds='avery@example.com'), field(1, 'Additional email', type='email'), field(2, 'Notes', tag='textarea')],
+                 [dict(field(0, 'Email', filled=True), holds='aq@example.org'), dict(field(1, 'Additional email', filled=True), holds='aq@example.org')],
+                 [dict(field(0, 'Email', filled=True), holds='requests@example.net'), field(1, 'Additional email')],
                  [field(0, 'Email', type='email'), field(1, 'Additional email', type='email'), field(2, 'Third email')]]
         values, middle = formfill.bookmark_values(REPLY_ONLY)
         values['body'] = 'the letter'

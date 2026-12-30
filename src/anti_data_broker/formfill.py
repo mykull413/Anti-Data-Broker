@@ -56,9 +56,11 @@ COLLECT = r'''(() => {
   // A drop-down styled by Select2, Chosen, Selectize and the like hides the real list and shows a look-alike beside it.
   const behind = el => el.tagName === 'SELECT' && !el.multiple && el.parentElement && shown(el.parentElement);
   const boxed = 'input:not([type=hidden]), select, textarea, [role=combobox]';
+  // A label wrapped up with another box is that box's, not this one's.
+  const taken = (l, el, n) => { for (let a = l.parentElement; a && a !== n; a = a.parentElement) if (!a.contains(el) && a.querySelector(boxed)) return true; return false; };
   const near = el => { // the label of a drop-down built from scratch: often a <label> just above it, tied to nothing
     for (let n = el.parentElement, up = 0; n && up < 3; up++, n = n.parentElement) {
-      const free = [...n.querySelectorAll('label')].filter(l => !l.contains(el) && !(l.control && l.control !== el));
+      const free = [...n.querySelectorAll('label')].filter(l => !l.contains(el) && !(l.control && l.control !== el) && !taken(l, el, n));
       const l = free.filter(l => l.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop() || (n.querySelectorAll(boxed).length < 2 ? free[0] : null); // the one above it, not the first on the form
       if (l) return txt(l.innerText).slice(0, 200); }
     return ''; };
@@ -71,7 +73,15 @@ COLLECT = r'''(() => {
       const b = n.previousElementSibling; if (b && !b.matches(boxed) && !b.querySelector(boxed) && txt(b.innerText)) return txt(b.innerText).slice(0, 200); }
     return ''; };
   const yesNo = el => ['yes', 'no'].every(w => [...el.options].some(o => txt(o.text).toLowerCase().indexOf(w) === 0));
-  const named = el => { const l = own(el); return el.tagName === 'SELECT' && yesNo(el) && /^(?:$|\W*(?:please )?(?:select|choose|pick)\b)/i.test(l) ? near(el) || beside(el) || l : l || near(el); };
+  // A box's hidden name as words: "streetAddress" and "street_address" are "street Address", "email2" is "email 2".
+  const spaced = s => txt(String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([a-z])(\d)/gi, '$1 $2').replace(/[^\p{L}\d]+/gu, ' ')).replace(/\buser name\b/i, 'username');
+  // The words a box shows above or before it, when they are no <label> of its own. They say more than its hidden name.
+  const seenBy = el => { if (el.tagName === 'SELECT' || ['checkbox', 'radio', 'file'].includes(el.type)) return '';
+    for (let n = el, up = 0; n && up < 3 && (n === el || n.querySelectorAll(boxed).length < 2); up++, n = n.parentElement) { const b = n.previousElementSibling;
+      if (b && (/^(?:H[1-6]|LEGEND|HR)$/.test(b.tagName) || b.matches(boxed) || b.querySelector(boxed))) return ''; // a heading is about more than this box
+      const t = b ? txt(b.innerText) : ''; if (t) return t.length <= 60 ? t : ''; }
+    return ''; };
+  const named = el => { const l = own(el); return el.tagName === 'SELECT' && yesNo(el) && /^(?:$|\W*(?:please )?(?:select|choose|pick)\b)/i.test(l) ? near(el) || beside(el) || l : l || near(el) || seenBy(el); };
   const showing = el => { // what a drop-down built from scratch shows now: some keep it outside the box you type in
     if (el.tagName !== 'INPUT') return txt(el.innerText);
     for (let n = el, up = 0; n && up < 5; up++, n = n.parentElement) { const t = n === el ? txt(el.value) : n.querySelector('label') || n.querySelectorAll(boxed).length > 1 ? '' : txt(n.innerText); if (t) return t.slice(0, 200); }
@@ -94,7 +104,7 @@ COLLECT = r'''(() => {
     const select = el.tagName === 'SELECT', role = (el.getAttribute('role') || '').toLowerCase();
     const combo = !select && (role === 'combobox' || el.getAttribute('aria-autocomplete') === 'list' || el.getAttribute('aria-haspopup') === 'listbox');
     fields.push({i: window.__fdb.length - 1, tag: el.tagName.toLowerCase(), type: type, name: el.name || el.id || '',
-                 label: named(el) || txt(el.name || el.id || ''), group: (type === 'radio' || type === 'checkbox') ? question(el) : '',
+                 label: named(el) || spaced(el.name || el.id), group: (type === 'radio' || type === 'checkbox') ? question(el) : '',
                  required: el.required || el.getAttribute('aria-required') === 'true', filled: (type === 'checkbox' || type === 'radio') ? el.checked : select ? el.selectedIndex > 0 : !!el.value,
                  holds: /^\S+@\S+\.\S+$/.test(txt(el.value)) ? txt(el.value).toLowerCase() : '',
                  options: select ? [...el.options].map(o => txt(o.text)) : [], values: select ? [...el.options].map(o => txt(o.value)) : [],
@@ -562,11 +572,11 @@ def known_email(profile):
 
 def email_boxes(fields, wants, contact, known, lookup, locked=()):
     """(what the email box gets, what the boxes for more addresses get). With boxes for more, the first is the address brokers know
-    you by and the next ones your others: your main address is never offered as an extra, nor one that already stands in the email box."""
+    you by and the next ones your others, in your order: never that first one again, nor one that already stands in the email box."""
     if 'other email' not in wants.values():
         return contact if 'body' in wants.values() else known, []
     there = {e.lower() for e in locked} | {f.get('holds') for f in fields if f['filled'] and wants.get(f['i']) == 'email'} - {'', None}
-    return known, [e for e in lookup if e not in (there or {known})]
+    return known, [e for e in lookup if e not in there | {known}]
 
 
 def text_boxes(fields):
@@ -689,6 +699,8 @@ def plan(fields, profile, body, locked=()):
             if more_emails < 0 or not re.search(AGAIN, label.lower()):
                 more_emails += 1
             values[what] = others[more_emails] if more_emails < len(others) else ''
+            if values[what] and field['filled'] and field.get('holds') == known_email(profile):  # your main address, from an earlier press or their own guess
+                field = dict(field, filled=False)
         if what == 'body':  # the request goes in the first such box only
             if body_box is not None:
                 continue
@@ -801,7 +813,7 @@ const plan = (fields, V0, middle, locked) => { const steps = [], left = [], radi
   const wants = fields.filter(f => ['checkbox', 'radio', 'file'].indexOf(f.type) < 0 && (f.tag === 'input' || f.tag === 'textarea')).map(whatText);
   const more = wants.indexOf('other email') >= 0, there = (locked || []).concat(fields.filter(f => f.filled && f.holds && f.tag === 'input' && whatText(f) === 'email').map(f => f.holds));
   const V = Object.assign({}, V0, {email: !more && wants.indexOf('body') >= 0 ? V0.email : V0['known email'],
-    'other emails': (V0['lookup emails'] || []).filter(e => (there.length ? there : [V0['known email']]).indexOf(e) < 0)});
+    'other emails': (V0['lookup emails'] || []).filter(e => there.concat([V0['known email']]).indexOf(e) < 0)});
   const answers = requestAnswers(fields);
   const parts = birthParts(fields), iso = V.birth && V.birth.iso;
   for (const f of fields) { const label = f.label, group = f.group, kind = f.type, part = parts[f.i];
@@ -846,10 +858,11 @@ const plan = (fields, V0, middle, locked) => { const steps = [], left = [], radi
     const what = whatText(f);
     if (what === 'middle' || what === 'middle initial') { if (!f.filled && middle) steps.push({i: f.i, value: what === 'middle initial' ? middle[0] : middle}); continue; }
     if (what === 'other email') { if (moreEmails < 0 || !has(R.again, label.toLowerCase())) moreEmails++; V[what] = (V['other emails'] || [])[moreEmails] || ''; }
+    const again = what === 'other email' && V[what] && f.filled && f.holds === V0['known email']; // your main address, from an earlier press or their own guess
     if (what === 'body') { if (bodyBox !== null) continue; bodyBox = f.i; }
     if (what === 'date of birth' && V.birth && V.birth.iso) { const l = (f.label + ' ' + f.name).toLowerCase();
       if (!f.filled) steps.push({i: f.i, value: f.type === 'date' || has('yyyy-mm-dd', l) ? V.birth.iso : has('dd?[/.-]mm?', l) ? V.birth.dmy : has('mm?[/.-]dd?', l) ? V.birth.mdy : V[what]}); }
-    else if (Object.prototype.hasOwnProperty.call(V, what) && V[what]) { if (!f.filled) steps.push({i: f.i, value: V[what]}); }
+    else if (Object.prototype.hasOwnProperty.call(V, what) && V[what]) { if (!f.filled || again) steps.push({i: f.i, value: V[what]}); }
     else if (what === 'body') steps.push({i: f.i, mark: true});
     else if (f.required && !f.filled) { left.push('It insists on ' + (what || '"' + label.slice(0, 60) + '"') + ', which your letter never gave them. Fill it in only if you are willing to.'); steps.push({i: f.i, mark: true}); }
   }
