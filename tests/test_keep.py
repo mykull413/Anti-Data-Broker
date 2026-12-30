@@ -101,6 +101,21 @@ class KeepTest(FdbCase):
                     keep.open_saved(self.state, ref, name)
                 opened.assert_not_called()
 
+    def test_all_letters_found_in_one_look_are_the_same_as_one_request_at_a_time(self):
+        self.assertEqual(keep.all_written(), {}, 'no letters yet')
+        self.sent_request()
+        tracker.prepare(self.state, 2)
+        place = storage.home() / 'outbox'
+        ref = next(iter(self.state['requests']))
+        for name in (ref + '-final-notice.eml', ref + '-answer-wants_details.eml', ref + '-request.txt', 'notes.eml'):
+            (place / name).write_text('x', encoding='utf-8')
+        found = keep.all_written()
+        self.assertEqual({r: found.get(r, {}) for r in self.state['requests']}, {r: keep.written(r) for r in self.state['requests']})
+        self.assertLessEqual({'request', 'final-notice', 'answer-wants_details'}, set(found[ref]))
+        self.assertLessEqual(set(found), set(self.state['requests']))
+        for request in self.state['requests'].values():
+            self.assertEqual(keep.views(request, found.get(request['ref'], {})), keep.views(request))
+
     def test_a_saved_reply_no_history_line_names_is_still_listed(self):
         request = self.sent_request()
         keep.keep(self.state, request['ref'], self.reply(request['ref']), ident='<r9@broker1.example.com>', kind='done', how='saved file')

@@ -10,6 +10,7 @@ again."""
 import email
 import email.policy
 import hashlib
+import os
 import re
 import time
 
@@ -105,6 +106,9 @@ MAIL_SENT = re.compile(r'^(Answer [a-z ]+|Final notice|Reminder) sent\.')
 REPLY = re.compile(r'^Reply: (\w+)\.')
 
 
+LETTER_FILE = re.compile(r'^(req-[0-9a-f]{8})-(.*)\.eml$')
+
+
 def written(ref):
     """The letters written for one request, by label (request, answer-wants_details, final-notice ...)."""
     place = storage.home() / 'outbox'
@@ -113,16 +117,28 @@ def written(ref):
     return {path.name[len(ref) + 1:-4]: path.name for path in place.glob(ref + '-*.eml')}
 
 
+def all_written():
+    """The same for every request at once, by reference. The dashboard shows them all: looking through the folder again
+    for each of hundreds of requests took it nearly two seconds."""
+    place, found = storage.home() / 'outbox', {}
+    for name in os.listdir(place) if place.is_dir() else []:
+        named = LETTER_FILE.match(name)
+        if named:
+            found.setdefault(named.group(1), {})[named.group(2)] = name
+    return found
+
+
 def mail_file(label):
     """A history line's name for a letter ("Answer wants details", "Final notice") as its file label."""
     words = label.lower().split()
     return 'answer-' + '_'.join(words[1:]) if words[0] == 'answer' else '-'.join(words)
 
 
-def views(request):
+def views(request, letters=None):
     """For each line of the request's history, the saved letter or reply it is about ('' for none); then the saved
-    replies no line names (read but not acted on, or saved from a mailbox), as (line, file) pairs."""
-    letters, replies = written(request['ref']), list(request.get('replies') or [])
+    replies no line names (read but not acted on, or saved from a mailbox), as (line, file) pairs. `letters`: its letters,
+    when all_written already found them."""
+    letters, replies = written(request['ref']) if letters is None else letters, list(request.get('replies') or [])
     files, unused = [], list(replies)
     for line in request.get('log') or []:
         text, name = STAMP.sub('', line), ''

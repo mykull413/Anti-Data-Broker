@@ -12,7 +12,7 @@ import threading
 import unittest
 from unittest import mock
 
-from anti_data_broker import dashboard, errors, registry, storage, tracker
+from anti_data_broker import dashboard, errors, keep, registry, storage, tracker
 
 from .support import FdbCase
 
@@ -147,6 +147,14 @@ class RunTest(FdbCase):
         self.assertEqual(one['state'], 'form', 'unignored, it is where it was')
         self.assertIn('No longer ignored.', one['log'][-1])
 
+    def test_the_letters_folder_is_looked_through_once_however_many_requests(self):
+        self.person()
+        tracker.prepare(self.state, 2)
+        storage.save(self.state)
+        with mock.patch.object(keep, 'written', side_effect=AssertionError('once for each request')), mock.patch.object(keep, 'all_written', wraps=keep.all_written) as looked:
+            self.assertGreater(len(dashboard.snapshot()['requests']), 1)
+        self.assertEqual(looked.call_count, 1)
+
     def test_snapshot_shows_every_request(self):
         self.person()
         tracker.prepare(self.state, 3)
@@ -205,6 +213,13 @@ class ServerTest(FdbCase):
             (storage.home() / 'logs' / 'auto-2027-01-15.log').write_text('Running', encoding='utf-8')
             self.assertNotEqual(look(), second, 'the daily run wrote to its log')
         self.assertNotIn('setInterval(load', dashboard.PAGE)
+
+    def test_another_list_is_shown_from_what_the_page_already_has(self):
+        self.assertIn("d.onclick=()=>show(filter===key?'':key)", dashboard.PAGE)
+        self.assertIn("$('f').onchange=e=>show(e.target.value)", dashboard.PAGE)
+        show = dashboard.PAGE.split('function show(key){', 1)[1].split('\n', 1)[0]
+        self.assertNotIn('load(', show)
+        self.assertNotIn('api(', show)
 
     def test_another_website_cannot_press_buttons(self):
         body = json.dumps({'do': 'status'})

@@ -659,7 +659,7 @@ def snapshot():
     queued = {}
     for item in state.get('mail', []):
         queued.setdefault(item['ref'], []).append(item['label'])
-    rows, latest, ignored = [], {}, set(state.get('skip', []))
+    rows, latest, ignored, letters = [], {}, set(state.get('skip', [])), keep.all_written()
     # An open request comes last, so that it has the last word for its broker over a finished one, even before it goes out.
     for request in sorted(state['requests'].values(), key=lambda r: (r['state'] not in rounds.CLOSED, r.get('sent_at') or 0)):
         broker = state['brokers'].get(request['broker']) or {}
@@ -682,7 +682,7 @@ def snapshot():
                      'dead_all': records.dead_addresses(state, request) if broker else {}, 'no_form': bool(formcheck.unusable_form(request)),
                      'next': {button: tracker.after_wall(state, request, kind) for button, kind in (('notmine', 'not_resident'), ('broken', 'form_broken'), ('blocked', 'site_blocked'), ('noid', 'wants_id'))} if broker and waiting_form else {}, 'by_you': bool((request.get('unreachable') or {}).get('by_you')),
                      'last': (request.get('log') or [''])[-1], 'log': request.get('log', []), 'views': [], 'extra': []})
-        rows[-1]['views'], rows[-1]['extra'] = keep.views(request)
+        rows[-1]['views'], rows[-1]['extra'] = keep.views(request, letters.get(request['ref'], {}))
         if request['state'] in ('answered', 'done', 'no_record') and any(label.startswith('answer-') for label in rows[-1]['queued']):
             rows[-1].update(state='answer_waiting', words=tracker.STATE_WORDS['answer_waiting'])
         if request['broker'] in ignored:
@@ -1130,14 +1130,19 @@ async function load(quiet){
   infoBox();settingsBox();
   $('who').append((p.law?p.law:''),
     el('span',{className:data.mail_on?'':'err',textContent:data.mail_on?' · mail on':' · no app password: sending and inbox off'}));
+  tiles();rows();queue();confirms();messages();complaints();readersPanel();ignoredPanel();changesPanel();strangersPanel();linkedPanel();
+  $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
+}
+// Another list: the page already has it, so nothing is fetched. What changed since comes with the next look.
+function show(key){filter=key;if(!data||data.error)return;tiles();rows();queue();confirms();messages();complaints()}
+function tiles(){
   const t=$('tiles');t.innerHTML='';
-  const tile=(key,label,cls,n)=>{const d=el('div',{className:'tile '+cls+(filter===key?' on':'')},el('div',{className:'n',textContent:n}),el('div',{className:'l',textContent:label}));d.onclick=()=>{filter=filter===key?'':key;$('f').value=filter;load()};t.append(d)};
+  const tile=(key,label,cls,n)=>{const d=el('div',{className:'tile '+cls+(filter===key?' on':'')},el('div',{className:'n',textContent:n}),el('div',{className:'l',textContent:label}));d.onclick=()=>show(filter===key?'':key);t.append(d)};
   const total={brokers:data.all_brokers.length,others:data.others.length,'':data.requests.length,late:data.overdue,ignored:data.ignored.length};
   total.unreachable=(data.counts.bounced||0)+(data.counts.unreachable||0);const rewrite=data.requests.filter(r=>r.reach==='new').length;
   for(const [k,l,c] of TILES)tile(k,k==='unreachable'&&rewrite?l+' ('+rewrite+' to rewrite)':l,k==='late'&&!data.overdue?'':c,k in total?total[k]:data.counts[k]||0);
   const f=$('f');if(f.options.length<2){for(const [k,l] of TILES)if(k)f.append(el('option',{value:k,textContent:l}))}
-  f.value=filter;rows();queue();confirms();messages();complaints();readersPanel();ignoredPanel();changesPanel();strangersPanel();linkedPanel();
-  $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
+  f.value=filter;
 }
 const REQUEST_HEADS=['Company','Status','Sent','Due','Their no.','Ref',''],OTHER_LINKS=['Opt out','Privacy requests','Delete your account','Download your data','Privacy policy'];
 // Dragging over a row highlights its text to copy; only a plain click opens or closes it.
@@ -1672,7 +1677,7 @@ async function switchDaily(box){
   if(!box.checked&&!confirm('Turn the daily task off?\n\nNo letters, reminders or answers go out and no replies are read until you turn it on again, or press Run daily task now. Its times are kept.')){box.checked=true;return}
   const r=await go('schedule',{switch:box.checked?'on':'off'});if(!r||r.code)settingsBox()}
 $('bm').onclick=e=>{e.preventDefault();$('out').textContent='Drag the Fill this form button to your bookmarks bar, then click it there when a broker form is open.'};
-$('q').oninput=()=>data&&rows();$('f').onchange=e=>{filter=e.target.value;load()};
+$('q').oninput=()=>data&&rows();$('f').onchange=e=>show(e.target.value);
 // The daily run and Thunderbird change things while the page is open. A small look every few seconds says whether
 // anything did, and only then is the page drawn again; not while the tab is hidden, or a button's work is running.
 let looking=false,lost=false;
