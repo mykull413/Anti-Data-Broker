@@ -24,6 +24,17 @@ class PlanTest(FdbCase):
         steps, left = formfill.plan(fields, profile, 'the letter')
         return {s['i']: s for s in steps}, left
 
+    def test_your_main_address_is_never_the_additional_one(self):
+        form = [field(0, 'Email', type='email'), field(1, 'Additional email', type='email'), field(2, 'Additional email 2', type='email')]
+        got, _ = self.steps(form, REPLY_ONLY)
+        self.assertEqual({i: s['value'] for i, s in got.items()}, {0: 'aq@example.org', 1: 'avery@example.com'})
+        # The site already put an address in the email box: the extra boxes get only the others.
+        for there, extra in (('aq@example.org', ['avery@example.com']), ('avery@example.com', ['aq@example.org']), ('requests@example.net', ['aq@example.org', 'avery@example.com'])):
+            standing = [dict(form[0], filled=True, holds=there)] + form[1:]
+            self.assertEqual([s['value'] for s in self.steps(standing, REPLY_ONLY)[0].values()], extra, there)
+            steps, _ = formfill.plan(form[1:], REPLY_ONLY, 'the letter', locked=[there])
+            self.assertEqual([s['value'] for s in steps], extra, there + ' in a box you cannot change')
+
     def test_an_address_that_is_not_where_you_live_never_gets_your_street(self):
         home = dict(PROFILE, street='12 Sample Road', uses={'street': {'forms': True}})
         labels = ['IP address', 'Your IP address (optional)', 'IPv4 Address', 'IP Addresses', 'IP', 'Website address', 'Web address of the page', 'MAC address']
@@ -332,7 +343,7 @@ class AddressTest(FdbCase):
 
     def test_an_other_email_box_gets_another_address_and_confirm_email_the_same_one(self):
         got = self.plan([field(0, 'Email', type='email'), field(1, 'Confirm email', type='email'), field(2, 'Alternate email address')])
-        self.assertEqual((got[0], got[1], got[2]), ('requests@example.net', 'requests@example.net', 'aq@example.org'))
+        self.assertEqual((got[0], got[1], got[2]), ('aq@example.org', 'aq@example.org', 'avery@example.com'))
 
     def test_with_your_own_address_as_sender_nothing_changes_but_the_text(self):
         self.assertEqual(self.plan([field(0, 'Email', type='email'), field(1, 'Name')], PROFILE)[0], 'avery@example.com')
@@ -447,12 +458,30 @@ class BookmarkTest(FdbCase):
         # And with a mailbox made only for these requests: which address goes where.
         cases = [[field(0, 'Email', type='email'), field(1, 'Notes', tag='textarea'), field(2, 'More', tag='textarea')],
                  [field(0, 'Email', type='email'), field(1, 'Name')],
-                 [field(0, 'Email', type='email'), field(1, 'Confirm email', type='email'), field(2, 'Alternate email address')]]
+                 [field(0, 'Email', type='email'), field(1, 'Confirm email', type='email'), field(2, 'Alternate email address')],
+                 [dict(field(0, 'Email', type='email', filled=True), holds='avery@example.com'), field(1, 'Additional email', type='email'), field(2, 'Notes', tag='textarea')],
+                 [field(0, 'Email', type='email'), field(1, 'Additional email', type='email'), field(2, 'Third email')]]
         values, middle = formfill.bookmark_values(REPLY_ONLY)
         values['body'] = 'the letter'
         script = ('const R=' + json.dumps(formfill.bookmark_patterns()) + ';' + formfill.PLAN_JS
                   + 'const out=' + json.dumps(cases) + '.map(f=>plan(f,' + json.dumps(values) + ',' + json.dumps(middle) + ')[0]);console.log(JSON.stringify(out));')
         self.assertEqual(json.loads(self.node(script)), [formfill.plan(case, REPLY_ONLY, 'the letter')[0] for case in cases])
+
+    def test_a_list_that_does_not_say_it_is_one_is_picked_from_and_a_link_is_not(self):
+        script = """
+          global.window = {}; global.getComputedStyle = () => ({opacity: '1'});
+          global.Event = global.MouseEvent = global.KeyboardEvent = class { constructor(type) { this.type = type; } };
+          global.HTMLInputElement = class {}; global.HTMLSelectElement = class {}; global.HTMLTextAreaElement = class {};
+          const clicked = [], items = [];
+          const make = (name, link, act) => ({name, tagName: 'DIV', textContent: name, innerText: name, style: {}, getBoundingClientRect: () => ({width: 9, height: 9}), scrollIntoView() {}, focus() {}, getAttribute: () => null, contains() { return false; },
+            closest: what => link && what.includes('a[href]') ? {} : null, getRootNode: () => document, dispatchEvent(e) { if (e.type === 'click') { clicked.push(name + (link ? ' link' : '')); if (act) act(); } }});
+          global.document = {querySelector: () => null, getElementById: () => null, querySelectorAll: what => what.includes('li') ? items : []};
+          items.push(make('Utah', true), make('Utah'));
+          const list = make('Select state', false, () => items.push(make('Utah', true), make('Texas'), Object.assign(make('Utah'), {fresh: true})));
+          window.__fdb = [list];
+          (async () => { const done = await (""" + formfill.APPLY.strip() + """)([{i: 0, pick: ['Utah', 'UT'], type: 'Utah', label: 'State'}]);
+            console.log(JSON.stringify([done, clicked, window.__fdbMissed])); })();"""
+        self.assertEqual(json.loads(self.node(script)), [1, ['Select state', 'Utah'], []])
 
     def test_a_tick_stays_on_a_form_that_counts_every_signal_as_a_click(self):
         script = """

@@ -78,8 +78,17 @@ COLLECT = r'''(() => {
     return ''; };
   // Whether an answer was picked, by you or by an earlier press of the button, and did not come with the page.
   const chosen = el => !!el.__fdbSet || (el.tagName === 'SELECT' ? el.selectedIndex !== Math.max(0, [...el.options].findIndex(o => o.defaultSelected)) : !!el.checked && !el.defaultChecked);
+  // A box you cannot type in may still be a drop-down: a click on it opens the list.
+  const opens = el => el.tagName === 'INPUT' && el.readOnly && ['text', 'search', ''].includes(el.type) && (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox' || /^\W*(?:please )?(?:select|choose|pick)\b/i.test(el.placeholder));
+  // An email address the site already put in a box you cannot change (often the one its link went to).
+  const locked = all('input').filter(el => (el.disabled || el.readOnly) && el.type !== 'hidden' && shown(el) && /^\S+@\S+\.\S+$/.test(txt(el.value))).map(el => txt(el.value).toLowerCase());
   for (const el of all('input, textarea, select')) {
     const type = (el.type || el.tagName).toLowerCase();
+    if (!el.disabled && shown(el) && opens(el)) {
+      window.__fdb.push(el);
+      fields.push({i: window.__fdb.length - 1, tag: 'combo', type: 'combo', name: el.name || el.id || '', label: (el.labels && el.labels.length ? own(el) : near(el)) || own(el), group: '', required: el.required || el.getAttribute('aria-required') === 'true',
+                   filled: !!el.value, options: [], values: [], shows: txt(el.value), chosen: true, combo: true});
+      continue; }
     if (['hidden', 'submit', 'button', 'reset', 'image', 'password', 'search'].includes(type) || el.disabled || el.readOnly || !(shown(el) || behind(el))) continue;
     window.__fdb.push(el);
     const select = el.tagName === 'SELECT', role = (el.getAttribute('role') || '').toLowerCase();
@@ -87,6 +96,7 @@ COLLECT = r'''(() => {
     fields.push({i: window.__fdb.length - 1, tag: el.tagName.toLowerCase(), type: type, name: el.name || el.id || '',
                  label: named(el) || txt(el.name || el.id || ''), group: (type === 'radio' || type === 'checkbox') ? question(el) : '',
                  required: el.required || el.getAttribute('aria-required') === 'true', filled: (type === 'checkbox' || type === 'radio') ? el.checked : select ? el.selectedIndex > 0 : !!el.value,
+                 holds: /^\S+@\S+\.\S+$/.test(txt(el.value)) ? txt(el.value).toLowerCase() : '',
                  options: select ? [...el.options].map(o => txt(o.text)) : [], values: select ? [...el.options].map(o => txt(o.value)) : [],
                  shows: select ? txt((el.options[el.selectedIndex] || {}).text) : combo ? showing(el) : '', chosen: combo || chosen(el), combo: combo});
   }
@@ -98,6 +108,16 @@ COLLECT = r'''(() => {
     const label = own(el), shows = txt(el.innerText);
     fields.push({i: window.__fdb.length - 1, tag: 'combo', type: 'combo', name: el.id || '', label: (label && label !== shows ? label : near(el)) || label,
                  group: '', required: el.getAttribute('aria-required') === 'true' || /(?:^|[^t] )\(?required\)?$|\*$/i.test(near(el) || label), filled: false, options: [], values: [], shows: showing(el), chosen: true, combo: true});
+  }
+  // A plain button or box that says "Select state" and opens a list, with nothing in the page to say it is a drop-down.
+  // Only for a state or a country, never one that sends the form, and not the country switch at the top or bottom of a site.
+  for (const el of all('button, [role=button], [tabindex], [aria-haspopup]')) {
+    if (['INPUT', 'SELECT', 'TEXTAREA', 'A'].includes(el.tagName) || el.tagName === 'BUTTON' && el.type !== 'button' || el.disabled || el.closest('header, footer, nav, a, [aria-disabled=true]') || !shown(el) || el.querySelector('input, select, textarea, button')) continue;
+    const shows = txt(el.innerText), label = near(el) || own(el) || shows;
+    if (!/^\W*(?:please )?(?:select|choose|pick)\b/i.test(shows) || shows.length > 60 || !/\b(?:state|province|country)\b/i.test(label + ' ' + shows)) continue;
+    if (window.__fdb.some(f => f.contains(el) || el.contains(f))) continue;
+    window.__fdb.push(el);
+    fields.push({i: window.__fdb.length - 1, tag: 'combo', type: 'combo', name: el.id || '', label: /\b(?:state|province|country)\b/i.test(label) ? label : shows, group: '', required: /\*$/.test(label), filled: false, options: [], values: [], shows: shows, chosen: false, combo: true});
   }
   const kinds = [['Cloudflare', 'iframe[src*="challenges.cloudflare"], iframe[src*="turnstile"], .cf-turnstile, #challenge-form, #cf-challenge-running'],
                  ['hCaptcha', 'iframe[src*="hcaptcha"], .h-captcha'], ['reCAPTCHA', 'iframe[src*="recaptcha"], .g-recaptcha'], ['CAPTCHA', '[data-sitekey]']];
@@ -112,7 +132,7 @@ COLLECT = r'''(() => {
     if (!/^https?:$/.test(u.protocol) || u.origin === location.origin || other.test(u.href) || !shown(f) || r.width < 200 || r.height < 100) continue;
     if (!boxes.some(b => b.url === u.href)) boxes.push({url: u.href, origin: u.origin, host: u.hostname});
   }
-  return JSON.stringify({url: location.href, fields: fields, captcha: captcha, boxes: boxes, text: txt(document.body ? document.body.innerText : '').slice(0, 3000)});
+  return JSON.stringify({url: location.href, fields: fields, captcha: captcha, boxes: boxes, locked: locked, text: txt(document.body ? document.body.innerText : '').slice(0, 3000)});
 })()'''
 
 # Put the chosen values in, the way typing would (so pages built with React and the like notice), and outline each
@@ -170,17 +190,22 @@ APPLY = r'''((plan) => {
   const best = (options, names, exact) => { const wanted = names.map(norm);
     return options.find(o => wanted.indexOf(norm(o.innerText)) >= 0)
       || !exact && options.find(o => wanted.some(w => w.length > 3 && norm(o.innerText).indexOf(w) === 0)) || null; };
+  // A list that does not say it is one: whatever shows your choice, word for word, and was not there before the click. Never a link.
+  const saying = step => { const wanted = step.pick.map(norm), roots = [...new Set([document, ...picks.map(p => p[0].getRootNode())])];
+    const found = roots.flatMap(root => [...root.querySelectorAll('li, div, span, button, p, td, [role]')]).filter(e => (e.textContent || '').length < 60 && wanted.indexOf(norm(e.textContent)) >= 0 && seen(e) && !e.closest('a[href], label') && !(e.closest('button') || {type: 'button'}).type.match(/submit|reset/));
+    return found.filter(e => !found.some(o => o !== e && e.contains(o))).sort((a, b) => wanted.indexOf(norm(a.textContent)) - wanted.indexOf(norm(b.textContent))); };
   return (async () => {
     for (const [el, step] of picks) {
+      const already = new Set(step.exact ? [] : saying(step));
       el.scrollIntoView({block: 'center'});
       el.focus();
-      if (el.tagName === 'INPUT') { setValue(el, step.type || step.pick[0]); el.dispatchEvent(new Event('input', {bubbles: true})); }
+      if (el.tagName === 'INPUT' && !el.readOnly) { setValue(el, step.type || step.pick[0]); el.dispatchEvent(new Event('input', {bubbles: true})); }
       else press(el);
       let hit = null;
-      for (let wait = 0; wait < 25 && !hit; wait++) { await sleep(100); hit = best(listed(el), step.pick, step.exact); }
+      for (let wait = 0; wait < 25 && !hit; wait++) { await sleep(100); hit = best(listed(el), step.pick, step.exact) || (step.exact || wait < 2 ? null : saying(step).find(e => !already.has(e) && !el.contains(e)) || null); }
       if (hit) { hit.scrollIntoView({block: 'nearest'}); press(hit); await sleep(150); outline(el, '#16a34a'); done++; }
       else { el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-        if (el.tagName === 'INPUT') { setValue(el, ''); el.dispatchEvent(new Event('input', {bubbles: true})); }
+        if (el.tagName === 'INPUT' && !el.readOnly) { setValue(el, ''); el.dispatchEvent(new Event('input', {bubbles: true})); }
         outline(el, '#f59e0b'); window.__fdbMissed.push(step.label || 'a drop-down'); }
     }
     if (ticked.length) await sleep(200);
@@ -522,7 +547,7 @@ def request_answers(fields):
 def form_emails(profile):
     """(the address a form gets for replies, your other addresses). Replies go to the mailbox the tool reads, so a
     "confirm your email" or "deleted" lands where the dashboard sees it; the addresses brokers know you by are named
-    in the request text, so they still search for them."""
+    in the request text, so they still search for them. A form with boxes for more addresses goes by email_boxes()."""
     contact = str(profile.get('email') or '').strip().lower()
     lookup = [e.lower() for e in person.lookup_emails(profile)]
     contact = contact or (lookup[0] if lookup else '')
@@ -535,21 +560,29 @@ def known_email(profile):
     return (lookup[0] if lookup else str(profile.get('email') or '')).strip().lower()
 
 
+def email_boxes(fields, wants, contact, known, lookup, locked=()):
+    """(what the email box gets, what the boxes for more addresses get). With boxes for more, the first is the address brokers know
+    you by and the next ones your others: your main address is never offered as an extra, nor one that already stands in the email box."""
+    if 'other email' not in wants.values():
+        return contact if 'body' in wants.values() else known, []
+    there = {e.lower() for e in locked} | {f.get('holds') for f in fields if f['filled'] and wants.get(f['i']) == 'email'} - {'', None}
+    return known, [e for e in lookup if e not in (there or {known})]
+
+
 def text_boxes(fields):
     """What each typed box wants, by its index."""
     return {f['i']: what_text_field(f) for f in fields if f['type'] not in ('checkbox', 'radio', 'file') and f['tag'] in ('input', 'textarea')}
 
 
-def plan(fields, profile, body):
+def plan(fields, profile, body, locked=()):
     """Decide what goes where. Returns the steps for the page, and what is left for you: a list of short notes.
     Only the details you chose to use in forms are ever filled in; anything else is pointed out and left empty."""
     profile = person.used_in(profile, 'forms')
     first, middle, last = name_parts(profile['name'])
-    contact, others = form_emails(profile)
     wants = text_boxes(fields)
     # No box to name your other addresses in: the email box gets the one they know you by, so they can find you.
-    by_text = 'body' in wants.values() or 'other email' in wants.values()
-    values = {'first': first, 'last': last, 'name': profile['name'], 'email': contact if by_text else known_email(profile),
+    address, others = email_boxes(fields, wants, form_emails(profile)[0], known_email(profile), [e.lower() for e in person.lookup_emails(profile)], locked)
+    values = {'first': first, 'last': last, 'name': profile['name'], 'email': address,
               'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), 'body': body, **more_values(profile)}
     names = {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}
     steps, left, radios_set, body_box, more_emails = [], [], set(), None, -1
@@ -764,9 +797,11 @@ const birthNumber = (part, iso) => iso.split('-')[['year', 'month', 'day'].index
 const birthOption = (options, part, iso) => { const n = options.findIndex(o => (/^\s*\d+\s*$/.test(o) ? Number(o) : part === 'month' ? monthIn(o) : -1) === Number(birthNumber(part, iso))); return n < 0 ? null : n; };
 const birthWords = (part, iso) => { const number = birthNumber(part, iso), m = part === 'month' ? R.months[Number(number) - 1] : '', name = m && m[0].toUpperCase() + m.slice(1);
   return (name ? [name, name.slice(0, 3)] : []).concat([number, String(Number(number))]); };
-const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {}; let bodyBox = null, moreEmails = -1;
+const plan = (fields, V0, middle, locked) => { const steps = [], left = [], radios = {}; let bodyBox = null, moreEmails = -1;
   const wants = fields.filter(f => ['checkbox', 'radio', 'file'].indexOf(f.type) < 0 && (f.tag === 'input' || f.tag === 'textarea')).map(whatText);
-  const V = Object.assign({}, V0, {email: wants.indexOf('body') >= 0 || wants.indexOf('other email') >= 0 ? V0.email : V0['known email']});
+  const more = wants.indexOf('other email') >= 0, there = (locked || []).concat(fields.filter(f => f.filled && f.holds && f.tag === 'input' && whatText(f) === 'email').map(f => f.holds));
+  const V = Object.assign({}, V0, {email: !more && wants.indexOf('body') >= 0 ? V0.email : V0['known email'],
+    'other emails': (V0['lookup emails'] || []).filter(e => (there.length ? there : [V0['known email']]).indexOf(e) < 0)});
   const answers = requestAnswers(fields);
   const parts = birthParts(fields), iso = V.birth && V.birth.iso;
   for (const f of fields) { const label = f.label, group = f.group, kind = f.type, part = parts[f.i];
@@ -826,10 +861,23 @@ const plan = (fields, V0, middle) => { const steps = [], left = [], radios = {};
 PANEL_JS = r'''
 const fill = async entry => { // read this page or box, put the details in, and say what is left
   let page; try { page = JSON.parse(collect()); } catch (e) { page = {}; }
-  const fields = page.fields || [], r = plan(fields, Object.assign({}, D.values, entry && entry.email ? {email: entry.email, 'known email': entry.email, 'other emails': []} : {}, {body: entry ? entry.body : ''}), D.middle);
-  const n = fields.length ? await apply(r[0]) : 0;
-  (window.__fdbMissed || []).forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
-  (window.__fdbUnticked || []).forEach(label => r[1].push('Tick it yourself: "' + label + '" (it did not stay ticked)'));
+  const fields = page.fields || [], values = Object.assign({}, D.values, entry && entry.email ? {email: entry.email, 'known email': entry.email, 'other emails': [], 'lookup emails': []} : {}, {body: entry ? entry.body : ''});
+  const r = plan(fields, values, D.middle, page.locked);
+  let n = fields.length ? await apply(r[0]) : 0;
+  const missed = window.__fdbMissed || [], unticked = window.__fdbUnticked || [];
+  // Some lists of states are only filled in, or only appear, once a country is chosen: look again for those.
+  if (r[0].some(s => 'option' in s || s.pick)) {
+    const isState = f => (f.tag === 'select' || f.tag === 'combo' ? selectWants(f) : whatText(f)) === 'region';
+    const done = new Set(r[0].filter(s => !s.mark).map(s => window.__fdb[s.i])), late = fields.filter(f => isState(f) && !f.filled && !done.has(window.__fdb[f.i])).map(f => f.label.slice(0, 90));
+    for (let look = 0; look < (late.length ? 6 : 1); look++) { await new Promise(w => setTimeout(w, 400));
+      let now; try { now = JSON.parse(collect()).fields; } catch (e) { break; }
+      const steps = plan(now, values, D.middle, page.locked)[0].filter(s => !s.mark && !('check' in s) && !done.has(window.__fdb[s.i]) && isState(now.filter(f => f.i === s.i)[0]));
+      if (!steps.length) continue;
+      n += await apply(steps); (window.__fdbMissed || []).forEach(label => missed.push(label));
+      late.forEach(label => { const at = r[1].indexOf('Pick one yourself: "' + label + '"'); if (at >= 0) r[1].splice(at, 1); });
+      break; } }
+  missed.forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
+  unticked.forEach(label => r[1].push('Tick it yourself: "' + label + '" (it did not stay ticked)'));
   return {fields: fields.length, n: n, left: r[1], captcha: page.captcha || '', boxes: page.boxes || [], origin: self.origin}; };
 // Inside a box on the page (the browser button only): no panel here, the page itself asks for this. A hidden box is left alone.
 if (D.part) { self.__fdbPart = ref => innerWidth < 150 || innerHeight < 50 ? null : fill(D.forms.filter(e => e.ref === ref)[0] || null); return; }
@@ -938,7 +986,7 @@ def bookmark_values(profile):
     profile = person.used_in(profile, 'forms')
     first, middle, last = name_parts(profile['name'])
     contact, others = form_emails(profile)
-    return {'first': first, 'last': last, 'name': profile['name'], 'email': contact, 'other emails': others, 'known email': known_email(profile),
+    return {'first': first, 'last': last, 'name': profile['name'], 'email': contact, 'other emails': others, 'lookup emails': [e.lower() for e in person.lookup_emails(profile)], 'known email': known_email(profile),
             'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), **more_values(profile),
             'names': {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}}, middle
 
