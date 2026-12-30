@@ -603,7 +603,7 @@ def message_queue(state, rows):
         request = state['requests'][row['ref']]
         mails = [r for r in request.get('replies') or [] if r.get('kind') == ('wants_details' if request.get('asks') in ('wants_street', 'wants_phone', 'wants_street_phone') else request.get('asks') or ('log_in' if request.get('log_in') else 'new_message'))]
         mail = mails[-1] if mails else {}
-        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request), 'link': request.get('message_link', ''), 'log_in': bool(request.get('log_in')), 'asks': records.ASKS.get(request.get('asks'), ''), 'can_say_no': tracker.can_say_no(state, request), 'send': what_to_send(state, request), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
+        out.append({'ref': row['ref'], 'company': row['company'], 'mailbox': rounds.address(request) or request.get('log_in') and request.get('log_in_as') or '', 'link': request.get('message_link', ''), 'log_in': bool(request.get('log_in')), 'asks': records.ASKS.get(request.get('asks'), ''), 'can_say_no': tracker.can_say_no(state, request), 'send': what_to_send(state, request), 'at': mail.get('at', 0), 'file': mail.get('file', ''),
                     'day': clock.day(mail['at']) + ' (' + ago(mail['at']) + ')' if mail.get('at') else '', 'from': mail.get('from', ''), 'subject': mail.get('subject', '')})
     out.sort(key=lambda e: (e['at'], e['company'].lower()))
     return out

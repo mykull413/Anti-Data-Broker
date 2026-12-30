@@ -153,7 +153,7 @@ Some brokers can only look you up by something you never gave them: **where you 
    - **They Have Nothing on Me** closes it.
    - **They Refuse** shows if they ask again after you said no. It marks them **Refused to Delete**.
 
-If a broker only deletes your data when you ask **from inside your account with them**, it shows under Messages to Read too. **Open Their Website**, log in, ask there, then press **They asked me something, and I answered**.
+If a broker only deletes your data when you ask **from inside your account with them**, it shows under Messages to Read too. **Open Their Website**, log in, ask there, then press **They asked me something, and I answered**. If they do this for each of your email addresses, **Sent to** says which one it is about, and the request stays open until each is finished. For 60 days after a request closes, an email that asks you to log in or confirm opens it again.
 
 ### Brokers that want one form per email address
 

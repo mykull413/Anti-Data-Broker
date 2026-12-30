@@ -116,6 +116,32 @@ LETTER_KINDS = FORM_KINDS
 ABOUT_PRIVACY = r'\b(?:privacy|personal (?:data|information)|data (?:subject|removal|deletion|request)|delet|erasure|opt[- ]?out|do not sell|ccpa|cpra|consumer (?:rights?|request))'
 
 
+CLOSED_WATCH = 60  # days after a request closed as deleted, or as holding nothing, in which its broker may still need you
+
+
+def closed_at(request):
+    """When a request that is deleted, or holds nothing, closed: their last word on it, or yours; 0 when it is open."""
+    if request['state'] not in replies.SETTLED:
+        return 0
+    said = [r.get('at', 0) for r in request.get('replies') or () if r.get('kind') in replies.SETTLED]
+    # What came the day you closed it, you had seen; but after their page said "deleted", a mail to confirm may follow at once.
+    days = [keep.day_seconds(line[:10]) + (0 if request.get('by_page') else clock.DAY) for line in request.get('log', [])[-1:]]
+    return max([*said, request.get('set_at') or 0]) or max(days, default=0)
+
+
+def closed_sites(state, sent):
+    """The domains of brokers whose request closed lately: {domain: references}. Their mail is opened when its subject is
+    about privacy, and counts only when it still needs something from you (see replies.still_needs_you)."""
+    found = {}
+    for ref, request in sent.items():
+        broker = state['brokers'][request['broker']]
+        if closed_at(request) > clock.now() - CLOSED_WATCH * clock.DAY and request['broker'] not in state.get('skip', []):
+            for domain in {*formcheck.their_domains(broker), addresses.email_domain(broker.get('email'))} - {''}:
+                if domain not in SHARED_MAIL and not under_any(domain, formcheck.FORM_HOSTS):
+                    found.setdefault(domain, []).append(ref)
+    return found
+
+
 def by_form(request):
     """True for a request that went in through the broker's web form."""
     return request.get('via') == 'form' or any(re.search(r'\bform submitted\b', line, re.I) for line in request.get('log', []))
@@ -962,6 +988,50 @@ def find_confirms(state):
 PUT_RIGHT_RULES = 6  # counts up when put_right learns more
 
 
+def saved_mail(state, request, saved):
+    """The copy kept of one reply, and its words as the rules read them, or (None, '')."""
+    try:
+        message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
+        part = message.get_body(('plain', 'html'))
+        return message, words_of(message, part, part.get_content() if part else '')
+    except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
+        return None, ''
+
+
+def only_about(state, to, theirs):
+    """Whether their mail names the one address of yours it came to, and none of the others."""
+    return bool(to) and [a.lower() for a in mailboxes.own_addresses(state) if a.lower() in theirs.lower()] == [to.lower()]
+
+
+def closed_for_another(state, request, to):
+    """Whether what closed the request was only about other addresses of yours than `to`: each mailbox is read in turn, so
+    an older mail about this one may be read after it."""
+    if not to or closed_at(request) == request.get('set_at'):
+        return False
+    said = [saved_mail(state, request, r) for r in request.get('replies') or () if r.get('kind') in replies.SETTLED]
+    return bool(said) and all(message and came_to(state, message).lower() != to.lower() and only_about(state, came_to(state, message), text) for message, text in said)
+
+
+def other_address(state, request, to, theirs):
+    """They finished it for the one address of yours their mail came to and names. The mail about another of your addresses
+    that still waits for you to log in or confirm, as (text, links, address, when), or None."""
+    if request.get('rounds') or not only_about(state, to, theirs):
+        return None
+    waits = {}
+    for saved in request.get('replies') or ():  # oldest first
+        if saved.get('kind') not in ('log_in', 'click_link', *replies.SETTLED) or saved.get('at', 0) <= request.get('set_at', 0):
+            continue
+        message, text = saved_mail(state, request, saved)
+        if not message:
+            continue
+        whose = came_to(state, message)
+        if saved['kind'] in replies.SETTLED or saved['kind'] == 'click_link' and any('You confirmed your email' in line and line[:10] >= clock.day(saved['at']) for line in request['log']):
+            waits.pop(whose, None)
+        elif whose and whose.lower() != to.lower():
+            waits[whose] = (text, links_in(message), whose, saved['at'])
+    return max(waits.values(), key=lambda w: w[3], default=None)
+
+
 def read_as_receipt(state, request, kept):
     """The newest mail kept as a plain "we got it" that sends you to their form, or says they hold nothing, or None."""
     for saved in sorted((r for r in kept if r['kind'] == 'received' and r.get('at', 0) >= request.get('sent_at', 0)), key=lambda r: r.get('at', 0), reverse=True):
@@ -1186,6 +1256,11 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
                 'meaning': 'This says your letter bounced, but it came from ' + (sender or 'an unknown address') + ', which is neither your own mail provider nor the broker, '
                            'and it does not carry the ID your letter went out with. Anyone can put "mailer-daemon" in front of their own domain, so I changed nothing. '
                            'If your letter really did not arrive, paste this with "reply".'}
+    if how == 'closed':
+        words = replies.without_our_words(text, replies.our_letters(state, sent[ref]))
+        if bounce or forged or not replies.still_needs_you(state, sent[ref], replies.classify(words, state.get('learned', ())), words, came_to(state, message), came_at(message)):
+            return None
+        return replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message), at=came_at(message))
     # A form never carried a reference brokers quote back, so a reply about one counts without it when it plainly
     # answers a request: confirm your email, deleted, nothing held, received.
     plainly = '' if bounce else replies.classify(text, state.get('learned', ()))
@@ -1385,7 +1460,7 @@ def reading_context(state):
                 domains.setdefault(domain, []).append(ref)
     sent.update({**unmarked, **walled})
     by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
-    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'desks': desks(state, sent), 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
+    return {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'desks': desks(state, sent), 'linked': linked_senders(state, sent), 'by_id': by_id, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'closed': closed_sites(state, sent), 'passed': passed_over(state), 'seen': set(state.get('read', [])), 'earlier': keep.earlier(state)}
 
 
 def their_sites(state, sent):
@@ -1471,6 +1546,10 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
         alike = [r for r, name in ctx.get('names', {}).items() if len(own) >= 8 and name == own and (not arrived or arrived >= sent[r]['sent_at'] - clock.DAY)]
         if len(alike) == 1:
             return alike[0], 'name', None
+    if not refs and re.search(ABOUT_PRIVACY, str(head['Subject'] or ''), re.I):  # a broker that closed your request may still need you
+        over = {r for d, found in ctx.get('closed', {}).items() if under(addresses.plain_domain(sender), d) for r in found if arrived and arrived >= sent[r]['sent_at']}
+        if len(over) == 1:
+            return over.pop(), 'closed', None
     if ctx.get('fresh') and FORM_SUBJECT.search(str(head['Subject'] or '')) and (not arrived or arrived >= clock.now() - FORM_FRESH - clock.DAY):
         return None, 'text' if quotes_ref else 'form', None  # read for the broker it names
     if quotes_ref:
@@ -1507,7 +1586,7 @@ def scan(state, profile, box, sent, mine, seen, domains, out, lookup=False):
     by_link = {ref for refs in linked.values() for ref in refs}
     first = min((answers_from(r) if ref in by_link or r['state'] == 'id_wall' else r['sent_at'] or clock.now() for ref, r in sent.items()), default=0)
     wanted = []
-    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'desks': desks(state, sent), 'linked': linked, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'passed': passed_over(state), 'seen': seen, 'earlier': keep.earlier(state),
+    ctx = {'profile': profile, 'mine': mine, 'sent': sent, 'domains': domains, 'desks': desks(state, sent), 'linked': linked, 'fresh': fresh_forms(state, sent), 'sites': their_sites(state, sent), 'names': their_names(state, sent), 'closed': closed_sites(state, sent), 'passed': passed_over(state), 'seen': seen, 'earlier': keep.earlier(state),
            'by_id': {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}}
     for number, head, arrived, quoting in (box.heads(first) if sent else []) if isinstance(box, Listed) else imap_heads(box, first, sent):
         try:  # header lines no parser takes are passed over, and the rest still looked at

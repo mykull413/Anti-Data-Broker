@@ -1266,6 +1266,21 @@ def ask_about_the_rest(state, request, broker, kind, theirs):
     return {'to': broker['email'], 'subject': subject, 'body': body, 'draft': draft, 'kind': 'partial', 'why': why}
 
 
+# What a request to delete, opt out or see your data is called in mail that asks something of you.
+YOUR_REQUEST = r"\b(?:deletion|delete|removal|opt[- ]?out|erasure|privacy|data|consumer)(?: \w+)? requests?\b|\brequests? to (?:delete|remove|erase|opt)|\bright to (?:delete|erasure)\b|\b(?:removal|deletion|opt[- ]?out) process\b"
+
+
+def still_needs_you(state, request, kind, theirs, to, at):
+    """Whether mail that came after a request closed asks you for one more step, or came before that about another address of yours: log in and ask there, or confirm it. A
+    receipt, "use our form" and a demand change nothing then, as they are most often their automatic reply."""
+    shut = inbound.closed_at(request)
+    if not shut or not at or not at < shut + inbound.CLOSED_WATCH * clock.DAY or request.get('rounds') or not re.search(YOUR_REQUEST, theirs, re.I):
+        return False
+    if at <= shut and not (at >= (request.get('sent_at') or 0) and inbound.closed_for_another(state, request, to)):
+        return False
+    return kind == 'log_in' or kind == 'click_link' and not re.search(SURVEY, theirs, re.I) and not portal_code(theirs)[0] and inbound.news_in(request, kind, theirs, at)
+
+
 SETTLED = {'done': 'it is deleted', 'no_record': 'they hold nothing on you'}  # what closes a request for good
 
 
@@ -1476,6 +1491,10 @@ def take_reply(state, ref, text, links, to, at):
         kind = 'use_form' if last_link else 'click_link'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}
     records.log(request, 'Reply: ' + kind + '.')
+    if still_needs_you(state, request, kind, theirs, to, at):
+        records.log(request, 'Open again: they still need something from you' + (' for ' + to if to else '') + '.')
+        request.pop('by_page', None)
+        request.update(state='sent', due_at=max(request.get('due_at') or 0, clock.now() + records.SILENCE_DAYS * clock.DAY))
     if kind == 'click_link' and request['state'] == 'done' and request.pop('by_page', None):  # their page said deleted, but they still wait for you
         records.log(request, 'Open again: they want you to confirm before it is done.')
         request['state'] = 'sent'
@@ -1655,20 +1674,26 @@ def take_reply(state, ref, text, links, to, at):
             request.pop('before_verify', None)
             before = 'sent' if request['state'] == 'verify_email' else request['state']
             home = addresses.web_address(re.split(r'[;,\s]', str(broker.get('website') or '').strip())[0])  # some list many sites, their own first
-            request.update(state='message', before_message=before, log_in=True, message_link=home if home.startswith('https://') else '')
-            records.log(request, 'They want you to log in to your account with them and ask there.')
+            request.update(state='message', before_message=before, log_in=True, log_in_as=to, message_link=home if home.startswith('https://') else '')
+            records.log(request, 'They want you to log in to your account with them' + (' (' + to + ')' if to else '') + ' and ask there.')
     elif kind == 'turned_away':
         if request['state'] not in SETTLED:
             tracker.refuses(state, ref)
     elif kind in ('done', 'no_record'):
+        other = inbound.other_address(state, request, to, theirs) if request['state'] not in (*SETTLED, 'wont_delete') else None
         first = request['state'] not in (*SETTLED, 'wont_delete') or queued_partial  # a later one, or the answer to the extra letter, is never asked about
         request['state'] = request['state'] if extra and request['state'] == 'done' else kind  # deleted, then "nothing more held": still deleted
-        result['answer'] = ask_about_the_rest(state, request, broker, kind, theirs) if first and not request.get('rounds') else None
+        result['answer'] = ask_about_the_rest(state, request, broker, kind, theirs) if first and not other and not request.get('rounds') else None
         if result['answer']:
             result['meaning'] += (' They looked by one email address only, so one letter asks them to search by your name and the addresses in your request.' if result['answer']['why'] == 'one_email' else
                                   ' They named only some of your addresses, so one letter asks about the rest.') + ' The request counts as closed either way.'
         for old in ('verify_link', 'verify_more', 'verify_about', 'verify_code', 'verify_opt_out', 'verify_access', 'verify_reply', 'before_verify', 'before_refusal', 'message_link', 'before_message', 'log_in', 'asks'):
             request.pop(old, None)
+        if other:  # done for one address of yours, while another still waits for you
+            request['state'] = 'sent'
+            records.log(request, 'That was about ' + to + ' only. ' + other[2] + ' still needs you.')
+            take_reply(state, ref, *other)
+            result['meaning'] = 'They say it is finished for ' + to + ', but they still need something from you for ' + other[2] + ', so your request stays open. Look under "Messages to Read" or "Confirmations" in the dashboard.'
     elif kind == 'received':
         if request['state'] == 'verify_email' and (at and request.get('verify_at') and at <= request['verify_at'] + SAME_MOMENT or re.search(CONFIRM_TO_COME, theirs, re.I)):
             result['meaning'] = 'A receipt that came with their mail to confirm. You still have to confirm: it is under "Confirmations" in the dashboard.'
