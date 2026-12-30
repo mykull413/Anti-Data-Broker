@@ -8,7 +8,7 @@ Data brokers collect your name, addresses, phone number, relatives and habits, a
 
 Anti Data Broker does the writing and the chasing, for free, from your own Windows PC. It sends each broker a deletion letter from your own email, reads the replies, answers excuses, and reminds the ones that are late. You check in on a dashboard and do the few things only you can do.
 
-### [Download for Windows](https://github.com/mykull413/Anti-Data-Broker/releases/latest/download/AntiDataBroker.zip) · [Try the live demo](https://mykull413.github.io/Anti-Data-Broker-DEMO/) · [Read the guide](windows/README.md)
+### [Download for Windows](https://github.com/mykull413/Anti-Data-Broker/releases/latest/download/AntiDataBroker.zip) · [Check out the demo](https://mykull413.github.io/Anti-Data-Broker-DEMO/) · [Windows guide](windows/README.md) · [Linux guide](linux/README.md)
 
 ![The dashboard: totals for every kind of answer, the daily log, the tools and the list of requests](docs/images/dashboard.png)
 
@@ -26,38 +26,98 @@ There is no subscription and no account to make. Your records stay on your PC.
 
 ## Get started
 
-You need:
+**Windows**
 
-- **Windows 10 or 11.** Nothing else to install first. (On Linux? There is an [experimental version](linux/README.md).)
-- **An email address to send from.** A new, free Gmail account made just for this is best: it keeps broker mail out of your own inbox. Other addresses work too, most easily through the free [Thunderbird](https://www.thunderbird.net) mail app. [Which should I choose?](windows/README.md#app-password-or-thunderbird)
-- **Chrome, Edge or Opera**, for brokers that insist on a form.
+What you need:
+- Windows 10 or 11.
+- An email address to send from.
+- Thunderbird 153 or newer, if you want to use the Thunderbird bridge add-on. [Thunderbird](https://www.thunderbird.net) is a free mail app.
+- Chrome, Edge or Opera, if you want to use the browser extension form filler.
+> [!NOTE]
+> A new Gmail account made just for this is best: it keeps most broker mail out of your own inbox.<br/>
+> You can use any email account that supports app passwords, you can also use any email server with IMAP/SMTP connection.<br/>
+> If your email provider doesn't allow app password access, you can use the Thunderbird add on to connect that email.
 
-Then:
+Quick Install Guide:
 
-1. **[Download AntiDataBroker.zip](https://github.com/mykull413/Anti-Data-Broker/releases/latest/download/AntiDataBroker.zip)**, right-click it and choose **Extract All**.
-2. **Move the AntiDataBroker folder to where it will stay**, such as Documents or your Desktop. Avoid Downloads, Program Files and OneDrive. Do this now: moving it after Setup breaks it.
-3. **Double-click Setup.cmd** and answer its questions. If Windows says "Windows protected your PC", click **More info**, then **Run anyway**.
+1. Download the latest release [AntiDataBroker.zip](https://github.com/mykull413/Anti-Data-Broker/releases/latest/download/AntiDataBroker.zip), right-click it and choose Extract All.
+2. Move the AntiDataBroker folder where you want the program stored, such as Documents or your Desktop. Avoid Downloads, Program Files and OneDrive. Do this now: moving it after running Setup breaks it.
+3. Double-click Setup.cmd and go through the setup. If Windows says "Windows protected your PC", click More info, then Run anyway.
 
-Setup puts an **Anti Data Broker** shortcut on your desktop and schedules a daily run at 9:00 AM. You can change the time, or turn it off, in the dashboard.
+Setup puts an **Anti Data Broker** shortcut on your desktop and schedules a daily run at 9:00 AM. You can change the time or turn it off in the dashboard. To open the dashboard, double-click the Anti Data Broker shortcut on your desktop.
+
+**Linux**
+
+What you need:
+- Linux machine, it can be a headless server.
+- Python 3.12 or newer
+- `git` to download it, and `cron` for the daily run (on Ubuntu or Debian: `sudo apt install git cron`)
+- An email address to send from.
+- Chrome, Edge or Opera, if you want to use the browser extension form filler.
+> [!NOTE]
+> A new Gmail account made just for this is best: it keeps most broker mail out of your own inbox.<br/>
+> You can use any email account that supports app passwords, you can also use any email server with IMAP/SMTP connection.<br/>
+
+Quick Install Guide:
+
+1. Download [AntiDataBroker](https://github.com/mykull413/Anti-Data-Broker) from github. `git clone https://github.com/mykull413/Anti-Data-Broker.git ~/Anti-Data-Broker`
+2. Move to the Anti-Data-Broker folder. `cd ~/Anti-Data-Broker`
+3. Run the install command for the setup guide. `python3 anti_data_broker.py install`
+
+Setup will schedule a daily `cron` run at 9:00 AM. You can change the time or turn it off in the dashboard.<br/>
+To open the dashboard on the same machine, on its browser. `python3 anti_data_broker.py dashboard`<br/>
+For headless servers, you can open the dashboard on another computers browser over SSH.
 
 **In California?** Also use the state's free [DROP](https://privacy.ca.gov/drop/) service: one request there reaches every broker registered in California.
 
 ## What a normal day looks like
 
-**The program, by itself:** updates the broker list, sends the next letters (up to 40 a run unless you change it), reads new replies, and sends answers and reminders.
+**The program, by itself:** updates the broker list and itself (If you have auto-updates turned on), sends the next letters (up to 40 a run unless you change it), reads new replies and sends answers and reminders.
 
-**You, when you feel like it:** open the dashboard and see if anything is waiting for you. The numbers at the top are buttons:
+**You, when you feel like it:** open the dashboard and see if anything is waiting for you. Some of things need to be completed by you. 
 
-| Click | To |
+**The 4 buttons that need your attention:**
+
+| Button | What it is used for |
 |---|---|
-| **Forms** | Fill in the forms of brokers that don't take email |
-| **Confirmations** | Open a "confirm your request" link, after seeing where it goes |
-| **Messages to Read** | Read an answer a broker left on its own website |
-| **Refused to Delete** | See how to file a complaint, if you want to |
+| **Forms** | Fill in the forms the brokers said to fill for privacy requests |
+| **Confirmations** | Open a "confirm your request" link, for the brokers who want proof you own the email |
+| **Messages to Read** | Read an answer a broker left, either through email or on its own website (like help desk portals) |
+| **Refused to Delete** | See how to file a complaint, if you want to, after a broker refused multiple times |
+
+**The Buttons** - They act as filters when you click on them, some buttons also have a Tool associated with the button, like the **Form Submission tool**.
+
+![docs/images/adb-buttons.png](docs/images/adb-buttons.png)
 
 ![The Form Submission Tool, with buttons to open the form, say it is submitted, or say what went wrong](docs/images/forms.png)
 
-Click any request to see everything that happened with it, and **View** to read a letter or reply:
+<details>
+<summary><b>What each button means</b></summary>
+
+| Button | What it is used for |
+|---|---|
+| **All Brokers** | All the data brokers in your list |
+| **All Requests** | All of your current requests |
+| **Sent, Waiting** | Brokers who have been written to and haven't replied |
+| **Overdue** | Brokers who are past the programs deadlines |
+| **Letters to Send** | New written letters to brokers waiting to be sent |
+| **Replies to Send** | Written letters to broker replies that are waiting to be sent |
+| **Forms** | Fill in the forms the brokers said to fill for privacy requests |
+| **Confirmations** | Open a "confirm your request" link, for the brokers who want proof you own the email |
+| **Messages to Read** | Read an answer a broker left, either through email or on its own website (like help desk portals) |
+| **ignored** | List of brokers you ignored, they aren't written to |
+| **Answered, Received** | Brokers who answered with a "We received your request", nothing has been done yet |
+| **Answered, Gave Excuse** | Brokers who answered with an excuse, the program replies to try and move forwards |
+| **Answered, Data Deleted** | Brokers who answered with "We Deleted your data", marks complete until 180 days for a re-check |
+| **Answered, No Data** | Brokers who answered with "We don't have your data", marks complete until 180 days for a re-check |
+| **Refused Twice** | Sends a final letter requesting to delete your data, if they still refuse, moves to Refused to Delete |
+| **Refused to Delete** | See how to file a complaint, if you want to, after a broker refused multiple times |
+| **Can't be Reached** | List of brokers who have no way to be reached, all emails bounced and no working forms |
+| **Form wants ID** | If a form requires to upload an ID, this is the same as Refused to Delete |
+| **Non-Data Brokers** | List of companies that aren't data brokers but may have your data if you used them. You need to opt out yourself |
+</details>
+
+Click any request to see a log of that broker, **Manage** button to edit the broker and **View** button to read a letter or reply:
 
 ![One request with its history: letter written, sent, reminder written, reminder sent](docs/images/history.png)
 
@@ -81,15 +141,15 @@ Click any request to see everything that happened with it, and **View** to read 
 
 ## What it will never do
 
-- Send your ID, or give a broker any detail you did not tick, beyond your name and the address it writes from.
-- Click a link in a broker's email.
+- Send your ID, or give a broker any detail you did not tick in settings.
+- Click a link in a broker's email on its own.
 - Get past a CAPTCHA for you.
 - Move, delete or change anything in your mailboxes.
 - Claim you are deleted when a broker only says so. It reports "Data Deleted" as their answer, not as proof.
 
 ## Your privacy
 
-Your details, letters, replies and logs are saved in the `data` folder inside the AntiDataBroker folder. Email passwords are encrypted by Windows, so only your Windows account on that PC can read them. The people who make this never receive any of it.
+Your details, letters, replies and logs are saved in the `data` folder inside the AntiDataBroker folder. On Windows - Email passwords are encrypted, so only your Windows account on that PC can read them. On Linux - Email passwords are stored on a user locked file, so only that user can read them. The people who make this program never receive any of it.
 
 The [use and privacy policy](policy.md) lists [every connection the program makes and what is sent](policy.md#7-what-leaves-your-pc), and [what the browser button and Thunderbird add-on can see](policy.md#6-what-each-part-can-see).
 
