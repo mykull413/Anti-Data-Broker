@@ -383,7 +383,7 @@ def find_forms_in_policies(state, read=None, most=POLICY_LOOKS):
     found, watch = [], timings.Stopwatch('privacy pages read for form links')
     asks = lambda r: records.form_waiting(r) or r['state'] == 'bounced' and r.get('bounced_to') or r['state'] == 'unreachable'  # a dead address: is there a form instead?
     page_of = lambda address: watch.timed('page from their site', read or read_page, address, broker)
-    for request in [r for r in state['requests'].values() if asks(r) and not r.get('policy_read') and not r.get('form_by_you') and r['broker'] not in state.get('skip', [])
+    for request in [r for r in state['requests'].values() if asks(r) and not r.get('policy_read') and not r.get('form_by_you') and not last_page(r) and r['broker'] not in state.get('skip', [])
                     and (looks_like_policy(request_form(state, r)) or on_their_own_site(request_form(state, r), state['brokers'][r['broker']]))][:most]:
         broker, url = state['brokers'][request['broker']], request_form(state, request)
         given = url
@@ -672,16 +672,22 @@ def check_form(url, broker, read=None):
             'email_check': form['email_check'], 'phone_check': form['phone_check'], 'checked': clock.day(clock.now()), 'meaning': ' '.join(words)}
 
 
+def last_page(request):
+    """The page that finishes your request, from the link they mailed you after their first form, while it waits for you in Forms.
+    Made for you alone and often good for a day: only you open it, and nothing here looks at it first."""
+    return request['last_page'][0] if request.get('last_page') and request['state'] == 'form' else ''
+
+
 def request_form(state, request):
-    """The form for this request: the one their reply named, or their privacy page."""
-    return request.get('form_url') or addresses.form_url(state['brokers'][request['broker']])
+    """The form for this request: the last page they mailed you, the one their reply named, or their privacy page."""
+    return last_page(request) or request.get('form_url') or addresses.form_url(state['brokers'][request['broker']])
 
 
 def known_form(state, request):
     """Their form, when one is known: '' when all there is on record is their privacy policy or their home page, unless
     that home page was read and has the form on it."""
     url = request_form(state, request)
-    return url if request.get('form_by_you') or url and request.get('home_form') == url else '' if not url or looks_like_policy(url) or home_page(url, state['brokers'][request['broker']]) else url
+    return url if request.get('form_by_you') or last_page(request) or url and request.get('home_form') == url else '' if not url or looks_like_policy(url) or home_page(url, state['brokers'][request['broker']]) else url
 
 
 FORM_WALLS = ('not_resident', 'form_broken', 'site_blocked')
@@ -721,6 +727,8 @@ def form_check(state, ref, url=''):
         raise errors.Oops('No request with reference ' + str(ref) + '.')
     broker = state['brokers'][request['broker']]
     given = str(url or '').strip()  # a Google Form the person gives is read for them; reading it does not make it the broker's
+    if not given and last_page(request):
+        raise errors.Oops('This is the last page of their form, from a link made for you alone, so it is not looked at ahead of you. Open it yourself.')
     url = given or request_form(state, request)
     if not url:
         raise errors.Oops(broker['name'] + ' has no form page on record. Give its address.')

@@ -9,7 +9,7 @@ import subprocess
 from email.message import EmailMessage
 from unittest import mock
 
-from anti_data_broker import clock, commands, dashboard, errors, inbound, keep, mailboxes, manage, replies, storage, tracker
+from anti_data_broker import clock, commands, dashboard, errors, formcheck, formfill, formwatch, inbound, keep, mailboxes, manage, replies, storage, tracker
 
 from .support import FdbCase
 from .test_inbox import imap_heads
@@ -544,12 +544,41 @@ class LookupMailboxTests(FdbCase):
     LAST = ('<p>Here are the final steps for completing your privacy request. The link stops working after 24 hours.</p>'
             '<a href="https://formonly-broker.example/removal/form?token=abc">Click here to fill out the form</a>')
 
-    def test_the_link_to_the_last_page_of_their_form_waits_under_confirmations(self):
-        self.read({'INBOX': {b'1': mail('noreply@formonly-broker.example', 'Complete your request', self.LAST, '<l1@x>', html=True)}})
-        self.assertEqual((self.request['state'], self.request['verify_link']), ('verify_email', 'https://formonly-broker.example/removal/form?token=abc'))
+    LAST_LINK = 'https://formonly-broker.example/removal/form?token='
+
+    def last(self, number, token):
+        self.read({'INBOX': {number.encode(): mail('noreply@formonly-broker.example', 'Complete your request', self.LAST.replace('token=abc', 'token=' + token), '<l' + number + '@x>', html=True)}})
+
+    def test_the_link_to_the_last_page_of_their_form_puts_it_back_in_forms(self):
+        first = formcheck.request_form(self.state, self.request)
+        self.last('1', 'abc')
+        self.assertEqual((self.request['state'], formcheck.request_form(self.state, self.request)), ('form', self.LAST_LINK + 'abc'))
         self.assertIn('one last page', ' '.join(self.request['log']))
-        tracker.email_confirmed(self.state, self.request['ref'])
-        self.assertEqual(self.request['state'], 'sent')
+        self.assertIn(self.LAST_LINK + 'abc', [e['url'] for e in formfill.own_browser_queue(self.state)], 'the browser button knows it')
+        self.assertIn('last page of their form', dashboard.warned(self.state, self.request['ref'])['warnings'][0])
+        self.last('2', 'def')  # you started again, and they sent a new link
+        self.assertEqual(formcheck.request_form(self.state, self.request), self.LAST_LINK + 'def')
+        tracker.mark_sent(self.state, [self.request['ref']])
+        self.assertEqual((self.request['state'], formcheck.request_form(self.state, self.request)), ('sent', first), 'the used link is not offered again')
+        manage.back_to_form(self.state, self.request['ref'])
+        self.assertEqual(formcheck.request_form(self.state, self.request), first)
+
+    def test_a_last_page_is_never_opened_ahead_of_you(self):
+        self.last('1', 'abc')
+        opened = lambda *given: self.fail('it opened ' + str(given))
+        formwatch.warn_forms(self.state, read=opened)
+        with mock.patch.object(formcheck, 'read_page', opened), self.assertRaises(errors.Oops):
+            formcheck.form_check(self.state, self.request['ref'])
+
+    def test_a_last_page_left_alone_before_is_found_again(self):
+        keep.keep(self.state, self.request['ref'], mail('noreply@formonly-broker.example', 'Complete your request', self.LAST, '<l@x>', html=True), ident='<l@x>', kind='unconfirmed', how='domain')
+        self.assertEqual(len(inbound.read_left_alone_again(self.state)), 1)
+        self.assertEqual((self.request['state'], formcheck.request_form(self.state, self.request)), ('form', self.LAST_LINK + 'abc'))
+
+    def test_a_last_page_with_no_link_of_theirs_waits_under_confirmations(self):
+        raw = mail('noreply@formonly-broker.example', 'Complete your request', self.LAST.replace('formonly-broker.example', 'elsewhere.example'), '<l9@x>', html=True)
+        self.read({'INBOX': {b'9': raw}})
+        self.assertEqual((self.request['state'], self.request['verify_link']), ('verify_email', ''))
 
     def test_a_confirm_mail_to_each_address_once_taken_for_receipts_gives_both_links(self):
         body = '<p>We received a privacy request for this address. If you made this request, click below to confirm it.</p><a href="https://formonly-broker.example/verify?token=%s">Confirm request</a>'

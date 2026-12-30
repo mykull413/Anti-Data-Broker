@@ -101,7 +101,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email', 'log_in', 'wants_work', 'wants_ad_id')
-LEFT_RULES = 12  # counts up when read_left_alone_again learns more
+LEFT_RULES = 13  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -117,7 +117,7 @@ def by_form(request):
 
 def last_step(request, text):
     """Whether their mail, after you filled in their page, gives a link to the form that finishes it."""
-    return (by_form(request) and request['state'] in ('sent', 'acknowledged', 'verify_email')
+    return (by_form(request) and request['state'] in ('sent', 'acknowledged', 'verify_email', 'form')
             and bool(re.search(replies.LAST_STEP, ' '.join(str(text).split()), re.I)))
 
 
@@ -884,8 +884,9 @@ def read_left_alone_again(state):
                      or saved['kind'] == 'unconfirmed' and by_form(request) and (kind in ('no_record', 'done', 'turned_away') or kind == 'new_message' and news_in(request, kind, words, saved['at']))
                      # An answer from their own domain that did not name your letter, once left alone and now read as a receipt.
                      or saved['kind'] == 'unconfirmed' and request['state'] == 'sent' and not by_form(request) and saved.get('how') == 'domain' and kind == 'received' and bool(re.search(ABOUT_PRIVACY, words, re.I)))
+            knows = knows or saved['kind'] in ('unconfirmed', 'unclear', 'received') and last_step(request, words)  # the link to the form that finishes it
             own_form = saved['kind'] == 'unconfirmed' and not by_form(request) and sends_to_own_form(request, broker, message, kind)
-            asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE + '|' + replies.ACTION_VERIFY, words, re.I) or replies.reply_word(words)[0] or by_form(request) and replies.verify_code(words)[0])
+            asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE + '|' + replies.ACTION_VERIFY + '|' + replies.FINISH_CLICK, words, re.I) or replies.reply_word(words)[0] or by_form(request) and replies.verify_code(words)[0])
             twin = request['state'] == 'verify_email' and saved['kind'] == 'received' and abs(saved['at'] - (request.get('verify_at') or 0)) <= replies.SAME_MOMENT  # each address of yours got a link of its own
             # A receipt, or a new address, that says something plainer further on. Only while nothing but receipts came after it.
             plainer = (saved['kind'] in ('received', 'moved') and (kind in ('done', 'no_record', 'use_form', 'wants_ad_id', 'wants_work', 'log_in') or kind == 'click_link' and bool(re.search(replies.CONFIRM_HERE, words, re.I)))
@@ -1075,7 +1076,7 @@ def read_forms_again(state):
     get better. A form that came from somewhere else than that reply stays. Returns what was found, as {ref, broker, form, named}."""
     found = []
     for request in state['requests'].values():
-        if (not records.form_waiting(request) or request.get('form_by_you') or request['broker'] in state.get('skip', []) or request.get('form_read_again') == FORM_RULES):
+        if (not records.form_waiting(request) or request.get('form_by_you') or formcheck.last_page(request) or request['broker'] in state.get('skip', []) or request.get('form_read_again') == FORM_RULES):
             continue
         request['form_read_again'] = FORM_RULES
         broker, before = state['brokers'][request['broker']], request.get('named_form')

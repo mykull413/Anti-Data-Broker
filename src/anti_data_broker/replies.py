@@ -1456,8 +1456,10 @@ def take_reply(state, ref, text, links, to, at):
     if kind == 'click_link' and form_not_confirm(state, request, theirs, text, links):
         kind = 'use_form'
     last_step = kind in ('use_form', 'unclear', 'received') and inbound.last_step(request, theirs)
-    if last_step:
-        kind = 'click_link'
+    last_link = ''
+    if last_step:  # the page is a form: it goes to Forms with their new link, or, with no link to be found, under Confirmations
+        last_link = '' if request.get('rounds') else formcheck.form_link(formcheck.with_links(text, links_of(text, links)), broker, person.for_broker(profile, broker), ref)
+        kind = 'use_form' if last_link else 'click_link'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}
     records.log(request, 'Reply: ' + kind + '.')
     if kind == 'click_link' and request['state'] == 'done' and request.pop('by_page', None):  # their page said deleted, but they still wait for you
@@ -1526,6 +1528,15 @@ def take_reply(state, ref, text, links, to, at):
         result['meaning'] = ('They already said ' + SETTLED[request['state']] + ', so this changes nothing and nothing is sent. '
                              'It is most likely their automatic reply again. If they really want more from you, answer them yourself.')
         records.log(request, 'Kept as ' + request['state'] + ': a later reply read as ' + kind + ' changes nothing.')
+    elif last_link:
+        records.drop_confirm(request)
+        request.pop('before_verify', None)
+        for old in ('named_form', 'warned', 'form_check'):  # these were about their first page
+            request.pop(old, None)
+        request.update(state='form', via='form', last_page=[last_link, at or clock.now()], body=templates.form_text(profile, request['law'], ref))
+        records.log(request, 'They sent a link to one last page to fill in (on ' + urllib.parse.urlsplit(last_link).hostname + ').')
+        result['form'] = last_link
+        result['meaning'] = 'Your request is not finished: they sent a link to one last page to fill in. It is ' + pages.forms_place() + ' now. Such links often stop working within a day.'
     elif request.get('rounds') and kind in ('use_form', 'bounced'):
         if kind == 'use_form':
             result['meaning'] = 'Their form is already being filled in once for each of your email addresses, so this changes nothing.'

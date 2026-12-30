@@ -521,7 +521,7 @@ def can_do(state, request, queued):
     out += ['broken', 'blocked', 'noid', 'notmine'] if not closed and not refuses and not gone and (waiting or request.get('via') == 'form') else []
     out += ['notlisted', 'retry' if refuses else 'refuses'] if not closed else []
     out += ['reachable'] if gone and (request.get('unreachable') or {}).get('by_you') else ['unreachable'] if not closed and not refuses and not gone else []
-    out += ['checkform'] if not closed and not refuses and formcheck.request_form(state, request) else []
+    out += ['checkform'] if not closed and not refuses and formcheck.request_form(state, request) and not formcheck.last_page(request) else []
     out += ['redo'] if request.get('via') == 'form' and now in ('sent', 'acknowledged', 'answered', 'message', 'verify_email', 'refused') and not waiting and formcheck.known_form(state, request) and not formcheck.unusable_form(request) else []
     out += ['toform'] if not waiting and formcheck.request_form(state, request) else []
     out += ['each'] if not refuses and not gone and state.get('profile') and not tracker.why_not_each(state, request) else []
@@ -618,8 +618,10 @@ def warned(state, ref):
     request = state['requests'].get(ref) or {}
     unsure = formwatch.not_a_form(state, request) if request and not request.get('named_form') else ''
     went_in = [line[:10] for line in request.get('log', []) if re.search(r'\bform submitted\b', line, re.I)] if request.get('reminded') else []
+    last = formcheck.last_page(request) if request else ''
+    left = ['This is the last page of their form, from the link they mailed you on ' + clock.day(request['last_page'][1]) + '. Such links often stop working within a day. If it has, fill in their first form again on their website and they send a new one.'] if last else []
     return {'again': went_in[-1] if went_in else '', 'before': request.get('asked_before', ''),
-            'warnings': (['This is the page for opting out that their emails link, as their first form could not be used. This may be the same form. If you cannot use it either, say so again under "Something\'s wrong...".'] if request.get('form_tried') else []) + [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS] + ([unsure] if unsure else []),
+            'warnings': left + (['This is the page for opting out that their emails link, as their first form could not be used. This may be the same form. If you cannot use it either, say so again under "Something\'s wrong...".'] if request.get('form_tried') else []) + [formwatch.WARNINGS[k] for k in (request.get('warned') or {}).get('kinds', []) if k in formwatch.WARNINGS] + ([unsure] if unsure else []),
             'named': request.get('named_form', ''),  # the main button when all there is of their own is a home page or a policy
             'named_first': bool(request.get('named_form') and not formcheck.known_form(state, request)),
             'better': records.better_address(state, request) if request else '', 'dead': records.dead_address(state, request) if request else '',

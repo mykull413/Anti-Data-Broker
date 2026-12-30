@@ -135,7 +135,7 @@ def back_to_form(state, ref, address=''):
 
     def change():
         forget_steps(request)
-        for old in ('reminded', 'their_ref'):
+        for old in ('reminded', 'their_ref', 'last_page'):
             request.pop(old, None)
         request.update(state='form', due_at=0)
 
@@ -158,7 +158,7 @@ def form_link(state, ref, url):
         raise errors.Oops('That is not a web address: ' + str(url)[:60])
     if found == request.get('form_url') and request.get('form_by_you'):
         raise errors.Oops(name + ' already has that form link. Nothing was changed.')
-    for old in ('named_form', 'warned', 'form_check', 'policy_read'):  # these were about the page it had
+    for old in ('named_form', 'warned', 'form_check', 'policy_read', 'last_page'):  # these were about the page it had
         request.pop(old, None)
     request.update(form_url=found, form_by_you=True)
     records.log(request, 'You gave the address of their form: ' + found + '.')

@@ -111,7 +111,7 @@ def warn_forms(state, read=None, most=LOOKS):
     found, watch = [], timings.Stopwatch('form pages read for warnings')
     read = read or formcheck.read_page
     for request in [r for r in state['requests'].values() if records.form_waiting(r) and r['broker'] not in state.get('skip', [])
-                    and formcheck.request_form(state, r) and (r.get('warned') or {}).get('url') != formcheck.request_form(state, r)][:most]:
+                    and formcheck.request_form(state, r) and not formcheck.last_page(r) and (r.get('warned') or {}).get('url') != formcheck.request_form(state, r)][:most]:
         broker, url = state['brokers'][request['broker']], formcheck.request_form(state, request)
         kinds = []
         try:
