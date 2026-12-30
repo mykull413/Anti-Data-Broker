@@ -107,7 +107,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email', 'log_in', 'wants_work', 'wants_ad_id')
-LEFT_RULES = 13  # counts up when read_left_alone_again learns more
+LEFT_RULES = 14  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.

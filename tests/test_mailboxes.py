@@ -210,10 +210,15 @@ class LookupMailboxTests(FdbCase):
 
     def test_only_a_plain_refusal_about_where_you_live_turns_you_away(self):
         for text in (self.AWAY, 'Because you reside in Idaho, which does not have a consumer privacy law, we are unable to process your request.',
-                     'Your state does not grant this right, so we will not be processing your request.'):
+                     'Your state does not grant this right, so we will not be processing your request.',
+                     'It seems the person named in your request lives in a state that does not have a privacy law covering our data. Because of this, we are not able to process the request now. '
+                     'If you think this is a mistake, you may appeal.'):
             self.assertEqual(replies.classify(text), 'turned_away', text)
         for text, kind in {'We are unable to process your request until you tell us the state you live in, as rights differ.': None,
                            'If you live in a state with no privacy law, we do not accept requests.': None,
+                           'If the person lives in a state that does not have a privacy law, tell us. Because of this, we are not able to process the request yet.': None,
+                           'The person lives in a state that does not have a privacy law. Even so, we have deleted your personal information.': 'done',
+                           'The person lives in a state that does not have a privacy law. Because of this, we cannot process your request until you confirm your state.': None,
                            'We do not accept requests from individuals in states that do not have a privacy law. Please use our web form.': 'use_form',
                            'Although we are not required to act on requests from residents of states such as yours, we have deleted your personal information.': 'done',
                            'Your state has no privacy law. We received your request and will process it.': 'received',

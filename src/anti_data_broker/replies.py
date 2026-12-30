@@ -191,6 +191,8 @@ REPLY_RULES = [
     ('no_record', NOTHING_LOCATED),
     ('no_record', NOTHING_ON_THIS_PERSON),
     ('wants_details', r'\b(?:send|give|provide) us (?:with )?(?:the|your) (?:complete|full) (?:street|mailing|postal|home) address\b'),
+    # "To complete this request, please reply with the complete U.S. mailing address you would like us to act on."
+    ('wants_details', r'\bplease (?:reply|respond) with (?:the|your) (?:(?:complete|full|current) )?(?:u\.?s\.? )?(?:street|mailing|postal|home) address\b'),
     # A privacy service's result line, and a company with nothing to take out: each said as finished.
     ('no_record', r'\boutcome:? no matching (?:data|records?|information) (?:was |were )?found\b|\bwe have nothing to (?:remove|delete|erase) from our (?:systems?|records|databases?|files)\b(?![^.!?;]*\b(?:yet|so far)\b)'),
     ('done', r'\b(?:this|your request) (?:was|has been) actioned(?: on \d[\d/.-]*)?(?= *(?:[.!?;]|$))'),
@@ -350,10 +352,20 @@ THE_REASON = r"\blaws?\b|\b(?:non-|un)?regulated state\b|\blegislation\b|\bstatu
 NOT_SETTLED = r"\b(?:if|until|unless|once|whether|please|without (?:knowing|your)|in order to)\b"
 
 
+# The same in two sentences: "The person in your request lives in a state that does not have a privacy law. Because of this, we
+# are not able to process the request." The first has to say it of you, not of anyone who lives in such a state.
+NO_LAW_THERE = r"\b(?:lives?|resides?|(?:is|are) (?:located|a resident)) (?:in|of) an? (?:u\.?s\.? )?(?:state|jurisdiction) (?:(?:that|which) )?(?:(?:does|do) not have|doesn['’]t have|has no|without|with no|lacks|lacking)\b"
+SO_THEN = r"^\W*(?:because of (?:this|that)|as a result|for (?:this|that) reason|therefore|consequently|accordingly|thus|so)\b"
+
+
 def turned_away(text):
     """Whether they refuse because of the state you live in."""
+    sentences = re.split(r'(?<=[.!?;])\s+', ' '.join(str(text).lower().split()))
+    if any(re.search(NO_LAW_THERE, first) and re.search(THE_REASON, first) and not re.search(NOT_SETTLED, first) and not re.search(r'\b(?:anyone|people|individuals|consumers|those) (?:who|that)\b', first)
+           and re.search(SO_THEN, then) and re.search(NOT_ACTED, then) and not re.search(NOT_SETTLED, then) for first, then in zip(sentences, sentences[1:])):
+        return True
     return any(re.search(NOT_ACTED, said) and re.search(YOUR_STATE, said) and re.search(THE_REASON, said) and not re.search(NOT_SETTLED, said)
-               for said in re.split(r'(?<=[.!?;])\s+', ' '.join(str(text).lower().split())))
+               for said in sentences)
 
 
 MEANING = {

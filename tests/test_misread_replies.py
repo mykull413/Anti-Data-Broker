@@ -496,5 +496,6 @@ class WordsNotKnownBeforeTests(FdbCase):
         self.assertNotEqual(replies.classify('You have a new message from Example Co. Our spring sale is on.'), 'new_message')
 
     def test_a_request_rejected_for_the_state_you_live_in(self):
+        self.reads('wants_details', 'A full mailing address is the only thing we can search by. To complete this request, please reply with the complete U.S. mailing address you want us to look for.')
         self.reads('turned_away', 'As you are currently a resident of a non-regulated state, we respectfully reject your request as it is out of scope.')
         self.reads('refused', 'We respectfully reject your request as the form was not complete.')
