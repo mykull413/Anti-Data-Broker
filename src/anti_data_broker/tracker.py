@@ -390,10 +390,10 @@ def form_wall(state, ref, kind, address=''):
     return result
 
 
-def after_wall(state, request, kind):
+def after_wall(state, request, kind, said=''):
     """What saying that their form cannot be used does once they were told: 'other' (their mail links a form for opting out, tried
     once), 'refused', 'unreachable', or '' when it is the first time. After that other form, whatever is wrong with it ends it:
-    they may well be one form at two addresses, and nothing here can tell."""
+    they may well be one form at two addresses, and nothing here can tell. `said`: a mail of theirs being read now, with its links."""
     told = [k for k in formcheck.FORM_WALLS if k in request['answers']]
     if not records.form_waiting(request) or not told or records.dead_address(state, request):
         return ''
@@ -401,18 +401,18 @@ def after_wall(state, request, kind):
         return 'refused' if kind in ('not_resident', 'wants_id') or 'not_resident' in told else 'unreachable'
     if kind not in told:
         return ''
-    if kind != 'site_blocked' and inbound.opt_out_form(state, request):
+    if kind != 'site_blocked' and inbound.opt_out_form(state, request, said):
         return 'other'
     return 'refused' if kind == 'not_resident' else 'unreachable'
 
 
-def second_wall(state, request, kind):
+def second_wall(state, request, kind, said=''):
     """You told them their form cannot be used, and they sent you to a form again. A third letter would get the same reply."""
-    broker, what = state['brokers'][request['broker']], after_wall(state, request, kind)
+    broker, what = state['brokers'][request['broker']], after_wall(state, request, kind, said)
     line = WALLS[kind][0] if kind in WALLS else 'Their form demands an identity document.'
     result = {'ref': request['ref'], 'broker': broker['name'], 'kind': kind, 'answer': None}
     if what == 'other':
-        found = inbound.opt_out_form(state, request)
+        found = inbound.opt_out_form(state, request, said)
         request['form_tried'] = [formcheck.request_form(state, request)]
         for old in ('named_form', 'warned', 'form_check', 'form_by_you'):  # these were about the page it had
             request.pop(old, None)

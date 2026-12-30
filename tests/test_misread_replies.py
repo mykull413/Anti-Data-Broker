@@ -478,3 +478,23 @@ class WordsNotKnownBeforeTests(FdbCase):
     def test_a_german_reply_that_asks_for_more_closes_nothing(self):
         self.reads('unclear', 'Wir haben keine Daten zu Ihrer Person gefunden. Bitte teilen Sie uns Ihre früheren Wohnorte mit.')
         self.reads('no_record', 'Wir haben keine Daten zu Ihrer Person gefunden.')
+
+    def test_a_deletion_said_with_other_verbs_is_done(self):
+        self.reads('done', 'Example has received a request to delete your data. We processed and completed the deletion request for all details based on what was given. We will keep a note of it.',
+                   'This is to confirm that Example has complied with your request and removed your information within our services. This is our final response.')
+        for text in ('Once we completed your deletion request, you will hear from us.', 'We completed the deletion request form for you. Please sign it.',
+                     'Example has complied with your request and removed your information from our mailing list.', 'We will write when Example has complied with your request and deleted your data.'):
+            self.assertNotEqual(replies.classify(text), 'done', text)
+
+    def test_a_click_that_confirms_or_finishes_the_request_is_no_receipt(self):
+        self.reads('click_link', 'We received a privacy request for this address. If you made this request, click below to confirm it. If you did not, ignore this email.',
+                   'You asked us to take a page out of our search. To complete the removal process, please click this URL or paste it into your browser:')
+        self.assertNotEqual(replies.classify('We received your request. If you made this request, there is nothing to do.'), 'click_link')
+
+    def test_a_message_from_the_company_in_a_privacy_portal(self):
+        self.reads('new_message', 'You have a new message from Example Co. To see more, click the button below to return to the Privacy Rights Portal.')
+        self.assertNotEqual(replies.classify('You have a new message from Example Co. Our spring sale is on.'), 'new_message')
+
+    def test_a_request_rejected_for_the_state_you_live_in(self):
+        self.reads('turned_away', 'As you are currently a resident of a non-regulated state, we respectfully reject your request as it is out of scope.')
+        self.reads('refused', 'We respectfully reject your request as the form was not complete.')

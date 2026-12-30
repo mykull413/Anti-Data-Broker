@@ -541,6 +541,27 @@ class LookupMailboxTests(FdbCase):
             self.assertEqual(request['state'], state_now)
             self.assertTrue(request[field].startswith('https://formonly.'))
 
+    LAST = ('<p>Here are the final steps for completing your privacy request. The link stops working after 24 hours.</p>'
+            '<a href="https://formonly-broker.example/removal/form?token=abc">Click here to fill out the form</a>')
+
+    def test_the_link_to_the_last_page_of_their_form_waits_under_confirmations(self):
+        self.read({'INBOX': {b'1': mail('noreply@formonly-broker.example', 'Complete your request', self.LAST, '<l1@x>', html=True)}})
+        self.assertEqual((self.request['state'], self.request['verify_link']), ('verify_email', 'https://formonly-broker.example/removal/form?token=abc'))
+        self.assertIn('one last page', ' '.join(self.request['log']))
+        tracker.email_confirmed(self.state, self.request['ref'])
+        self.assertEqual(self.request['state'], 'sent')
+
+    def test_a_confirm_mail_to_each_address_once_taken_for_receipts_gives_both_links(self):
+        body = '<p>We received a privacy request for this address. If you made this request, click below to confirm it.</p><a href="https://formonly-broker.example/verify?token=%s">Confirm request</a>'
+        when = email.utils.formatdate(clock.now())
+        for number in ('1', '2'):
+            raw = b'Date: ' + when.encode() + b'\r\n' + mail('privacy@formonly-broker.example', 'Confirm your request', body % number, '<t' + number + '@x>', html=True)
+            keep.keep(self.state, self.request['ref'], raw, ident='<t' + number + '@x>', kind='received', how='domain')
+        self.request['state'] = 'acknowledged'
+        self.assertEqual([f['kind'] for f in inbound.read_left_alone_again(self.state)], ['click_link'] * 2)
+        links = [self.request['verify_link'], *(link for link, _ in self.request['verify_more'])]
+        self.assertEqual(sorted(links), ['https://formonly-broker.example/verify?token=1', 'https://formonly-broker.example/verify?token=2'])
+
     def test_only_a_notice_that_a_message_waits_is_one(self):
         for text in ('You have a new message about your privacy request. Sign in to read it.', 'A reply has been posted to your request. View request'):
             self.assertEqual(replies.classify(text), 'new_message', text)

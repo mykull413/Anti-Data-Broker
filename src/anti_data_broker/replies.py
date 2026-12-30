@@ -256,6 +256,9 @@ REPLY_RULES = [
     # "Your request has been processed" is done too, but it names no deletion, and a reply that goes on to ask for an ID, a
     # click or more details is not finished: "processed. We require a copy of your ID" closed the request before the demand
     # was read. Read here for the same reason as "honored", so a demand or a reply that nothing is held comes first.
+    # "We processed and completed the deletion request" and "we have complied with your request and removed your information".
+    ('done', r'\bwe (?:processed and completed|(?:successfully |fully )?completed) (?:the|your|this) (?:deletion|erasure|removal) request\b(?! (?:form|if|to the extent|once|within)\b)'
+             r'|\b(?:has|have) complied with your (?:[\w-]+ )?request(?:,? and| by) (?:deleted|removed|erased|deleting|removing|erasing) (?:all (?:of )?)?your (?:personal )?(?:data|information|records?|listings?|profile)\b(?! from (?:our|the) (?:[\w-]+ )?(?:mailing|marketing|e-?mail) lists?)'),
     ('done', r'\b(?:has|have) (?:now |since |already )?been (?:processed|completed)\b|\b(?:we have|we\'ve) (?:now |since |already )?(?:completed|processed)\b|\bsuccessfully processed\b|\brequest (?:is|has been) complete'),
     # Issue 173: "you have reached the incorrect email address ... removal requests should be directed to privacy.compliance@...".
     # Only requests "should be directed to" it: "questions should be directed to support@" closes many receipts and moves nothing.
@@ -298,7 +301,7 @@ REPLY_RULES = [
                 # refusing the request: "we have not declined", "a list of processing refusals so your objection is respected",
                 # "our refusal to sell" and "your reply declines" (words a reply may quote back) refuse nothing.
                 r'|\b(?:requests?|submissions?|applications?)\b[^.!?;]{0,40}?\b(?:is|are|was|were|has been|have been|had been) (?:hereby )?(?:refused|denied|declined|rejected)\b'
-                r'|\bwe(?: (?:have|had|must|hereby|therefore|respectfully|regretfully|unfortunately))+ (?:refused?|declined?|rejected|denied) (?:your|the|this|that|such|any|all)'
+                r'|\bwe(?: (?:have|had|must|hereby|therefore|respectfully|regretfully|unfortunately))+ (?:refused?|declined?|reject(?:ed)?|denied) (?:your|the|this|that|such|any|all)'
                 r'(?: [\w\'-]+){0,3}? (?:requests?|submissions?|inquir(?:y|ies)|enquir(?:y|ies)|applications?|demands?)\b'
                 r'|\b(?!(?:you|reply|response|answer|letter|e-?mail|message)\b)[a-z][\w&.-]* declines (?:to (?:process|act on|honou?r|comply with|fulfil+|action|delete|remove|erase)\b'
                 r'|(?:your|the|this|that|such|any|all)(?: [\w\'-]+){0,3}? (?:requests?|submissions?|inquir(?:y|ies)|enquir(?:y|ies)|applications?|demands?)\b)'
@@ -340,10 +343,10 @@ TEL_OPTED_OUT = 'They report a successful opt-out. That is what your phone compa
 # where YOU live: a notice to everyone ("we accept requests from residents of California only") is their usual automatic
 # reply, and "we cannot process your request until you tell us your state" only asks something.
 NOT_ACTED = (r"\b(?:(?:do|does|are|is|can|could|will|shall)(?: ?not|n['’]t)|unable to|not able to|no longer|declin\w+ to|not (?:required|obligated|obliged) to)(?: \w+){0,2}? "
-             r"(?:accept|process|honou?r|fulfil|act|complet|grant|action|comply)\w*")
+             r"(?:accept|process|honou?r|fulfil|act|complet|grant|action|comply)\w*|\bwe (?:must |have to )?(?:respectfully |regretfully )?(?:reject|decline|deny) (?:your|this|the) (?:[\w-]+ )?request\b")
 YOUR_STATE = (r"\b(?:states?|jurisdictions?|places|locations?) (?:such as|like) yours\b|\byour (?:home )?(?:state|jurisdiction)\b|\bthe (?:state|jurisdiction) (?:in which |where |that )?you (?:currently )?(?:live|reside)\b"
-              r"|\byou (?:currently )?(?:live|reside|are located|are a resident)\b|\byou are not a[n]? (?:\w+ ){0,2}resident\b|\b(?:as|for) an? (?:\w+ ){1,2}resident\b")
-THE_REASON = r"\blaws?\b|\blegislation\b|\bstatutes?\b|\bregulations?\b|\brights?\b|\bonly\b|\brequests? from\b"
+              r"|\byou (?:currently )?(?:live|reside|are located|are (?:currently )?a resident)\b|\byou are not a[n]? (?:\w+ ){0,2}resident\b|\b(?:as|for) an? (?:\w+ ){1,2}resident\b")
+THE_REASON = r"\blaws?\b|\b(?:non-|un)?regulated state\b|\blegislation\b|\bstatutes?\b|\bregulations?\b|\brights?\b|\bonly\b|\brequests? from\b"
 NOT_SETTLED = r"\b(?:if|until|unless|once|whether|please|without (?:knowing|your)|in order to)\b"
 
 
@@ -773,7 +776,9 @@ LEFT_YOU = r"|\bleft (?:you )?an? (?:new )?(?:comment|message|note|reply)\b"
 A_REQUEST = r"(?:privacy |data |deletion |consumer |rights )*(?:request|case|ticket|inquiry|enquiry)\b"
 PORTAL_MESSAGE = (r"\b(?:comment|message|reply|response|note) (?:has been |was |is )?(?:added|posted|left|waiting|available) (?:to|on|for|in|about) (?:you (?:on|in|about) )?your " + A_REQUEST
                   + r"|\byour " + A_REQUEST + r" has (?:received )?an? (?:new |unread )?(?:comment|message|reply|response)\b"
-                  + r"|\b(?:you have|there is) an? (?:new |unread )(?:comment|message|reply|response)\b[^.!?;]{0,60}\b(?:portal|" + A_REQUEST + r")" + LEFT_YOU)
+                  + r"|\b(?:you have|there is) an? (?:new |unread )(?:comment|message|reply|response)\b[^.!?;]{0,60}\b(?:portal|" + A_REQUEST + r")" + LEFT_YOU
+                  # "You have a new message from Example Co. To see more, return to the Privacy Rights Portal."
+                  + r"|\byou have an? (?:new |unread )message from [^!?;]{1,60}?[.!] (?=[^!?;]{0,160}?\bprivacy (?:[\w-]+ )?portal\b)")
 SEE_IT_THERE = r"\bportal\b|\b(?:view|open|access|see|read) (?:the |your |this |my )?(?:request|comment|message|reply|response|case|ticket)\b|\b(?:log|sign)[- ]?in\b"
 # Mail to check who you are by email: a link to click, not a document to send.
 IDENTITY_LINK = r"\be-?mail verification (?:request|link|message)\b[^.!?;]{0,40}\b(?:confirm|verify) your (?:identity|request)\b"
@@ -781,7 +786,13 @@ IDENTITY_LINK = r"\be-?mail verification (?:request|link|message)\b[^.!?;]{0,40}
 # Mail that asks you to confirm the request if it was yours: the link stands after it, with no "click" said.
 CONFIRM_HERE = (r"\bif you (?:made|submitted|sent) (?:this|the|that) request,? (?:please )?(?:confirm|verify) (?:it|this|that|your request)\b"
                 # "We received a request from this address. If you made it, confirm it here"
-                r"|\brequest\b[^.!?;]{0,80}[.!?;] if you (?:made|submitted|sent) it,? (?:please )?(?:confirm|verify) (?:it|this|that|your request) (?:here|below|by|at|with|using)\b")
+                r"|\brequest\b[^.!?;]{0,80}[.!?;] if you (?:made|submitted|sent) it,? (?:please )?(?:confirm|verify) (?:it|this|that|your request) (?:here|below|by|at|with|using)\b"
+                # "If you made this request, click below to confirm it."
+                r"|\bif you (?:made|submitted|sent) (?:this|the|that) request,? (?:please )?click (?:below|here|(?:on )?(?:the|this) (?:[\w-]+ )?(?:link|button)(?: below)?) to (?:confirm|verify) (?:it|this|that|your request)\b")
+# "To complete the removal process, please click this URL": the last click of what you asked for on their page.
+FINISH_CLICK = r"\bto (?:complete|finish) (?:the|this|your) (?:removal|deletion|opt[- ]?out) (?:process|request),? (?:please )?click (?:on )?(?:this|the) (?:url|link)\b"
+# "Here are the final steps for completing your privacy request": their first page went in, and the real form is behind this link.
+LAST_STEP = r"\b(?:final|last) steps? (?:for|to|in) complet(?:e|ing) your (?:[\w-]+ ){0,2}?(?:request|opt[- ]?out|removal)\b"
 # "Action required: verify your opt-out request": they wait for you, whatever else the mail explains about their form.
 ACTION_VERIFY = r"\baction (?:is )?required\b[^.!?;]{0,60}\b(?:verify|confirm) your (?:opt[- ]?out|removal|deletion|privacy) request\b"
 # They say a request sent by email goes nowhere, so the form is the only way: true of your letter whether or not they name it.
@@ -998,7 +1009,7 @@ def classify(text, learned=(), *, letter='', company=''):
         found = plainly(found, flat, words_for('no_record'))
         if found in ('unclear', 'received', 'refused', 'use_form') and turned_away(flat):
             return 'turned_away'
-        if found in ('unclear', 'received', 'use_form') and (portal_code(text)[0] or reply_word(text)[0] or re.search(ACTION_VERIFY, flat)):
+        if found in ('unclear', 'received', 'use_form') and (portal_code(text)[0] or reply_word(text)[0] or re.search(ACTION_VERIFY + '|' + FINISH_CLICK, flat)):
             return 'click_link'
         if found in ('unclear', 'received', 'use_form', 'click_link') and portal_message(flat):
             return 'new_message'
@@ -1444,6 +1455,9 @@ def take_reply(state, ref, text, links, to, at):
         records.log(request, 'They answered a request you made another way. They have until ' + clock.day(request['due_at']) + '.')
     if kind == 'click_link' and form_not_confirm(state, request, theirs, text, links):
         kind = 'use_form'
+    last_step = kind in ('use_form', 'unclear', 'received') and inbound.last_step(request, theirs)
+    if last_step:
+        kind = 'click_link'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}
     records.log(request, 'Reply: ' + kind + '.')
     if kind == 'click_link' and request['state'] == 'done' and request.pop('by_page', None):  # their page said deleted, but they still wait for you
@@ -1486,6 +1500,9 @@ def take_reply(state, ref, text, links, to, at):
     # nobody can read changes nothing, so the mail waiting for them stays.
     out_of_date = bool(moved) or kind in ('done', 'no_record', 'bounced', 'wants_ad_id', 'wants_work', 'log_in') or kind in templates.ANSWERS
     queued_partial = any(item['ref'] == ref and item['label'] == 'answer-partial' for item in state.get('mail', []))
+    # Told that their form is not for you, they answer with a form: the same one again is a second refusal (see below).
+    told = kind == 'use_form' and request['state'] == 'answered' and 'not_resident' in request['answers'] and not any(item['ref'] == ref for item in state.get('mail', []))
+    been = [formcheck.request_form(state, request), request.get('named_form')] if told else []
     if out_of_date:  # what they say now replaces it; it is set aside, never counted as sent
         records.clear_mail(state, lambda item: item['ref'] == ref, sent=False)
     if moved:  # only an address on the broker's own domain is believed; anything else could be anyone
@@ -1533,6 +1550,12 @@ def take_reply(state, ref, text, links, to, at):
         elif request.get('named_form'):
             result['meaning'] += (' Their reply names a form on a site I do not know to be theirs: ' + request['named_form'] + '. I kept their own page as the form and show that one next to it. '
                                   'Look at where it goes before you fill it in.')
+        named = request.get('named_form') or request.get('form_url')
+        if told and named and named in been:
+            said = formcheck.with_links(text, links_of(text, links))
+            if tracker.after_wall(state, request, 'not_resident', said):
+                again = tracker.second_wall(state, request, 'not_resident', said)
+                result.update(meaning=again['meaning'], answer=again['answer'])
     elif kind == 'click_link' and portal_code(text)[0] and request['state'] not in SETTLED and (request['state'] != 'verify_email' or request.get('verify_access')):
         # You are opening their portal, and this is the code it asks for. Used or run out, the request goes back to where it was.
         code, lasts = portal_code(text)
@@ -1556,6 +1579,8 @@ def take_reply(state, ref, text, links, to, at):
         opt_out = finishes_opt_out(theirs)
         link, elsewhere = verify_link(broker, links_of(text, links), opt_out)
         link = link or confirm_here_link(broker, text)
+        if last_step:
+            link, elsewhere = formcheck.form_link(formcheck.with_links(text, links_of(text, links)), broker, person.for_broker(profile, broker), ref), ''
         if not link and request['state'] == 'verify_email' and request.get('verify_link'):  # a later mail with no usable link keeps the one you have
             link, elsewhere = request['verify_link'], ''
         had = request.get('verify_link') if request['state'] == 'verify_email' else ''
@@ -1569,12 +1594,15 @@ def take_reply(state, ref, text, links, to, at):
         request.pop('verify_access', None)
         request.pop('verify_reply', None)
         request.update(state='verify_email', verify_link=link, verify_code=[code, lasts] if code else [], verify_opt_out=opt_out, verify_at=at, verify_more=more, verify_about=subject if link and link != had else request.get('verify_about', subject))
-        records.log(request, 'They want you to ' + ('finish your opt-out' if opt_out else 'confirm your email') + (' (with a code to type into their page)' if code else ' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
+        records.log(request, 'They want you to ' + ('finish your opt-out' if opt_out else 'fill in one last page' if last_step else 'confirm your email') + (' (with a code to type into their page)' if code else ' (link on ' + urllib.parse.urlsplit(link).hostname + ')' if link else ' (their link goes to ' + elsewhere + ', not their website: not kept)' if elsewhere else '') + '.')
         result['meaning'] = ('They want you to confirm your email before they act. ' + ('They sent a code, not a link: ' + code + (', good for ' + lasts if lasts else '') +
             '. Type it into the page where you filled in their form, then press "I confirmed it".' if code and not link else 'This tool never clicks links for you. ' + (
             'The link goes to their own website, or a service they use: open it from the dashboard ("Confirmations"), then press "I confirmed it".' if link else
             'Its link goes to ' + elsewhere + ', which is not their website, so it was not kept. Open the email yourself and check where it really goes before you click.' if elsewhere else
             'No link to their website was found in it. Open the email yourself, and click only a link that goes to their website.')))
+        if last_step:
+            result['meaning'] = 'Your request is not finished: they sent a link to one last page to fill in. Such links often stop working within a day. ' + (
+                'Open it from the dashboard ("Confirmations"), then press "I confirmed it".' if link else 'Open the email yourself to find it, then press "I confirmed it" under "Confirmations" in the dashboard.')
         if opt_out:
             result['meaning'] += ' It finishes an opt-out, not a deletion.'
         result['verify_link'] = link

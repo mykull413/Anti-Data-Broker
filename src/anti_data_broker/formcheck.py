@@ -172,6 +172,10 @@ def opt_out_form(text, broker, tried):
             continue
         path = parsed.path.lower()
         points = 2 * bool(re.search(r'opt-?_?out|removal|suppress', path)) + bool(re.search(r'do-?_?not-?_?sell', path))
+        # A privacy service's form has only numbers in its address: "Opt-Out Requests: click here https://..." says what it is.
+        before = re.split(r'[.!?;]\s|https?://\S*', html.unescape(str(text))[max(0, found.start() - 160):found.start()])[-1]
+        if not points and any((parsed.hostname or '').endswith('.' + h) for h in FORM_HOSTS) and re.search(r'\bopt(?:ing)?[- ]?out\b', before, re.I) and not re.search(r'\bagents?\b|unsubscribe|e-?mail|marketing|cookie|on behalf', before, re.I):
+            points = 1
         if points > score and not re.search(r'account|unsubscribe|e-?mail|agent', path):
             best, score = url, points
     return best

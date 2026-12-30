@@ -3,6 +3,7 @@
 import contextlib
 import copy
 import io
+from unittest import mock
 
 from anti_data_broker import cli, clock, dashboard, errors, formcheck, formfill, history, keep, person, records, replies, storage, templates, tracker
 
@@ -80,9 +81,51 @@ class SecondTimeTests(FdbCase):
         self.assertEqual(request['state'], 'form')
         tracker.form_wall(self.state, request['ref'], kind)
         records.clear_mail(self.state, lambda item: True)
-        self.told(request, reply + ' [2]')
+        with mock.patch.object(tracker, 'after_wall', return_value=''):  # as versions up to 1.5.0 left it: back in Forms with the same form
+            self.told(request, reply + ' [2]')
         self.assertEqual(request['state'], 'form')
         return request
+
+    def answered(self, reply, kind='not_resident', sent=True):
+        request = self.sent_request('us_other')
+        self.told(request, reply)
+        tracker.form_wall(self.state, request['ref'], kind)
+        if sent:
+            records.clear_mail(self.state, lambda item: True)
+        return request
+
+    ONLY = 'We do not take requests by email. Please use our request form: https://www.broker1.example.com/privacy-rights'
+
+    def test_the_same_form_again_is_a_second_refusal_without_a_press(self):
+        request = self.answered(self.ONLY)
+        said = self.told(request, self.ONLY + ' [2]')
+        self.assertEqual((request['state'], said['answer']['kind'], [m['label'] for m in self.state['mail']]), ('refused', 'final_notice', ['final-notice']))
+        self.assertIn('refusing twice', said['meaning'])
+
+    def test_a_form_for_everyone_in_the_same_mail_takes_its_place(self):
+        request = self.answered(self.REPLY)
+        said = self.told(request, self.REPLY + ' [2]')
+        self.assertEqual((request['state'], request['form_url'], said['answer'], self.state['mail']), ('form', 'https://www.broker1.example.com/optout', None, []))
+
+    def test_a_new_form_or_an_answer_not_sent_yet_or_a_broken_form_is_no_refusal(self):
+        new = self.answered(self.ONLY)
+        self.told(new, 'Please use our request form: https://www.broker1.example.com/request-form')
+        self.assertEqual((new['state'], new['form_url']), ('form', 'https://www.broker1.example.com/request-form'))
+        self.setUp()
+        self.assertEqual((self.told(self.answered(self.ONLY, sent=False), self.ONLY + ' [2]')['answer']), None)
+        self.setUp()
+        broken = self.answered(self.ONLY, kind='form_broken')
+        self.told(broken, self.ONLY + ' [2]')
+        self.assertEqual(broken['state'], 'form')
+
+    def test_a_privacy_services_opt_out_form_is_known_by_the_words_before_it(self):
+        home = 'https://privacyportal.' + 'onetrust.com/webform/1a2b/'
+        broker = {'name': 'B', 'email': 'privacy@' + 'b.example.com', 'website': 'b.example.com'}
+        text = ('- Opt-Out Requests: Click here <' + home + '1111> to opt out of the sale of personal information. Authorized agents can use the form here <' + home + '2222> . '
+                '- Deletion and Other Requests: To exercise any other right, click here <' + home + '3333>')
+        self.assertEqual(formcheck.opt_out_form(text, broker, [home + '3333']), home + '1111')
+        self.assertEqual(formcheck.opt_out_form(text, broker, [home + '1111', home + '3333']), '')
+        self.assertEqual(formcheck.opt_out_form('To opt out of marketing emails click here ' + home + '4444', broker, []), '')
 
     def told(self, request, text):
         said = replies.read_reply(self.state, request['ref'], text)

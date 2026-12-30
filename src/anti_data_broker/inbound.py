@@ -101,7 +101,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email', 'log_in', 'wants_work', 'wants_ad_id')
-LEFT_RULES = 11  # counts up when read_left_alone_again learns more
+LEFT_RULES = 12  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -113,6 +113,12 @@ ABOUT_PRIVACY = r'\b(?:privacy|personal (?:data|information)|data (?:subject|rem
 def by_form(request):
     """True for a request that went in through the broker's web form."""
     return request.get('via') == 'form' or any(re.search(r'\bform submitted\b', line, re.I) for line in request.get('log', []))
+
+
+def last_step(request, text):
+    """Whether their mail, after you filled in their page, gives a link to the form that finishes it."""
+    return (by_form(request) and request['state'] in ('sent', 'acknowledged', 'verify_email')
+            and bool(re.search(replies.LAST_STEP, ' '.join(str(text).split()), re.I)))
 
 
 def form_service(sender):
@@ -795,10 +801,13 @@ def read_confirms_again(state):
     return moved
 
 
-def opt_out_form(state, request):
-    """The form for opting out that their mail links, when it is not the one you have been to: from the saved copies, newest first."""
+def opt_out_form(state, request, said=''):
+    """The form for opting out that their mail links, when it is not the one you have been to: from `said`, a mail being read now, then the saved copies, newest first."""
     broker = state['brokers'][request['broker']]
-    tried = [formcheck.request_form(state, request)]
+    tried = [formcheck.request_form(state, request), *filter(None, [request.get('named_form')])]
+    found = formcheck.opt_out_form(said, broker, tried)
+    if found:
+        return found
     for saved in reversed(request.get('replies') or []):
         if saved.get('kind') in ('unconfirmed', 'bounced'):
             continue
@@ -869,29 +878,31 @@ def read_left_alone_again(state):
                 continue  # you have their message to read as it is
             if not each and saved['kind'] not in ('received', 'unclear', 'unconfirmed', 'moved') and (looked or 0) >= 3 or any(re.search(r'\bAnswer written|Form submitted|You (?:confirmed|marked|searched)', line) and line[:10] > clock.day(saved['at']) for line in request['log']):
                 break  # they, or you, moved on since
-            knows = (saved['kind'] == 'unclear' and kind in ('use_form', 'no_record', 'wants_details', 'wants_work', 'log_in')
+            knows = (saved['kind'] == 'unclear' and kind in ('done', 'use_form', 'no_record', 'wants_details', 'wants_work', 'log_in')
                      or saved['kind'] in ('unclear', 'unconfirmed') and not by_form(request) and kind in ('wants_work', 'wants_ad_id')
                      or saved['kind'] == 'unconfirmed' and not by_form(request) and kind == 'use_form' and bool(re.search(replies.NOT_BY_EMAIL, words, re.I))
-                     or saved['kind'] == 'unconfirmed' and by_form(request) and kind in ('no_record', 'done')
+                     or saved['kind'] == 'unconfirmed' and by_form(request) and (kind in ('no_record', 'done', 'turned_away') or kind == 'new_message' and news_in(request, kind, words, saved['at']))
                      # An answer from their own domain that did not name your letter, once left alone and now read as a receipt.
                      or saved['kind'] == 'unconfirmed' and request['state'] == 'sent' and not by_form(request) and saved.get('how') == 'domain' and kind == 'received' and bool(re.search(ABOUT_PRIVACY, words, re.I)))
             own_form = saved['kind'] == 'unconfirmed' and not by_form(request) and sends_to_own_form(request, broker, message, kind)
             asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE + '|' + replies.ACTION_VERIFY, words, re.I) or replies.reply_word(words)[0] or by_form(request) and replies.verify_code(words)[0])
+            twin = request['state'] == 'verify_email' and saved['kind'] == 'received' and abs(saved['at'] - (request.get('verify_at') or 0)) <= replies.SAME_MOMENT  # each address of yours got a link of its own
             # A receipt, or a new address, that says something plainer further on. Only while nothing but receipts came after it.
             plainer = (saved['kind'] in ('received', 'moved') and (kind in ('done', 'no_record', 'use_form', 'wants_ad_id', 'wants_work', 'log_in') or kind == 'click_link' and bool(re.search(replies.CONFIRM_HERE, words, re.I)))
-                       and all(r.get('kind') in ('received', 'unclear', 'unconfirmed') for r in request['replies'][request['replies'].index(saved) + 1:]))
+                       and all(r.get('kind') in ('received', 'unclear', 'unconfirmed') or twin and r.get('kind') == 'click_link' for r in request['replies'][request['replies'].index(saved) + 1:]))
             theirs = theirs or plainer and saved.get('how') in ('replied', 'subject')  # it answered your own letter
             asks = asks or plainer and kind == 'click_link'
             if asks and any('You confirmed your email' in line and line[:10] >= clock.day(saved['at']) for line in request['log']):
                 continue  # you did since
-            if request['state'] == 'verify_email' and not (asks and saved['at'] > max((r['at'] for r in request['replies'] if r.get('kind') == 'click_link'), default=0)):
+            if request['state'] == 'verify_email' and not (asks and twin or asks and saved['at'] > max((r['at'] for r in request['replies'] if r.get('kind') == 'click_link'), default=0)):
                 continue  # only a newer link takes the place of the one you have
             if not theirs or fails_sender_checks(message) and not own_form or not (asks or knows or plainer or each or own_form or kind in ('turned_away', 'new_message') and not looked):  # those were found the first time, and you may have dealt with them
                 continue
             records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again.')
             saved['kind'] = replies.read_reply(state, request['ref'], text, links=links_in(message), to=came_to(state, message), at=came_at(message))['kind']
             found.append({'broker': broker['name'], 'kind': saved['kind']})
-            break
+            if saved['kind'] != 'click_link':
+                break
     return found
 
 
@@ -1176,6 +1187,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     form_reply = plainly in FORM_KINDS if by_form(sent[ref]) else how in ('domain', 'service') and plainly in LETTER_KINDS and bool(re.search(ABOUT_PRIVACY, text, re.I))
     # Word that privacy requests sent by email go nowhere is about your letter, unless you have used their form since.
     form_reply = form_reply or how in ('domain', 'service') and plainly == 'use_form' and not by_form(sent[ref]) and bool(re.search(replies.NOT_BY_EMAIL, ' '.join(text.split()), re.I))
+    form_reply = form_reply or how in ('domain', 'service') and plainly in ('use_form', 'unclear', 'received') and last_step(sent[ref], text)
     # From an address you linked yourself, whatever it plainly says counts, as long as it is about a privacy request.
     # A "confirm your email" after a form often does not say what it is about; it only shows you the link.
     if how == 'linked':
