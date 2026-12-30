@@ -955,7 +955,8 @@ header{padding:20px 28px 8px;display:flex;flex-wrap:wrap;gap:8px 28px;align-item
 h1{font-size:22px;margin:0}h2{font-size:15px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .who{color:var(--muted)}.who b{color:var(--ink)}
 main{padding:8px 28px 40px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 360px}
-@media (max-width:1100px){main{grid-template-columns:1fr}}
+@media (max-width:1100px){main{grid-template-columns:minmax(0,1fr)}}
+main>*{display:grid;gap:18px;align-content:start;grid-template-columns:minmax(0,1fr)}.wide{overflow-x:auto}
 details[open] .hint{display:none}.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;cursor:pointer}
@@ -972,7 +973,7 @@ input.num{width:64px}textarea{width:100%;min-height:90px;resize:vertical}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.03em}
 tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
-.pill{display:inline-block;padding:1px 8px;border-radius:99px;background:var(--chip);font-size:12px;white-space:nowrap}
+.pill{display:inline-block;padding:1px 8px;border-radius:10px;background:var(--chip);font-size:12px}td.theirs,tr.req td:first-child{overflow-wrap:anywhere}td.theirs{min-width:90px}tr.req td:first-child{min-width:120px}
 .pill.done,.pill.no_record{color:var(--good)}.pill.verify_email,.pill.message{color:var(--warn);font-weight:600}.pill.new_address{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.wont_delete,.pill.bounced,.pill.unreachable,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
 .detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.log{margin:6px 0;font-size:13px}.logline{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:2px 6px;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.logline:hover,.logline:focus-within{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 3px 0 var(--accent)}.logline button.view{padding:1px 10px;font-size:12px;flex:none}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
@@ -996,7 +997,7 @@ dialog.mail pre.out{max-height:none;margin:10px 16px 16px;font-family:inherit;fo
 </style></head><body>
 <header><h1>Anti Data Broker Dashboard</h1><div class="who" id="who">Loading...</div><button style="margin-left:auto" onclick="stopIt()" title="Close the dashboard program%REOPEN%">Stop the dashboard</button></header>
 <main>
-<section style="display:grid;gap:18px;align-content:start">
+<section>
   <div class="card" id="updated" hidden><b>Anti Data Broker was updated.</b> Restart the dashboard to use the new version. <button class="primary" onclick="restartIt()">Restart the dashboard</button></div>
   <details class="card" id="infobox"><summary style="cursor:pointer"><h2 style="margin:0;display:inline">Your info and Settings</h2> <span class="muted small hint">(click to show)</span></summary>
     <h3>Your details</h3>
@@ -1055,10 +1056,10 @@ dialog.mail pre.out{max-height:none;margin:10px 16px 16px;font-family:inherit;fo
       <select id="f"><option value="">All Requests</option></select>
       <button onclick="load()">Refresh</button></div>
     <div class="muted small" id="othersnote" style="margin-bottom:8px" hidden>Social media, shops, big tech and phone companies. They are not data brokers, so the program never writes to them. Use these links to opt out, download your data or delete your account yourself. Some ask you to sign in first. Download anything you want to keep before you delete an account.</div>
-    <table><thead><tr id="heads"></tr></thead><tbody id="rows"></tbody></table>
+    <div class="wide"><table><thead><tr id="heads"></tr></thead><tbody id="rows"></tbody></table></div>
     <div class="muted small" id="shown"></div>
   </div></section>
-<aside style="display:grid;gap:18px;align-content:start">
+<aside>
   <div class="card"><h2>Output</h2><div class="busy" id="busy" role="status"><div class="busybar"></div><span id="busytext"></span></div><pre class="out" id="out">Press a button. What it prints shows up here.</pre></div>
   <div class="card">
     <div class="group"><h2>Tools</h2>
@@ -1225,7 +1226,7 @@ function drawRows(){
     for(const b of data.all_brokers){if(filter==='ignored'&&b.kind!=='ignored')continue;if(q&&!(b.company.toLowerCase().includes(q)||b.ref.includes(q)))continue;n++;
       const id='b:'+b.key,req=b.request?data.requests.find(r=>r.ref===b.ref):null;
       const tr=el('tr',{className:'req'},el('td',{textContent:b.company}),el('td',{},el('span',{className:'pill '+b.kind,textContent:b.status})),
-        el('td',{textContent:b.sent||'—'}),el('td',{textContent:b.due||'—'}),el('td',{textContent:b.theirs||''}),el('td',{className:'ref',textContent:b.ref}),manageCell(id));
+        el('td',{textContent:b.sent||'—'}),el('td',{textContent:b.due||'—'}),el('td',{className:'theirs',textContent:b.theirs||''}),el('td',{className:'ref',textContent:b.ref}),manageCell(id));
       tr.onclick=e=>{if(dragged(e))return;open=open===id?null:id;managing=null;rows()};
       body.append(tr);
       if(open===id){const td=el('td',{colSpan:7});
@@ -1246,7 +1247,7 @@ function drawRows(){
     if(q&&!(r.company.toLowerCase().includes(q)||r.ref.includes(q)))continue;
     n++;
     const tr=el('tr',{className:'req'},el('td',{textContent:r.company}),el('td',{},el('span',{className:'pill '+(r.overdue?'late':r.reach==='new'?'new_address':key),textContent:r.status})),
-      el('td',{textContent:r.sent||'—'}),el('td',{textContent:r.due||'—'}),el('td',{textContent:r.theirs||''}),el('td',{className:'ref',textContent:r.ref}),manageCell(r.ref));
+      el('td',{textContent:r.sent||'—'}),el('td',{textContent:r.due||'—'}),el('td',{className:'theirs',textContent:r.theirs||''}),el('td',{className:'ref',textContent:r.ref}),manageCell(r.ref));
     tr.onclick=e=>{if(dragged(e))return;open=open===r.ref?null:r.ref;managing=null;rows();
       if(filter==='verify_email'){skipped.delete(r.ref);confirmRef=r.ref;confirms()}  // and that one comes up in the tool
       if(filter==='message'){skipped.delete(r.ref);messageRef=r.ref;messages()}};
