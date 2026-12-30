@@ -9,7 +9,7 @@ import urllib.request
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import addresses, cli, clock, commands, errors, formwatch, mcp_server, outbound, pages, person, records, registry, replies, roster, storage, templates, tracker
+from anti_data_broker import addresses, cli, clock, commands, dashboard, errors, formwatch, inbound, manage, mcp_server, outbound, pages, person, records, registry, replies, roster, storage, templates, tracker
 
 from .support import FdbCase, hand_pages
 
@@ -328,6 +328,70 @@ class RequestTests(FdbCase):
         quiet.update(due_at=clock.now() - 40 * clock.DAY, reminded=clock.now() - 30 * clock.DAY)
         self.assertEqual(tracker.chase(state)['complaints'], [])
 
+    def ignored_reminder(self):
+        """A request whose reminder went, and its 14 days are over."""
+        request = self.sent_request('california')
+        request['due_at'] = clock.now() - 1
+        tracker.chase(self.state)
+        tracker.mark_sent(self.state, [request['ref']])
+        self.assertEqual((tracker.silence_over(self.state), request['state']), ([], 'sent'), 'not straight after the reminder')
+        request['reminded'] = clock.now() - 15 * clock.DAY
+        return request
+
+    def test_a_broker_that_ignores_its_reminder_ends_in_refused_to_delete(self):
+        request = self.ignored_reminder()
+        self.state['skip'] = [request['broker']]
+        self.assertEqual(tracker.silence_over(self.state), [], 'you ignore them')
+        self.state['skip'] = []
+        self.assertTrue(any('Refused to Delete' in line for line in formwatch.look_ahead(self.state)))
+        self.assertEqual((request['state'], request['due_at'], records.silent(request)), ('wont_delete', 0, True))
+        self.assertEqual([c['why'] for c in tracker.complaints(self.state)], ['never answered, even after a reminder'])
+        storage.save(self.state)
+        row = dashboard.snapshot()['requests'][0]
+        self.assertEqual((row['status'], row['overdue'], row['note']), ('Refused to Delete', False, dashboard.STATE_NOTES['silent']))
+        self.assertFalse(inbound.closed(request), 'its mail is still looked for')
+
+    def test_a_late_answer_opens_it_again(self):
+        for said, state in (('Thank you. We have received your request.', 'acknowledged'), ('We have deleted your personal information from our systems.', 'done'),
+                            ('Please send a copy of your driver\'s license.', 'answered')):
+            with self.subTest(said):
+                self.setUp()
+                request = self.ignored_reminder()
+                self.assertEqual(len(tracker.silence_over(self.state)), 1)
+                replies.read_reply(self.state, request['ref'], said)
+                self.assertEqual((request['state'], records.silent(request)), (state, False))
+                self.assertEqual(tracker.silence_over(self.state), [], 'they are given days to finish')
+        request['due_at'] = clock.now() - 1
+        self.state['mail'] = []
+        self.assertEqual(len(tracker.silence_over(self.state)), 1, 'and they end there again when they do not')
+        self.assertEqual(tracker.complaints(self.state)[0]['why'], 'did not carry it out, even after a reminder')
+
+    def test_an_answer_since_the_reminder_starts_the_days_again(self):
+        request = self.ignored_reminder()
+        request['replies'] = [{'at': clock.now() - 2 * clock.DAY, 'kind': 'received'}]
+        self.assertEqual(tracker.silence_over(self.state), [])
+        request['replies'][0]['kind'] = 'unconfirmed'
+        self.assertEqual(len(tracker.silence_over(self.state)), 1, 'mail that may not be theirs is no answer')
+
+    def test_a_quiet_broker_tried_again_gets_a_new_reminder(self):
+        for back in (lambda ref: tracker.refuses(self.state, ref, undo=True), lambda ref: manage.set_status(self.state, ref, 'sent')):
+            self.setUp()
+            request = self.ignored_reminder()
+            tracker.silence_over(self.state)
+            back(request['ref'])
+            self.assertEqual((request['state'], tracker.silence_over(self.state)), ('sent', []))
+            self.assertEqual(len(tracker.chase(self.state)['reminders']), 1)
+
+    def test_with_a_form_for_each_email_all_of_them_must_be_over(self):
+        request, past = self.ignored_reminder(), clock.now() - 1
+        request.update(via='form', round=0, rounds=[{'email': 'a@example.com', 'state': 'sent', 'due_at': past, 'reminded': request['reminded']},
+                                                    {'email': 'b@example.com', 'state': 'sent', 'due_at': clock.now() + clock.DAY}], due_at=past)
+        self.assertEqual(tracker.silence_over(self.state), [])
+        request['rounds'][1]['due_at'] = past
+        self.assertEqual(len(tracker.silence_over(self.state)), 1)
+        replies.read_reply(self.state, request['ref'], 'Thank you. We have received your request.')
+        self.assertEqual(sorted(r['state'] for r in request['rounds']), ['acknowledged', 'sent'])
+
     def test_a_broker_that_only_said_received_is_reminded_once_and_can_be_reported_too(self):
         # "We received your request" is not a deletion: when the deadline passes with nothing more, the broker is asked
         # to confirm what it did, once, and a broker that stays quiet after that is reported like a silent one.
@@ -498,7 +562,7 @@ class RequestTests(FdbCase):
         self.assertEqual(sheet['state'], 'sent')
         self.assertEqual(sheet['due_at'] - sheet['reminded'], tracker.SILENCE_DAYS * clock.DAY)
         self.assertEqual(tracker.chase(self.state), {'reminders': [], 'complaints': []}, 'not before SILENCE_DAYS after the reminder')
-        sheet['reminded'] = clock.now() - (tracker.SILENCE_DAYS + 1) * clock.DAY
+        sheet.update(reminded=clock.now() - (tracker.SILENCE_DAYS + 1) * clock.DAY, due_at=clock.now() - clock.DAY)
         chased = tracker.chase(self.state)
         self.assertEqual(chased['reminders'], [])
         self.assertEqual(len(chased['complaints']), 1)

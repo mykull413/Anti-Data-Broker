@@ -55,6 +55,8 @@ def for_each(request, numbers, change):
 def take_back(request):
     """Where a request stood before it was set aside as refusing or out of reach, and otherwise where it stands."""
     kept = request.pop(SET_ASIDE.get(request['state'], ''), None) or {}
+    if kept.get('silent'):  # tried again, they get a new reminder and its days
+        request.pop('reminded', None)
     return {'state': kept.get('state', 'sent' if request['state'] in SET_ASIDE else request['state']), 'due_at': kept.get('due_at', request.get('due_at', 0))}
 
 

@@ -1114,7 +1114,7 @@ def maybe_refs(state, text, most=9):
     # name alone; a request still open, then a closed one (a broker can confirm a deletion after an earlier receipt);
     # the latest letter, then older ones, then letters never marked sent (issue 96). A name alone still counts when a
     # domain matched too: a broker can answer from a privacy service's domain, not the one the letter went to.
-    found.sort(key=lambda pair: (-pair[0], pair[1]['state'] in inbound.CLOSED, -(pair[1].get('sent_at') or 0)))
+    found.sort(key=lambda pair: (-pair[0], inbound.closed(pair[1]), -(pair[1].get('sent_at') or 0)))
     return [request['ref'] for _, request in found[:most]]
 
 
@@ -1443,6 +1443,8 @@ def take_reply(state, ref, text, links, to, at):
         # recorded as sent (an earlier sent_at is kept; the deadline counts from today) and read like any other reply.
         tracker.mark_sent(state, [ref])
         noted = ' (It was still down as not sent. Their reply says it reached them, so it is recorded as sent now.)'
+    if records.silent(request):
+        tracker.answered_late(request)
     rounds.answered(request, to, text, mailboxes.own_addresses(state))
     theirs = without_our_words(above_the_quote(request, text), our_letters(state, request))
     broker = state['brokers'][request['broker']]

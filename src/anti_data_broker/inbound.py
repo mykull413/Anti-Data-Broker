@@ -95,6 +95,12 @@ def imap_day(stamp):
 # Mail domains anyone can sign up at: a reply from one says nothing about which broker sent it.
 SHARED_MAIL = {'gmail.com', 'googlemail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'live.com', 'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'gmx.com', 'gmx.net', 'mail.com', 'zoho.com', 'yandex.com'}
 CLOSED = ('done', 'no_record', 'refused', 'wont_delete', 'bounced', 'unreachable')
+
+
+def closed(request):
+    """Whether its mail is not looked for. A broker moved to "Refused to Delete" for its silence may still answer."""
+    return request['state'] in CLOSED and not records.silent(request)
+
 # Providers whose bounces come from a sister domain: Gmail's come from googlemail.com.
 SISTER_DOMAINS = ({'gmail.com', 'googlemail.com'}, {'icloud.com', 'me.com', 'mac.com'})
 DAEMONS = ('mailer-daemon', 'postmaster')
@@ -203,7 +209,7 @@ def fresh_forms(state, sent):
     opened, oldest, out = state.get('form_opened') or {}, clock.now() - FORM_FRESH, {}
     for ref, request in sent.items():
         went = [keep.day_seconds(line[:10]) for line in request.get('log', []) if re.search(r'\bform submitted\b', line, re.I)]
-        if request['state'] not in CLOSED and (went and (went[-1] or 0) >= oldest - clock.DAY or opened.get('ref') == ref and opened.get('at', 0) >= oldest):
+        if not closed(request) and (went and (went[-1] or 0) >= oldest - clock.DAY or opened.get('ref') == ref and opened.get('at', 0) >= oldest):
             out[ref] = request
     return out
 
@@ -216,7 +222,7 @@ def named_request(state, sent, full, writer='', written='', subject=''):
     """The one open request whose broker this mail names, or ''. Mail from a shared form service names its client.
     `writer` is the name it is signed with ("The El Toro Privacy Team"), `written` what it says, without its headers: when
     no broker is named in full, their own web address there counts, or a form just sent and the first words of the name."""
-    found, open_refs = set(), [ref for ref, request in sent.items() if request['state'] not in CLOSED]
+    found, open_refs = set(), [ref for ref, request in sent.items() if not closed(request)]
     for ref in open_refs:
         name = core_name((state['brokers'].get(sent[ref]['broker']) or {}).get('name', ''))
         whole = squeezed((state['brokers'].get(sent[ref]['broker']) or {}).get('name', ''))
@@ -574,7 +580,7 @@ def link_sender(state, ref, address, undo=False):
         state['read'] = [ident for ident in state.get('read', []) if keep.key(ident) not in again]
     return ('Mail from ' + said + ' now counts as ' + name + '\'s.'
             + (' It is linked to ' + ', '.join(others) + ' too, so mail from it is matched only when it names the request.' if others else '')
-            + (' That request is closed, so its mail is not looked for now.' if request['state'] in CLOSED else ''))
+            + (' That request is closed, so its mail is not looked for now.' if closed(request) else ''))
 
 
 def answers_from(request):
@@ -589,7 +595,7 @@ def linked_senders(state, sent):
     requests}. Looked for wherever they write from, a free mail service too, as it is that one address that is known."""
     found = {}
     for ref, request in sent.items():
-        if request['state'] not in CLOSED:
+        if not closed(request):
             for said in (state.get('also_from') or {}).get(request['broker'], ()):
                 if '@' in said:
                     found.setdefault(said, []).append(ref)
@@ -601,7 +607,7 @@ def linked_senders(state, sent):
                 wrote.setdefault(reply['from'].lower(), set()).add(ref)
     for said, refs in wrote.items():
         ref = next(iter(refs))
-        if len(refs) == 1 and ref in sent and sent[ref]['state'] not in CLOSED and said not in found:
+        if len(refs) == 1 and ref in sent and not closed(sent[ref]) and said not in found:
             found[said] = [ref]
     return found
 
@@ -654,7 +660,7 @@ def keep_earlier(state, profile, sent, mine, seen, ref, how, raw, fallback):
 def sharing(state, sent, sender):
     """The open requests whose letters went to the domain this mail comes from."""
     domain = addresses.plain_domain(sender)
-    return [ref for ref, request in sent.items() if request['state'] not in CLOSED and domain and domain not in SHARED_MAIL
+    return [ref for ref, request in sent.items() if not closed(request) and domain and domain not in SHARED_MAIL
             and addresses.email_domain(state['brokers'][request['broker']].get('email')) == domain]
 
 
@@ -703,7 +709,7 @@ def at_the_desk(state, sent, sender, words, arrived):
     """Whose mail this is, from a help desk known for several brokers or for one that is finished: (reference, how).
     The one it names. Naming none, it is listed for you to say ("desk"); about a finished one, it is left alone."""
     known = known_at(desks(state, sent), sender)
-    waiting = [r for r, request in sent.items() if request['state'] not in CLOSED and (not arrived or arrived >= (request['sent_at'] or answers_from(request)) - clock.DAY)]
+    waiting = [r for r, request in sent.items() if not closed(request) and (not arrived or arrived >= (request['sent_at'] or answers_from(request)) - clock.DAY)]
     theirs = [r for r in waiting if sent[r]['broker'] in known]
     named = [r for r in theirs if plainly_about(state, sent[r], words)]
     if len(named) == 1:
@@ -711,7 +717,7 @@ def at_the_desk(state, sent, sender, words, arrived):
     others = [] if named else [r for r in waiting if r not in theirs and names_it(core_name(state['brokers'][sent[r]['broker']]['name']), words, '')]
     if len(others) == 1:
         return others[0], 'name'
-    if not theirs or not named and any(plainly_about(state, request, words) for request in sent.values() if request['state'] in CLOSED and request['broker'] in known):
+    if not theirs or not named and any(plainly_about(state, request, words) for request in sent.values() if closed(request) and request['broker'] in known):
         return '', 'desk'
     return max(named or theirs, key=lambda r: sent[r]['sent_at'] or 0), 'desk'
 
@@ -722,7 +728,7 @@ def whose_desk(state, sent, ref, how, sender, words):
     settled is listed for you to say ("name")."""
     if plainly_about(state, sent[ref], words):
         return ref, how
-    others = [r for r, request in sent.items() if r != ref and request['state'] not in CLOSED and request.get('sent_at')
+    others = [r for r, request in sent.items() if r != ref and not closed(request) and request.get('sent_at')
               and names_it(core_name(state['brokers'][request['broker']]['name']), words, '')]
     if len(others) == 1:
         return others[0], 'linked' if vouched(state, others[0], sender) else 'name'
@@ -1375,7 +1381,7 @@ def reading_context(state):
         if by_form(request) or ref in walled:  # a form-only broker may have no letter address: its own website domains count
             found |= {d for d in formcheck.their_domains(broker) if not any(under(d, host) for host in formcheck.FORM_HOSTS)}
         for domain in sorted(d for d in found if d):
-            if request['state'] not in CLOSED and domain not in SHARED_MAIL | {a.split('@')[-1] for a in mine} and ref not in domains.get(domain, []):
+            if not closed(request) and domain not in SHARED_MAIL | {a.split('@')[-1] for a in mine} and ref not in domains.get(domain, []):
                 domains.setdefault(domain, []).append(ref)
     sent.update({**unmarked, **walled})
     by_id = {ident.strip('<> ').lower(): ref for ref, r in sent.items() for ident in r.get('sent_ids') or () if ident.strip('<> ')}
@@ -1387,7 +1393,7 @@ def their_sites(state, sent):
     only when its subject is about privacy, as a website's domain also sends newsletters."""
     found = {}
     for ref, request in sent.items():
-        if request['state'] not in CLOSED and request.get('sent_at'):
+        if not closed(request) and request.get('sent_at'):
             for domain in formcheck.their_domains(state['brokers'][request['broker']]):
                 if domain not in SHARED_MAIL and not under_any(domain, formcheck.FORM_HOSTS):
                     found.setdefault(domain, []).append(ref)
@@ -1396,7 +1402,7 @@ def their_sites(state, sent):
 
 def their_names(state, sent):
     """Each open request's broker as one word, for mail from a web address that is just that: {reference: name}."""
-    return {ref: squeezed(state['brokers'][r['broker']]['name'], legal=False) for ref, r in sent.items() if r['state'] not in CLOSED and r.get('sent_at')}
+    return {ref: squeezed(state['brokers'][r['broker']]['name'], legal=False) for ref, r in sent.items() if not closed(r) and r.get('sent_at')}
 
 
 def passed_over(state):
@@ -1444,7 +1450,7 @@ def choose(ctx, head, arrived, quotes_ref, lookup):
     if sender.split('@')[0] in DAEMONS:  # a bounce comes back to the mailbox that sent the letter, never to your other addresses
         return None if lookup else (None, 'bounce', refs[0] if len(refs) == 1 else None)
     known = set() if form_service(sender) else known_at(ctx['desks'], sender)
-    if known and (len(known) > 1 or not any(r['broker'] in known and r['state'] not in CLOSED for r in sent.values())):
+    if known and (len(known) > 1 or not any(r['broker'] in known and not closed(r) for r in sent.values())):
         return None, 'desk', None  # a help desk of several brokers, or of one that is finished: the mail names which
     linked = [r for r in ctx['linked'].get(sender, []) if not arrived or arrived >= answers_from(sent[r]) - clock.DAY]
     if len(linked) == 1:

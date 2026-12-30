@@ -206,4 +206,5 @@ def look_ahead(state):
         lines.append(item['broker'] + ': their reply names ' + ('their form' if item['form'] else 'a form on another site') + ' (' + (item['form'] or item['named']) + '). It is ' + pages.forms_place() + '.')
     for item in warn_forms(state):
         lines.append(item['broker'] + ': ' + ' '.join(WARNINGS[k] for k in item['kinds']) + ' It is ' + pages.forms_place() + '.')
+    lines += [name + ': no answer that settles it, even after a reminder, so it is moved to "Refused to Delete". If they still write, it opens again.' for name in tracker.silence_over(state)]
     return lines

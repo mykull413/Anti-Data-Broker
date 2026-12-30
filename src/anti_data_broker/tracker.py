@@ -5,7 +5,7 @@ import re
 import smtplib
 import time
 
-from . import addresses, clock, errors, formcheck, formwatch, inbound, laws, mailboxes, outbound, pages, person, records, replies, roster, rounds, storage, templates
+from . import addresses, clock, errors, formcheck, formwatch, inbound, keep, laws, mailboxes, outbound, pages, person, records, replies, roster, rounds, storage, templates
 
 
 def prepare(state, limit=20, match='', forms=False):
@@ -462,6 +462,8 @@ def refuses(state, ref, undo=False):
         if request['state'] != 'wont_delete':
             raise errors.Oops(name + ' is not marked as refusing to delete you.')
         before = request.pop('before_refusal', None) or {}
+        if before.get('silent'):  # tried again, they get a new reminder and its days
+            request.pop('reminded', None)
         request.update(state=before.get('state', 'sent'), due_at=before.get('due_at', 0))
         records.log(request, 'You put this request back: ' + STATE_WORDS[request['state']] + '.')
         rounds.settle(request)
@@ -488,6 +490,34 @@ def notices_over(state):
         rounds.settle(request)
         moved.append(state['brokers'][request['broker']]['name'])
     return moved
+
+
+def silence_over(state):
+    """Brokers that stayed quiet for the days after their reminder, or answered without ever finishing: nothing more can
+    be sent, so they end under "Refused to Delete" too, where you can complain. A later reply still brings them back
+    (see answered_late). Returns their names."""
+    moved, queued, now = [], {item['ref'] for item in state.get('mail', [])}, clock.now()
+    for request in state['requests'].values():
+        if request['state'] not in WAITS or not request.get('reminded') or request['ref'] in queued or request['broker'] in state.get('skip', []):
+            continue  # a reminder still waiting to go has not been ignored: nobody has it yet
+        wrote = [reply.get('at', 0) for reply in request.get('replies') or () if reply.get('kind') not in keep.NOT_ACTED_ON]
+        others = [r for n, r in enumerate(request.get('rounds') or ()) if n != request['round'] and not r.get('extra') and r['state'] not in rounds.CLOSED]
+        if (max([request['reminded'], *wrote]) + SILENCE_DAYS * clock.DAY >= now or not request.get('due_at') or request['due_at'] >= now
+                or any(r['state'] not in WAITS or not r.get('due_at') or r['due_at'] >= now for r in others)):
+            continue
+        why = 'They never answered' if request['state'] == 'sent' else 'They did not carry it out'
+        request.update(before_refusal={'state': request['state'], 'due_at': request['due_at'], 'silent': True}, state='wont_delete', due_at=0)
+        records.log(request, why + ', even after a reminder: moved to Refused to Delete.')
+        rounds.settle(request)
+        moved.append(state['brokers'][request['broker']]['name'])
+    return moved
+
+
+def answered_late(request):
+    """A broker moved for its silence wrote after all: the request is open again, with new days to finish in."""
+    before = request.pop('before_refusal')
+    request.update(state=before['state'], due_at=clock.now() + SILENCE_DAYS * clock.DAY)
+    records.log(request, 'They wrote after all, so this is open again. They have until ' + clock.day(request['due_at']) + '.')
 
 
 def unreachable(state, ref, undo=False, by_you=True):
@@ -517,6 +547,7 @@ def unreachable(state, ref, undo=False, by_you=True):
 
 
 SILENCE_DAYS, AGAIN_DAYS = records.SILENCE_DAYS, 180
+WAITS = ('sent', 'acknowledged', 'answered')  # these wait on the broker, with a day to answer by
 LEAST_AGAIN, MOST_AGAIN = 30, 730  # sooner, and a broker is asked again before most laws' time to answer the first letter is up
 
 
@@ -545,6 +576,7 @@ def missing_dates(state):
 def chase(state):
     """Reminders for brokers that went quiet, and where to complain about the ones that refuse or never answered."""
     notices_over(state)
+    silence_over(state)
     missing_dates(state)
     profile, out, skipped = person.need_profile(state), {'reminders': [], 'complaints': []}, set(state.get('skip', []))
     for request in [r for r in state['requests'].values() if r['broker'] not in skipped]:  # a broker you skip is never written to
@@ -570,12 +602,13 @@ def complaints(state):
     """The brokers you can complain about, with why, where and what to include. Reading only: nothing is written or filed."""
     out, skipped, queued = [], set(state.get('skip', [])), {item['ref'] for item in state.get('mail', [])}
     for request in [r for r in state['requests'].values() if r['broker'] not in skipped]:
-        broker, waiting = state['brokers'][request['broker']], request['state'] in ('sent', 'acknowledged', 'answered')
+        broker = state['brokers'][request['broker']]
         if request['ref'] in queued:  # a reminder or notice still waiting to go has not been ignored: nobody has it yet (issue 113)
             continue
         regulator, how = laws.REGULATOR[request['law']]
-        why = ('refused twice and ignored the final notice' if 'final_notice' in request['answers'] and request.get('notice_due', 0) < clock.now() and request['state'] not in ('done', 'no_record') else 'refuses to delete you' if request['state'] == 'wont_delete' else
-               ('never answered' if request['state'] == 'sent' else 'did not carry it out') + ', even after a reminder' if waiting and request.get('reminded') and request['reminded'] + SILENCE_DAYS * clock.DAY < clock.now() else WALL_WHY if request['state'] == 'id_wall' else '')
+        quiet = ('never answered' if (request.get('before_refusal') or {}).get('state') == 'sent' else 'did not carry it out') + ', even after a reminder'
+        why = (quiet if records.silent(request) else 'refused twice and ignored the final notice' if 'final_notice' in request['answers'] and request.get('notice_due', 0) < clock.now() and request['state'] not in ('done', 'no_record') else 'refuses to delete you' if request['state'] == 'wont_delete' else
+               WALL_WHY if request['state'] == 'id_wall' else '')
         if why and regulator:
             out.append({'ref': request['ref'], 'broker': broker['name'], 'why': why, 'regulator': regulator, 'how': how,
                                       'include': 'A screenshot of the form demanding the document, and the address of that page.' if why == WALL_WHY else

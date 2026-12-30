@@ -454,7 +454,9 @@ STATE_NOTES = {
     'done': 'They say your data is deleted. The tool asks again later, because brokers buy the same data again. Program settings has the number of days.',
     'no_record': 'They say they hold nothing on you. The tool asks again later, in case that changes. Program settings has the number of days.',
     'id_wall': 'Their only way to opt out wants a photo ID and there is no email to write to. Complain to the regulator.',
-    'late': 'Their deadline has passed without an answer. Chase late brokers sends a reminder.',
+    'late': 'Their deadline has passed and it is not settled. The next daily run writes them one reminder, or press Chase late brokers.',
+    'reminded': 'Their deadline has passed, and they get one reminder. If it is not settled within 14 days of when the reminder went, they move to Refused to Delete, where you can complain about them.',
+    'silent': 'They never finished your request, even after a reminder. You can complain about them: open Filing a Complaint, above the list, to see how. If they still write, the request opens again by itself. To send them another reminder, press Manage, then Try Them Again.',
     'ignored': 'You chose to ignore this broker: the program sends it nothing and leaves its replies alone. Unignore it from the Ignored box.',
 }
 
@@ -506,7 +508,9 @@ def state_note(row):
         return 'They ask for ' + records.ASKS[row['asks']] + '. The program never sends it by itself: it would tell them something new about you. Decide in the Message Tool: send it, answer them yourself, or say no.'
     if row.get('log_in'):
         return 'They only delete it when you ask from inside your account with them. The Message Tool opens their website: log in, ask there, then press what they said.'
-    return STATE_NOTES['late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
+    if row['silent']:
+        return STATE_NOTES['silent']
+    return STATE_NOTES['reminded' if row['reminded'] else 'late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
 
 
 def can_do(state, request, queued):
@@ -667,6 +671,7 @@ def snapshot():
                      'emails': [[r['email'], tracker.STATE_WORDS.get(r['state'], r['state'])] for r in request.get('rounds') or [] if not r.get('extra')],
                      'sent': clock.day(request['sent_at']) if request.get('sent_at') else '', 'due': clock.day(request['due_at']) if request.get('due_at') else '',
                      'overdue': bool(request['state'] in ('sent', 'acknowledged', 'answered') and request.get('due_at') and request['due_at'] < now),
+                     'reminded': bool(request.get('reminded')), 'silent': records.silent(request),
                      'asks': request.get('asks', '') if request['state'] == 'message' else '', 'log_in': bool(request.get('log_in')) and request['state'] == 'message',
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,

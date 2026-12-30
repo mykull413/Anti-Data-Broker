@@ -36,6 +36,12 @@ def drop_confirm(request):
 SILENCE_DAYS = 14
 
 
+def silent(request):
+    """Whether it is under "Refused to Delete" because they never answered or finished, not because they said no. Such a
+    broker may still write: its mail is looked for, and brings the request back."""
+    return request['state'] == 'wont_delete' and bool((request.get('before_refusal') or {}).get('silent'))
+
+
 def form_went_in(request, at=0):
     """Their time to answer starts: 14 days after a reminder, else what the law gives. `at`: when the form was sent in."""
     at = at or clock.now()
