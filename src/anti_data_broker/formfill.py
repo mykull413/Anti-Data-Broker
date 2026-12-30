@@ -588,6 +588,7 @@ def plan(fields, profile, body, locked=()):
     """Decide what goes where. Returns the steps for the page, and what is left for you: a list of short notes.
     Only the details you chose to use in forms are ever filled in; anything else is pointed out and left empty."""
     profile = person.used_in(profile, 'forms')
+    fields = [dict(f, label=formcheck.without_note(f['label'])) for f in fields]
     first, middle, last = name_parts(profile['name'])
     wants = text_boxes(fields)
     # No box to name your other addresses in: the email box gets the one they know you by, so they can find you.
@@ -809,7 +810,8 @@ const birthNumber = (part, iso) => iso.split('-')[['year', 'month', 'day'].index
 const birthOption = (options, part, iso) => { const n = options.findIndex(o => (/^\s*\d+\s*$/.test(o) ? Number(o) : part === 'month' ? monthIn(o) : -1) === Number(birthNumber(part, iso))); return n < 0 ? null : n; };
 const birthWords = (part, iso) => { const number = birthNumber(part, iso), m = part === 'month' ? R.months[Number(number) - 1] : '', name = m && m[0].toUpperCase() + m.slice(1);
   return (name ? [name, name.slice(0, 3)] : []).concat([number, String(Number(number))]); };
-const plan = (fields, V0, middle, locked) => { const steps = [], left = [], radios = {}; let bodyBox = null, moreEmails = -1;
+const withoutNote = l => { const left = String(l || '').replace(new RegExp(R.note, 'gi'), ' '); return /[a-z]/i.test(left) ? left : String(l || ''); };
+const plan = (all, V0, middle, locked) => { const fields = all.map(f => Object.assign({}, f, {label: withoutNote(f.label)})); const steps = [], left = [], radios = {}; let bodyBox = null, moreEmails = -1;
   const wants = fields.filter(f => ['checkbox', 'radio', 'file'].indexOf(f.type) < 0 && (f.tag === 'input' || f.tag === 'textarea')).map(whatText);
   const more = wants.indexOf('other email') >= 0, there = (locked || []).concat(fields.filter(f => f.filled && f.holds && f.tag === 'input' && whatText(f) === 'email').map(f => f.holds));
   const V = Object.assign({}, V0, {email: !more && wants.indexOf('body') >= 0 ? V0.email : V0['known email'],
@@ -971,7 +973,7 @@ run(matched);
 
 def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
-    return {'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
+    return {'note': formcheck.NOTE_ON_IT, 'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
             'self': SELF, 'agent': AGENT, 'myBehalf': MY_BEHALF, 'consumer': CONSUMER, 'asksAgent': ASKS_AGENT, 'asksSelf': ASKS_SELF, 'asksMore': ASKS_MORE, 'yes': YES, 'no': NO,
             'requests': REQUESTS, 'asksElse': ASKS_ELSE, 'notPlain': NOT_PLAIN, 'saysNo': SAYS_NO, 'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,

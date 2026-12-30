@@ -4,7 +4,7 @@ import json
 import shutil
 import subprocess
 
-from anti_data_broker import formfill, laws, records, replies, templates, tracker
+from anti_data_broker import formcheck, formfill, laws, records, replies, templates, tracker
 
 from .support import FdbCase
 
@@ -23,6 +23,14 @@ class PlanTest(FdbCase):
     def steps(self, fields, profile=PROFILE):
         steps, left = formfill.plan(fields, profile, 'the letter')
         return {s['i']: s for s in steps}, left
+
+    NOTED = [field(0, 'Date of Birth * (required if Street Address not provided)'), field(1, 'Street Address * (required if Date of Birth not provided)'),
+             field(2, 'Phone (only needed if you have no email)'), field(3, 'City - optional when a ZIP code is given'), field(4, 'Required if applicable', name='email')]
+
+    def test_a_note_on_when_a_box_is_needed_is_not_what_it_asks(self):
+        got, _ = self.steps(self.NOTED, dict(PROFILE, street='12 Sample Road', phone='555-0100', birthday='1980-04-23'))
+        self.assertEqual({i: s['value'] for i, s in got.items() if i < 4}, {0: '23/04/1980', 1: '12 Sample Road', 2: '555-0100', 3: PROFILE['city']})
+        self.assertEqual(formcheck.asks_for('Street Address (required if Date of Birth not provided)'), 'street address')
 
     def test_your_main_address_is_never_the_additional_one(self):
         form = [field(0, 'Email', type='email'), field(1, 'Additional email', type='email'), field(2, 'Additional email 2', type='email')]
@@ -475,6 +483,7 @@ class BookmarkTest(FdbCase):
                  [dict(field(0, 'Email', type='email', filled=True), holds='avery@example.com'), field(1, 'Additional email', type='email'), field(2, 'Notes', tag='textarea')],
                  [dict(field(0, 'Email', filled=True), holds='aq@example.org'), dict(field(1, 'Additional email', filled=True), holds='aq@example.org')],
                  [dict(field(0, 'Email', filled=True), holds='requests@example.net'), field(1, 'Additional email')],
+                 PlanTest.NOTED,
                  [field(0, 'Email', type='email'), field(1, 'Additional email', type='email'), field(2, 'Third email')]]
         values, middle = formfill.bookmark_values(REPLY_ONLY)
         values['body'] = 'the letter'

@@ -52,9 +52,19 @@ LETTER_GIVES = {'name', 'email', 'city', 'region', 'country'}
 FORM_CHOICES = ('Multiselect', 'Select', 'TextBlock')
 
 
+# "Street Address (required if Date of Birth not provided)": the note names another box, not what this one wants.
+NOTE_ON_IT = r"\(?\b(?:required|needed|necessary|mandatory|optional|only|leave (?:this )?(?:blank|empty))\b[^().]{0,20}?\b(?:if|when|unless)\b[^)]*\)?"
+
+
+def without_note(label):
+    """A box's label without a note on when it has to be filled in, or as it was when nothing else would be left."""
+    left = re.sub(NOTE_ON_IT, ' ', str(label), flags=re.IGNORECASE)
+    return left if re.search('[a-z]', left, re.IGNORECASE) else str(label)
+
+
 def asks_for(label, kind=''):
     """What a question wants from you. A list to pick from only counts when it asks where you live, or for a document or photo."""
-    text = ' '.join(str(label).lower().split())
+    text = ' '.join(without_note(label).lower().split())
     what = next((what for what, pattern in ASKS if re.search(pattern, text)), '')
     if kind == 'File':
         return what if what in ('identity document', 'photo of you') else 'file upload'
