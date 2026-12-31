@@ -76,9 +76,9 @@ COLLECT = r'''(() => {
   // A box's hidden name as words: "streetAddress" and "street_address" are "street Address", "email2" is "email 2".
   const spaced = s => txt(String(s || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([a-z])(\d)/gi, '$1 $2').replace(/[^\p{L}\d]+/gu, ' ')).replace(/\buser name\b/i, 'username');
   // The words a box shows above or before it, when they are no <label> of its own. They say more than its hidden name.
-  const seenBy = el => { if (el.tagName === 'SELECT' || ['checkbox', 'radio', 'file'].includes(el.type)) return '';
-    for (let n = el, up = 0; n && up < 3 && (n === el || n.querySelectorAll(boxed).length < 2); up++, n = n.parentElement) { const b = n.previousElementSibling;
-      if (b && (/^(?:H[1-6]|LEGEND|HR)$/.test(b.tagName) || b.matches(boxed) || b.querySelector(boxed))) return ''; // a heading is about more than this box
+  const seenBy = (el, ups = 3) => { if (el.tagName === 'SELECT' || ['checkbox', 'radio', 'file'].includes(el.type)) return '';
+    for (let n = el, up = 0; n && up < ups && (n === el || n.querySelectorAll(boxed).length < 2); up++, n = n.parentElement) { const b = n.previousElementSibling;
+      if (b && (/^(?:H[1-6]|LEGEND|HR)$/.test(b.tagName) || b.matches(boxed) || b.querySelector(boxed + ', [aria-haspopup=listbox]'))) return ''; // a heading is about more than this box
       const t = b ? txt(b.innerText) : ''; if (t) return t.length <= 60 ? t : ''; }
     return ''; };
   const named = el => { const l = own(el); return el.tagName === 'SELECT' && yesNo(el) && /^(?:$|\W*(?:please )?(?:select|choose|pick)\b)/i.test(l) ? near(el) || beside(el) || l : l || near(el) || seenBy(el); };
@@ -126,9 +126,9 @@ COLLECT = r'''(() => {
     if (['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName) || el.querySelector('input, select, textarea') || el.closest('[aria-disabled=true]') || !shown(el)) continue;
     if (window.__fdb.some(f => f.contains && (f.contains(el) || el.contains(f)))) continue;
     window.__fdb.push(el);
-    const label = own(el), shows = txt(el.innerText);
-    fields.push({i: window.__fdb.length - 1, tag: 'combo', type: 'combo', name: el.id || '', label: (label && label !== shows ? label : near(el)) || label,
-                 group: '', required: el.getAttribute('aria-required') === 'true' || /(?:^|[^t] )\(?required\)?$|\*$/i.test(near(el) || label), filled: false, options: [], values: [], shows: showing(el), chosen: true, combo: true});
+    const label = own(el), shows = txt(el.innerText), above = near(el) || seenBy(el, 6);
+    fields.push({i: window.__fdb.length - 1, tag: 'combo', type: 'combo', name: el.id || '', label: (label && label !== shows ? label : above) || label,
+                 group: '', required: el.getAttribute('aria-required') === 'true' || /(?:^|[^t] )\(?required\)?$|\*$/i.test(above || label), filled: false, options: [], values: [], shows: showing(el), chosen: true, combo: true});
   }
   // A plain button or box that says "Select state" and opens a list, with nothing in the page to say it is a drop-down.
   // Only for a state or a country, never one that sends the form, and not the country switch at the top or bottom of a site.
@@ -271,6 +271,7 @@ YOU_MAYBE = r'\b(?:me|my|mine|myself|self|yourself|i|consumer|individual|person|
 AGENT = r'\bagent\b|on behalf|someone else|another person|authori[sz]ed|representative|parent|guardian|other than|\bnot\b'
 WHO = r'\bwho\b|\brelationship\b|\bbehalf\b|\bare you\b|\bi am\b|submitting'
 FREE_TEXT = r'\b(?:detail|request|message|comment|describe|description|additional|more information|explain|anything else|notes?|reason|question|inquiry|enquiry|information|tell us|how can we help|help you)'
+A_LINK = r'linked.?in|(?<![a-z])urls?(?![a-z])|\b(?:web ?site|web ?page|facebook|instagram|twitter|(?:social media|profile) (?:link|page|handle|account|profile)s?)\b'
 # A box for one more of the same ("2nd Email", "Third phone"), not a "third party".
 ONE_MORE = r'\b(?:2nd|3rd|[4-9]th|second|third|fourth|fifth)\b(?!.part)'
 AGAIN = r'\b(?:confirm|verify|repeat|re-?enter|re-?type)'
@@ -441,6 +442,8 @@ def what_box(field):
         return 'address line 2'  # never the street a second time
     if asks:
         return asks
+    if field['tag'] == 'textarea' and re.search(A_LINK, label) and not re.search(FREE_TEXT, label):
+        return 'web address'  # "LinkedIn URL" in a big box is still not the place for your request
     if field['tag'] == 'textarea':  # a big box that asks for nothing else: the request goes in it
         return 'body'
     return ''
@@ -843,6 +846,7 @@ const whatBox = f => { const label = (f.label + ' ' + f.name).toLowerCase();
     return 'name'; }
   if (a === 'street address' && has(R.lineTwo, label)) return 'address line 2';
   if (a) return a;
+  if (f.tag === 'textarea' && has(R.aLink, label) && !has(R.freeText, label)) return 'web address';
   if (f.tag === 'textarea') return 'body';
   return ''; };
 const nd = s => t(String(s).replace(/\./g, ''));
@@ -1091,7 +1095,7 @@ def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'picked': PICKED, 'residentOf': RESIDENT_OF, 'whatAreYou': WHAT_ARE_YOU, 'youMaybe': YOU_MAYBE, 'asksMoreThanPlace': ASKS_MORE.replace(r'|\bresid', ''), 'note': formcheck.NOTE_ON_IT, 'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
             'self': SELF, 'agent': AGENT, 'myBehalf': MY_BEHALF, 'consumer': CONSUMER, 'asksAgent': ASKS_AGENT, 'asksSelf': ASKS_SELF, 'asksMore': ASKS_MORE, 'yes': YES, 'no': NO,
-            'requests': REQUESTS, 'asksElse': ASKS_ELSE, 'notPlain': NOT_PLAIN, 'saysNo': SAYS_NO, 'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'emailToRemove': EMAIL_TO_REMOVE, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
+            'requests': REQUESTS, 'asksElse': ASKS_ELSE, 'notPlain': NOT_PLAIN, 'saysNo': SAYS_NO, 'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'aLink': A_LINK, 'otherEmail': OTHER_EMAIL, 'emailToRemove': EMAIL_TO_REMOVE, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': region_words()}
 

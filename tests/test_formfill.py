@@ -205,6 +205,13 @@ class PlanTest(FdbCase):
             got, _ = self.steps([field(0, label, type='email'), letter], REPLY_ONLY)
             self.assertEqual(got[0]['value'] == 'aq@example.org', yours, label)
 
+    def test_a_big_box_for_a_link_does_not_get_your_request(self):
+        big = lambda i, label: field(i, label, tag='textarea', type='textarea')
+        got, left = self.both([field(0, 'Email'), big(1, 'LinkedIn_URL'), big(2, 'Your website'), field(3, 'Residency State (If USA)', tag='combo', type='combo', combo=True)], PROFILE)
+        self.assertEqual((sorted(got), got[3]['pick'][0], left), ([0, 3], PROFILE['region'], []))
+        for label in ('Describe your request, with any URLs', 'Message', 'Links to the pages and any other information', ''):
+            self.assertEqual(self.steps([big(0, label)])[0][0]['value'], 'the letter', label)
+
     def test_a_question_about_living_in_one_place_is_never_opened(self):
         for label in ('Are you a California resident?', 'I am a resident of California', 'Agent name', 'City'):
             got, _ = self.both([field(0, label, combo=True, required=True)], PROFILE)
