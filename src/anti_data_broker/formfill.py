@@ -164,7 +164,10 @@ APPLY = r'''((plan) => {
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
   };
   const seen = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const outline = (el, colour) => { const box = seen(el) && getComputedStyle(el).opacity !== '0' ? el : (el.nextElementSibling && seen(el.nextElementSibling) ? el.nextElementSibling : el.parentElement);
+  const whole = el => { // the small box to type in that a list has inside it: the list around it
+    for (let n = el, up = 0; n && up < 5; up++, n = n.parentElement) { const r = n.getBoundingClientRect(); if (r.width >= 100) return r.height < 120 ? n : el; }
+    return el; };
+  const outline = (el, colour) => { const box = el.tagName === 'INPUT' && el.getAttribute('role') === 'combobox' ? whole(el) : seen(el) && getComputedStyle(el).opacity !== '0' ? el : (el.nextElementSibling && seen(el.nextElementSibling) ? el.nextElementSibling : el.parentElement);
     if (box) box.style.outline = '3px solid ' + colour; };
   const choose = el => { // tell a styled look-alike that its hidden list changed
     const $ = window.jQuery, v = el.value;
@@ -175,6 +178,7 @@ APPLY = r'''((plan) => {
   const picks = [], ticked = [], drawn = [];
   window.__fdbMissed = [];
   window.__fdbUnsure = [];
+  window.__fdbOther = [];
   window.__fdbUnticked = [];
   for (const step of plan) {
     const el = (window.__fdb || [])[step.i];
@@ -218,6 +222,9 @@ APPLY = r'''((plan) => {
   const saying = step => { const wanted = step.pick.map(norm), roots = [...new Set([document, ...picks.map(p => p[0].getRootNode())])];
     const found = roots.flatMap(root => [...root.querySelectorAll('li, div, span, button, p, td, [role]')]).filter(e => (e.textContent || '').length < 60 && wanted.indexOf(norm(e.textContent)) >= 0 && seen(e) && !e.closest('a[href], label') && !(e.closest('button') || {type: 'button'}).type.match(/submit|reset/));
     return found.filter(e => !found.some(o => o !== e && e.contains(o))).sort((a, b) => wanted.indexOf(norm(a.textContent)) - wanted.indexOf(norm(b.textContent))); };
+  // "I am: Customer, Employee, Authorized agent, Other" has no word for you but "Other". Not when any other choice may be you.
+  const other = (options, [agents, you]) => { const said = options.map(o => norm(o.innerText)), agent = s => new RegExp(agents).test(s);
+    return said.some(agent) && !said.some(s => !agent(s) && new RegExp(you).test(s)) && options[said.indexOf('other')] || null; };
   // A list whose choices are not known before it opens: a list of states counts only when it plainly is one, and a request goes by its words.
   const fits = (options, step) => step.states && options.filter(o => step.states.indexOf(norm(o.innerText)) >= 0).length < 10 ? null
     : best(options, step.pick, step.exact) || (step.like || []).reduce((hit, [want, never]) => hit || options.find(o => new RegExp(want).test(norm(o.innerText)) && !new RegExp(never).test(norm(o.innerText))) || null, null);
@@ -240,7 +247,8 @@ APPLY = r'''((plan) => {
       for (let wait = 0; wait < 25 && !hit; wait++) { await sleep(100); const options = listed(el); came = came || options.length > 0;
         if (step.open && !came && wait === 4) el.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', keyCode: 40, bubbles: true}));
         if (step.open && came && wait > 7) wait = 25; // it is open, and nothing in it fits
-        hit = fits(options, step) || (step.exact || step.open || wait < 2 ? null : saying(step).find(e => !already.has(e) && !el.contains(e)) || null); }
+        if (step.other && wait === 25) { hit = other(options, step.other); if (hit) window.__fdbOther.push(step.label); }
+        hit = hit || fits(options, step) || (step.exact || step.open || wait < 2 ? null : saying(step).find(e => !already.has(e) && !el.contains(e)) || null); }
       if (hit) { hit.scrollIntoView({block: 'nearest'}); press(hit); await sleep(150); if (step.open) el.blur(); outline(el, '#16a34a'); done++; }
       else { el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
         if (el.tagName === 'INPUT' && !el.readOnly && !step.open) { setValue(el, ''); el.dispatchEvent(new Event('input', {bubbles: true})); }
@@ -259,6 +267,7 @@ DELETE = r'\b(?:delet|eras|remov)\w*|right to be forgotten'
 OPT_OUT = r'do not (?:sell|share)|don.t (?:sell|share)|opt.?out|stop (?:selling|sharing)|limit (?:the )?(?:use|sale)|sale or sharing'
 REQUEST_TYPE = r'\b(?:request|right)s?\b.{0,40}\b(?:type|kind|like|want|exercise|make|submit)\b|\btype of request\b|what (?:would|do) you|how can we help|which (?:right|request)'
 SELF = r'\b(?:myself|my ?self|for me|my own|i am the (?:consumer|individual|data subject|person)|the data subject|consumer \(?(?:myself|me)\)?|self)\b'
+YOU_MAYBE = r'\b(?:me|my|mine|myself|self|yourself|i|consumer|individual|person|subject|resident|visitor|user|public)\b'
 AGENT = r'\bagent\b|on behalf|someone else|another person|authori[sz]ed|representative|parent|guardian|other than|\bnot\b'
 WHO = r'\bwho\b|\brelationship\b|\bbehalf\b|\bare you\b|\bi am\b|submitting'
 FREE_TEXT = r'\b(?:detail|request|message|comment|describe|description|additional|more information|explain|anything else|notes?|reason|question|inquiry|enquiry|information|tell us|how can we help|help you)'
@@ -546,6 +555,7 @@ def own_option(field, want):
 
 
 PICKED = r'^\W*(?:(?:please )?(?:select|choose|pick)\b|$)'  # what a list shows before you pick: this, or nothing
+WHAT_ARE_YOU = r'^\W*(?:i am(?: an?| the)?|who are you|what are you|(?:your )?relationship\b(?: (?:to|with) (?:us|the company|our company))?)\W*$'
 RESIDENT_OF = r'\bresident of\W*$|^\W*(?:place of )?residen(?:t|ce|cy)\W*$'
 
 
@@ -563,6 +573,8 @@ def opened_list(field):
         step['states'] = region_words()
     elif typed and re.search(ROLE, label) and not re.search(RESIDENT, label):
         step.update(pick=SELF_WORDS, exact=True)
+        if re.search(WHAT_ARE_YOU, label):
+            step['other'] = [AGENT, YOU_MAYBE]
     else:
         return None
     return step if re.search(PICKED, str(field.get('shows') or '').lower()) else False
@@ -860,7 +872,7 @@ const openedList = f => { const l = f.label.toLowerCase(), typed = f.tag !== 'co
   const step = {i: f.i, pick: [], label: f.label.slice(0, 90), open: true};
   if (has(R.requestType, l)) step.like = [[R.del, R.notDelete], [R.optOut, 'cookie']];
   else if (has(R.residentOf, l)) step.states = R.regions;
-  else if (typed && has(R.role, l) && !has(R.resident, l)) { step.pick = R.selfWords; step.exact = true; }
+  else if (typed && has(R.role, l) && !has(R.resident, l)) { step.pick = R.selfWords; step.exact = true; if (has(R.whatAreYou, l)) step.other = [R.agent, R.youMaybe]; }
   else return null;
   return has(R.picked, String(f.shows || '').toLowerCase()) ? step : false; };
 const requestKind = question => { const l = question.toLowerCase();
@@ -981,7 +993,7 @@ const fill = async entry => { // read this page or box, put the details in, and 
   const fields = page.fields || [], values = Object.assign({}, D.values, entry && entry.email ? {email: entry.email, 'known email': entry.email, 'other emails': [], 'lookup emails': []} : {}, {body: entry ? entry.body : ''});
   const r = plan(fields, values, D.middle, page.locked);
   let n = fields.length ? await apply(r[0]) : 0;
-  const missed = window.__fdbMissed || [], unsure = window.__fdbUnsure || [], unticked = window.__fdbUnticked || [];
+  const missed = window.__fdbMissed || [], unsure = window.__fdbUnsure || [], others = window.__fdbOther || [], unticked = window.__fdbUnticked || [];
   // Some lists of states are only filled in, or only appear, once a country is chosen: look again for those.
   if (r[0].some(s => 'option' in s || s.pick)) {
     const isState = f => (f.tag === 'select' || f.tag === 'combo' ? selectWants(f) : whatText(f)) === 'region';
@@ -994,6 +1006,7 @@ const fill = async entry => { // read this page or box, put the details in, and 
       late.forEach(label => { const at = r[1].indexOf('Pick one yourself: "' + label + '"'); if (at >= 0) r[1].splice(at, 1); });
       break; } }
   missed.forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
+  others.forEach(label => r[1].push('It chose "Other" for "' + label + '", as no choice there is plainly you. Change it if another one fits.'));
   unsure.forEach(label => r[1].push('Pick one yourself: "' + label + '" (none of its choices is plainly yours)'));
   unticked.forEach(label => r[1].push('Tick it yourself: "' + label + '" (it did not stay ticked)'));
   return {fields: fields.length, n: n, left: r[1], captcha: page.captcha || '', boxes: page.boxes || [], origin: self.origin}; };
@@ -1076,7 +1089,7 @@ run(matched);
 
 def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
-    return {'picked': PICKED, 'residentOf': RESIDENT_OF, 'asksMoreThanPlace': ASKS_MORE.replace(r'|\bresid', ''), 'note': formcheck.NOTE_ON_IT, 'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
+    return {'picked': PICKED, 'residentOf': RESIDENT_OF, 'whatAreYou': WHAT_ARE_YOU, 'youMaybe': YOU_MAYBE, 'asksMoreThanPlace': ASKS_MORE.replace(r'|\bresid', ''), 'note': formcheck.NOTE_ON_IT, 'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
             'self': SELF, 'agent': AGENT, 'myBehalf': MY_BEHALF, 'consumer': CONSUMER, 'asksAgent': ASKS_AGENT, 'asksSelf': ASKS_SELF, 'asksMore': ASKS_MORE, 'yes': YES, 'no': NO,
             'requests': REQUESTS, 'asksElse': ASKS_ELSE, 'notPlain': NOT_PLAIN, 'saysNo': SAYS_NO, 'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'emailToRemove': EMAIL_TO_REMOVE, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,

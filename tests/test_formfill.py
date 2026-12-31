@@ -181,6 +181,8 @@ class PlanTest(FdbCase):
         self.assertEqual((left, [got[n]['open'] for n in range(3)]), ([], [True] * 3))
         self.assertEqual((got[1]['pick'][:2], 'ohio' in got[1]['states']), (['Ohio', 'OH'], True))
         self.assertIn('Myself', got[0]['pick'])
+        self.assertIn('other', got[0])
+        self.assertNotIn('other', self.both([field(0, 'I am submitting this request for', combo=True)], PROFILE)[0].get(0, {}))
         first = lambda options: next(o for want, never in got[2]['like'] for o in options if re.search(want, o) and not re.search(never, o))
         self.assertEqual(first(['do not sell or share my data', 'correct or delete my data', 'delete my information']), 'delete my information')
         self.assertEqual(first(['access my data', 'do not track my cookies', 'do not sell or share my data']), 'do not sell or share my data')
@@ -552,6 +554,23 @@ class BookmarkTest(FdbCase):
           (async () => { const done = await (""" + formfill.APPLY.strip() + """)([{i: 0, check: true}, {i: 1, check: true}]);
             console.log(JSON.stringify([done, good.checked, good.style.outline, bad.style.outline, window.__fdbUnticked])); })();"""
         self.assertEqual(json.loads(self.node(script)), [1, True, '3px solid #16a34a', '3px solid #f59e0b', ['Delete']])
+
+    def test_other_is_picked_only_when_no_choice_may_be_you(self):
+        step = formfill.plan([field(0, 'I am *', combo=True)], PROFILE, '')[0][0]
+        lists = [['Customer', 'Employee', 'AuthorizedAgent', 'Other'], ['Website visitor', 'Authorized agent', 'Other'], ['Customer', 'Employee', 'Other'],
+                 ['Customer', 'Authorized agent'], ['Authorized agent', 'Consumer', 'Other']]
+        script = """
+          global.window = {}; global.getComputedStyle = () => ({opacity: '1'});
+          global.Event = global.MouseEvent = global.KeyboardEvent = class { constructor(type) { this.type = type; } };
+          let clicked = [], items = [];
+          const make = name => ({tagName: 'DIV', innerText: name, textContent: name, style: {}, getBoundingClientRect: () => ({width: 200, height: 40}), scrollIntoView() {}, focus() {}, blur() {},
+            getAttribute: () => null, closest: () => null, contains: () => false, getRootNode: () => document, dispatchEvent(e) { if (e.type === 'click') clicked.push(name); }});
+          global.document = {querySelector: () => null, getElementById: () => null, querySelectorAll: what => what === '[role=option]' ? items : []};
+          (async () => { const out = [];
+            for (const names of """ + json.dumps(lists) + """) { clicked = []; items = names.map(make); window.__fdb = [make('')];
+              await (""" + formfill.APPLY.strip() + """)([""" + json.dumps(step) + """]); out.push([clicked.pop() || '', window.__fdbOther.length, window.__fdbUnsure.length]); }
+            console.log(JSON.stringify(out)); })();"""
+        self.assertEqual(json.loads(self.node(script)), [['Other', 1, 0], ['', 0, 1], ['', 0, 1], ['', 0, 1], ['Consumer', 0, 0]])
 
     def test_a_tick_box_drawn_by_the_page_is_ticked_once(self):
         script = """
