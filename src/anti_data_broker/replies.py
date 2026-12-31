@@ -309,6 +309,10 @@ REPLY_RULES = [
                 r'|(?:your|the|this|that|such|any|all)(?: [\w\'-]+){0,3}? (?:requests?|submissions?|inquir(?:y|ies)|enquir(?:y|ies)|applications?|demands?)\b)'
                 r'|\bour (?:formal |final )?refusal\b(?! to (?:sell|share|rent|trade|disclose))'
                 r'|\brefusal of (?:your|the|this) (?:[\w-]+ ){0,2}?(?:requests?|submissions?|applications?)\b'),
+    # "We've queried our systems and did not discover any personal information in our control", also when they then put you on
+    # their list of people to leave out.
+    ('no_record', r'\bwe(?: have|[\'’]ve)? (?:searched|queried|checked|reviewed)\b[^.!?;]{0,120}?\band (?:we )?(?:did not|didn[\'’]?t|could not|have not) (?:discover(?:ed)?|find|found|locate[d]?|identif(?:y|ied)) '
+                  r'any (?:of your )?(?:personal (?:information|data)|records?)(?: (?:about|on|relating to) you)?(?: (?:in|under|within) our (?:control|possession|systems?|records|databases?))?(?= *(?:[.!?;]|$))'),
     ('suppressed', SUPPRESSION),
     # The person has a step left, unlike "we will verify your identity using the form you sent".
     ('use_form', r'\b(?:please|you (?:can|must|need to|have to)) (?:verify|confirm) your identity '
@@ -634,7 +638,9 @@ NEVER_GETS = r"\bnever (?:receives?|sees?|collects?|gets?|obtains?|has|have|hold
 # "If you believe we may hold your data under another email address, please reply with the details" is an offer to look again.
 LOOK_AGAIN = (r"\bif you (?:believe|think|suspect|feel) (?:that )?(?:we|they|our [\w-]+)(?: (?:do|does|may|might|could|still|also)){0,2} (?:hold|have|process|store|keep|possess)\b"
               r"(?![^.!?;]*\b" + STILL_TO_DO + r"\b)[^.!?;]*?\bplease (?:reply|respond|write back) with (?:the|those|these|any) details\b[^.!?;]*")
-SET_ASIDE = {'moved': AGENTS_SEND_TO, 'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + ONLY_IF_HELD + '|' + WILL_TELL + '|' + CHECK_LATER, 'wants_id': FOR_AGENTS + '|' + NEVER_GETS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS + '|' + LOOK_AGAIN, 'refused': NOT_YET + '|' + STILL_OPEN,
+# "You may submit a new request with any additional information at any time" is about a next request; this one is answered.
+ASK_AGAIN_ANY_TIME = r"\byou (?:may|can|could|are welcome to) (?:also |always )?submit (?:a new|another|a further) request with (?:any )?(?:new|additional|more|further|other)\b[^.!?;]*\bat any time\b[^.!?;]*"
+SET_ASIDE = {'moved': AGENTS_SEND_TO, 'done': NOT_SAID + '|' + NOT_YET + '|' + NOTHING_FOUND + '|' + PROMISED + '|' + ONLY_IF_HELD + '|' + WILL_TELL + '|' + CHECK_LATER, 'wants_id': FOR_AGENTS + '|' + NEVER_GETS, 'wants_details': IF_WE_NEED + '|' + FOR_AGENTS + '|' + LOOK_AGAIN + '|' + ASK_AGAIN_ANY_TIME, 'refused': NOT_YET + '|' + STILL_OPEN,
              'no_record': NOT_ON_YOU + '|' + NO_RECORD_OF_US, 'use_form': ALSO_BY_FORM + '|' + NEXT_TIME + '|' + POLICY_POINTER + '|' + QUESTION_POINTER + '|' + MORE_DETAILS_OPTION + '|' + AGENTS_SEND_TO, 'click_link': CODE_GIVEN + '|' + SIGN_IN_CODE + '|' + UNSUBSCRIBE_OPTION + '|' + OTHER_EMAIL_OPTION}
 SET_ASIDE['received'], SET_ASIDE['done'] = ONLY_RESIDENTS, SET_ASIDE['done'] + '|' + ONLY_RESIDENTS
 SET_ASIDE['suppressed'] = SET_ASIDE['done'] + r'|\bwhether\b[^.!?;]*'
@@ -1210,6 +1216,7 @@ QUOTED_SENDER = (r'\b(?:from|von|de|da|van|fra|från) ?: *(?:mailto:|[^:]){0,160
                  r'|\b(?:schrieb|skrev|schreef) (?:mailto:|[^:]){0,120}?' + AN_ADDRESS + r'[>\])]* ?:'
                  r'|\bdon[\'’]?t often get e-?mail from ' + AN_ADDRESS)
 SENT_TO = r'\bthis (?:e-?mail|message) (?:was|is|has been) (?:sent|intended|delivered) (?:only )?(?:to|for) ?[<\[(]?' + AN_ADDRESS
+LISTS_ADDRESS = r'\be-?mail address[\s*_]*:[\s*_]*(?:<?mailto:)?' + AN_ADDRESS  # how our letters list one
 # "We found nothing associated with your email address" answers for one address. Read a sentence at a time: "contact us
 # using the email address below" is not about a search.
 ONE_EMAIL = (r'\b(?:(?:associated|linked|connected|tied|related|relating|registered) (?:with|to)|match(?:es|ing)?|under|for|with|using|by|via|against) '
@@ -1249,6 +1256,25 @@ def left_out(profile, kind, theirs, letter):
     return (given, 'one_email') if searched else ([], '')
 
 
+def answered_the_rest(state, request, text):
+    """They answer in one mail for each of your addresses. A letter asking about the others that still waits to go out is
+    taken back once later mails named each of them."""
+    letter = lambda item: item['ref'] == request['ref'] and item['label'] == 'answer-partial'
+    if not request.get('partial_for') or not any(letter(item) for item in state.get('mail', [])):
+        return False
+    # Taking our own words out would take 'the email address "x"' of theirs too, as the letter has "Email address: x".
+    ours = ['\n'.join(line for line in str(body).splitlines() if not re.search(LISTS_ADDRESS, line, re.I)) for body in our_letters(state, request)]
+    said = re.sub(LISTS_ADDRESS + '|' + QUOTED_SENDER + '|' + SENT_TO, ' ', without_our_words(text, ours), flags=re.I)
+    left = [address for address in request['partial_for'] if not names_address(said, address)]
+    request['partial_for'] = left
+    if left:
+        return False
+    records.log(request, 'They answered for your other addresses too, each in a mail of its own.')
+    records.clear_mail(state, letter, sent=False)
+    request.pop('partial_for')
+    return True
+
+
 def ask_about_the_rest(state, request, broker, kind, theirs):
     """One letter about what their answer left out, or None. The request stays closed as they said: if they never
     answer this one, nothing is late, no reminder follows, and nothing is listed for a complaint."""
@@ -1260,6 +1286,7 @@ def ask_about_the_rest(state, request, broker, kind, theirs):
         return None
     subject, body = templates.partial_letter(mine, broker, request, why, missing)
     request['answers'].append('partial')
+    request['partial_for'] = list(missing)
     request['partial_body'] = body  # known again when they quote it
     draft = records.queue(state, state['profile'], broker, request['ref'], 'answer-partial', subject, body)
     records.log(request, 'Answer written (partial): ' + ('they searched by one email address only.' if why == 'one_email' else 'they named only some of your addresses.'))
@@ -1379,6 +1406,7 @@ def verify_link(broker, links, opt_out=False):
     theirs = {d for d in formcheck.their_domains(broker) if d not in inbound.SHARED_MAIL} | set(formcheck.FORM_HOSTS)
     elsewhere = ''
     for url, words in links:
+        url = formcheck.unwrapped(url)
         host = (urllib.parse.urlsplit(url).hostname or '').lower()
         said = (url + ' ' + words).lower()
         for d in theirs:  # a company called "Verified Records" says nothing about where its links go
@@ -1491,6 +1519,8 @@ def take_reply(state, ref, text, links, to, at):
         kind = 'use_form' if last_link else 'click_link'
     result = {'ref': ref, 'broker': broker['name'], 'kind': kind, 'meaning': MEANING[kind] + noted, 'answer': None}
     records.log(request, 'Reply: ' + kind + '.')
+    if kind in ('done', 'no_record'):
+        answered_the_rest(state, request, above_the_quote(request, text))
     if still_needs_you(state, request, kind, theirs, to, at):
         records.log(request, 'Open again: they still need something from you' + (' for ' + to if to else '') + '.')
         request.pop('by_page', None)

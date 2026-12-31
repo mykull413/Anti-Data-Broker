@@ -196,9 +196,14 @@ FORM_WORD = r'(?<!in)(?<!plat)(?<!per)form(?!at|al|er|ul)'
 
 
 def unwrapped(url):
-    """Where a link goes that Gmail wrapped in Google's redirect (google.com/url?q=...), read from the link itself."""
+    """Where a link goes that Gmail wrapped in Google's redirect (google.com/url?q=...), or a broker's mail service in its
+    own (Mailjet's x.mjt.lu/lnk/.../ and the address in base64), read from the link itself: nothing is opened."""
     try:
         parsed = urllib.parse.urlsplit(url)
+        if (parsed.hostname or '').lower().endswith('.mjt.lu') and parsed.path.startswith('/lnk/'):
+            last = parsed.path.rstrip('/').rsplit('/', 1)[1]
+            inside = base64.urlsafe_b64decode(last + '=' * (-len(last) % 4)).decode('utf-8')
+            return inside if re.fullmatch(r'https://[^\s"<>]+', inside) else url
         if (parsed.hostname or '').lower() not in ('www.google.com', 'google.com') or parsed.path != '/url':
             return url
         inside = urllib.parse.parse_qs(parsed.query)

@@ -107,7 +107,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email', 'log_in', 'wants_work', 'wants_ad_id')
-LEFT_RULES = 14  # counts up when read_left_alone_again learns more
+LEFT_RULES = 15  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -914,8 +914,8 @@ def read_left_alone_again(state):
                      or saved['kind'] in ('unclear', 'unconfirmed') and not by_form(request) and kind in ('wants_work', 'wants_ad_id')
                      or saved['kind'] == 'unconfirmed' and not by_form(request) and kind == 'use_form' and bool(re.search(replies.NOT_BY_EMAIL, words, re.I))
                      or saved['kind'] == 'unconfirmed' and by_form(request) and (kind in ('no_record', 'done', 'turned_away') or kind == 'new_message' and news_in(request, kind, words, saved['at']))
-                     # An answer from their own domain that did not name your letter, once left alone and now read as a receipt.
-                     or saved['kind'] == 'unconfirmed' and request['state'] == 'sent' and not by_form(request) and saved.get('how') == 'domain' and kind == 'received' and bool(re.search(ABOUT_PRIVACY, words, re.I)))
+                     # An answer from their own domain that did not name your letter, once left alone and now read as an answer.
+                     or saved['kind'] == 'unconfirmed' and request['state'] == 'sent' and not by_form(request) and saved.get('how') == 'domain' and kind in ('received', 'done', 'no_record') and bool(re.search(ABOUT_PRIVACY, words, re.I)))
             knows = knows or saved['kind'] in ('unconfirmed', 'unclear', 'received') and last_step(request, words)  # the link to the form that finishes it
             own_form = saved['kind'] == 'unconfirmed' and not by_form(request) and sends_to_own_form(request, broker, message, kind)
             asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE + '|' + replies.ACTION_VERIFY + '|' + replies.FINISH_CLICK, words, re.I) or replies.reply_word(words)[0] or by_form(request) and replies.verify_code(words)[0])
@@ -985,7 +985,7 @@ def find_confirms(state):
     return found
 
 
-PUT_RIGHT_RULES = 6  # counts up when put_right learns more
+PUT_RIGHT_RULES = 7  # counts up when put_right learns more
 
 
 def saved_mail(state, request, saved):
@@ -1062,7 +1062,7 @@ def put_right(state):
     confirm took it off your list; an opt-out that leaves the deletion for later closed the request; a question about where
     you work, or for your phone's advertising ID, was answered as a refusal; a mail that sends you to their form, or asks for
     that ID, closed the request as if they held nothing; a mail that sends you to their form, or says they hold nothing,
-    was taken for a plain receipt; one that holds nothing, or is deleting you, was taken for a demand. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
+    was taken for a plain receipt; one that found nothing was taken for a deletion; one that holds nothing, or is deleting you, was taken for a demand. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
     found = []
     for request in state['requests'].values():
         kept = [r for r in request.get('replies') or [] if r.get('kind') not in ('unconfirmed', 'unclear')]
@@ -1080,7 +1080,7 @@ def put_right(state):
                 saved, wanted = read_as_receipt(state, request, kept), ('use_form', 'no_record')
         else:
             saved = last if last['kind'] == (now if now in ('done', 'no_record') else 'refused') else None
-            wanted = {'done': ('received',), 'no_record': ('use_form', 'wants_ad_id')}.get(now, ('wants_work', 'wants_ad_id'))
+            wanted = {'done': ('received', 'no_record'), 'no_record': ('use_form', 'wants_ad_id')}.get(now, ('wants_work', 'wants_ad_id'))
             if now in ('answered', 'refused', 'message') and (not saved or now == 'message'):
                 saved = last_demand(kept)
                 wanted = NO_DEMAND[saved['kind']] if saved else ()
@@ -1258,6 +1258,8 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
                            'If your letter really did not arrive, paste this with "reply".'}
     if how == 'closed':
         words = replies.without_our_words(text, replies.our_letters(state, sent[ref]))
+        if not bounce and not forged and replies.classify(words, state.get('learned', ())) in ('done', 'no_record'):
+            replies.answered_the_rest(state, sent[ref], text)
         if bounce or forged or not replies.still_needs_you(state, sent[ref], replies.classify(words, state.get('learned', ())), words, came_to(state, message), came_at(message)):
             return None
         return replies.read_reply(state, ref, text, links=links_in(message), to=came_to(state, message), at=came_at(message))
