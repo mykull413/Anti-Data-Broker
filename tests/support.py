@@ -21,6 +21,8 @@ REGISTRY = (
 )
 
 
+REGISTERED = tbridge.registered  # the real one, for a test that brings a registry of its own
+
 # The send and forms pages are turned off for now (pages.HAND_PAGES). A test about them turns them on, so they keep working.
 hand_pages = mock.patch.object(pages, 'HAND_PAGES', True)
 
@@ -47,6 +49,10 @@ class FdbCase(unittest.TestCase):
         source = mock.patch.object(updater, 'repo', return_value='')
         source.start()
         self.addCleanup(source.stop)
+        # Nor does any look at which copy the real Thunderbird on this computer is connected to: here it is this one.
+        connected = mock.patch.object(tbridge, 'registered', side_effect=lambda reg=None: str(tbridge.folder() / (tbridge.HOST_NAME + '.json')) if reg is None else REGISTERED(reg))
+        connected.start()
+        self.addCleanup(connected.stop)
         tbridge.ASKED = None  # a round asked of Thunderbird is never waited for, nor Thunderbird started, by a later test
         self.addCleanup(setattr, tbridge, 'ASKED', None)
 

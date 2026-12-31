@@ -139,24 +139,40 @@ class TwoCopiesTests(unittest.TestCase):
             elif words[0] == '/Query' and '/XML' in words:
                 done.stdout = '<Arguments>"' + self.tasks.get(words[2], '') + '\\anti_data_broker.py" daily</Arguments>'
             return done
-        patch = mock.patch.object(winsys, 'schtasks', side_effect=schtasks)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for patch in (mock.patch.object(winsys, 'schtasks', side_effect=schtasks), mock.patch.object(winsys.getpass, 'getuser', return_value='Sam')):
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def name_for(self, folder):
         with mock.patch.object(storage, 'install_folder', return_value=Path(folder)):
             return winsys.task_name_for(), winsys.my_tasks()
 
-    def test_first_copy_gets_the_plain_name(self):
-        self.assertEqual(self.name_for('D:/Docs/AntiDataBroker'), ('Anti Data Broker (daily)', []))
+    def test_a_new_task_is_named_after_the_windows_user(self):
+        # Another user's task is not shown to this one, yet its name is taken for the whole PC.
+        self.assertEqual(self.name_for('D:/Docs/AntiDataBroker'), ('Anti Data Broker (daily, Sam)', []))
 
-    def test_a_copy_keeps_its_own_task(self):
-        self.tasks['Anti Data Broker (daily)'] = 'D:\\Docs\\AntiDataBroker\\app'
-        self.assertEqual(self.name_for('D:/Docs/AntiDataBroker'), ('Anti Data Broker (daily)', ['Anti Data Broker (daily)']))
+    def test_a_copy_keeps_the_task_it_has_whatever_it_is_called(self):
+        for name in ('Anti Data Broker (daily)', 'Anti Data Broker (daily, AntiDataBroker)', 'Anti Data Broker (daily, Sam)'):
+            self.tasks.clear()
+            self.tasks[name] = 'D:\\Docs\\AntiDataBroker\\app'
+            self.assertEqual(self.name_for('D:/Docs/AntiDataBroker'), (name, [name]))
 
     def test_a_second_copy_gets_a_name_of_its_own(self):
         self.tasks['Anti Data Broker (daily)'] = 'D:\\Docs\\AntiDataBroker\\app'
-        self.assertEqual(self.name_for('D:/Docs/AntiDataBroker (1)'), ('Anti Data Broker (daily, AntiDataBroker (1))', []))
+        self.assertEqual(self.name_for('D:/Docs/AntiDataBroker (1)'), ('Anti Data Broker (daily, Sam)', []))
+        self.tasks['Anti Data Broker (daily, Sam)'] = 'D:\\Docs\\AntiDataBroker (1)\\app'
+        self.assertEqual(self.name_for('D:/Docs/New'), ('Anti Data Broker (daily, Sam, New)', []))
+        self.tasks['Anti Data Broker (daily, Sam, New)'] = 'E:\\New\\app'
+        self.assertEqual(self.name_for('D:/Docs/New'), ('Anti Data Broker (daily, Sam, New 2)', []))
+
+    def test_a_user_name_with_other_letters_finds_its_task_again(self):
+        winsys.getpass.getuser.return_value = 'Jos\u00e9: <x>'
+        name = 'Anti Data Broker (daily, Jos\u00e9 x)'
+        self.assertEqual(self.name_for('D:/Docs/Jos\u00e9/AntiDataBroker'), (name, []))
+        with mock.patch.object(winsys, 'schtasks') as schtasks:  # as Windows prints it: in another code page
+            schtasks.side_effect = lambda *words: mock.Mock(stdout='"\\Anti Data Broker (daily, Jos\u201a x)","N/A","Ready"\n' if '/XML' not in words else
+                                                            '<Arguments>"D:\\Docs\\Jos\u201a\\AntiDataBroker\\app\\x.py" daily</Arguments>' if words[2] == name else '')
+            self.assertEqual(self.name_for('D:/Docs/Jos\u00e9/AntiDataBroker'), (name, [name]))
 
     def test_a_similar_folder_name_is_not_ours(self):
         self.assertFalse(winsys.ours('"D:\\Docs\\AntiDataBroker2\\app\\anti_data_broker.py"', 'D:/Docs/AntiDataBroker'))

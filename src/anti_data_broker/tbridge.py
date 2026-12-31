@@ -591,6 +591,55 @@ def manifest():
             'type': 'stdio', 'allowed_extensions': [ADDON_ID]}
 
 
+def registered(reg=None):
+    """The manifest file that tells Thunderbird which program to start, for this Windows account, or ''."""
+    if reg is None:
+        try:
+            import winreg as reg
+        except ImportError:
+            return ''
+    try:
+        with reg.OpenKey(reg.HKEY_CURRENT_USER, REGISTRY_KEY) as key:
+            return str(reg.QueryValueEx(key, '')[0])
+    except OSError:
+        return ''
+
+
+def same_file(one, other):
+    return os.path.normcase(os.path.abspath(str(one))) == os.path.normcase(os.path.abspath(str(other)))
+
+
+def points_elsewhere():
+    """Thunderbird starts no program, or another one than this copy. It can be connected to one copy at a time."""
+    named = registered()
+    return not named or not same_file(named, folder() / (HOST_NAME + '.json'))
+
+
+def other_copy():
+    """The folder of another copy of this program that Thunderbird is connected to, or ''. A copy that is gone is none."""
+    named = registered()
+    if not named or not points_elsewhere() or not Path(named).is_file():
+        return ''
+    data = Path(named).parent.parent
+    return str(data.parent if data.name.lower() == 'data' else data)
+
+
+def taken_by(other):
+    return ('Thunderbird is connected to another copy of Anti Data Broker, in ' + other + '. It can only be connected to one at a time, so this copy cannot '
+            'read or send through it.')
+
+
+TAKE_IT = 'To use it here, open "Your info and Settings" in the dashboard and press "Connect Thunderbird to this copy".'
+
+
+def connect_here():
+    """Point Thunderbird at this copy, because you asked for it. What to do next."""
+    other = other_copy()
+    register()
+    return ('Thunderbird now belongs to this copy.' + (' The copy in ' + other + ' cannot use it any more.' if other else '') +
+            ' Close Thunderbird completely and open it again: it stays connected as before until then.')
+
+
 def register(reg=None):
     """Tell Thunderbird where the program is, for your Windows account only. Returns the manifest file."""
     file = folder() / (HOST_NAME + '.json')
@@ -610,12 +659,8 @@ def unregister(reg=None):
             import winreg as reg
         except ImportError:
             return False
-    try:
-        with reg.OpenKey(reg.HKEY_CURRENT_USER, REGISTRY_KEY) as key:
-            named = str(reg.QueryValueEx(key, '')[0])
-    except OSError:
-        return False
-    if os.path.normcase(os.path.abspath(named)) != os.path.normcase(os.path.abspath(str(folder() / (HOST_NAME + '.json')))):
+    named = registered(reg)
+    if not named or not same_file(named, folder() / (HOST_NAME + '.json')):
         return False
     try:
         reg.DeleteKey(reg.HKEY_CURRENT_USER, REGISTRY_KEY)
@@ -697,8 +742,12 @@ def status(state):
     main = mailboxes.main_address(state)
     if not problem and main in wanted and info.get('can_send') is False:
         problem = MAY_NOT_SEND
-    ask = state.get('tb_send')
-    return {'addresses': [{'email': a, 'last_read': ((info.get('addresses') or {}).get(a) or {}).get('last_read', 0)} for a in wanted],
+    ask, other = state.get('tb_send'), other_copy()
+    if other:
+        problem = taken_by(other)
+    elif seen and points_elsewhere():
+        problem = 'Thunderbird is not connected to this copy of the program any more.'
+    return {'other': other, 'connect': bool(other or seen and points_elsewhere()), 'addresses': [{'email': a, 'last_read': ((info.get('addresses') or {}).get(a) or {}).get('last_read', 0)} for a in wanted],
             'seen_at': seen, 'problem': problem, 'waiting': len(tracker.to_send(state, ask.get('limit', 0))) if ask else 0,
             'main': mailboxes.main_via_thunderbird(state)}
 

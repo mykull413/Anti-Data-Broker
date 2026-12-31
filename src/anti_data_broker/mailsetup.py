@@ -8,6 +8,7 @@ test fails, it says so and offers Thunderbird.
 lock held only for the moment of writing, so nothing waits while you look for an app password."""
 
 import re
+import sys
 
 from . import errors, inbound, mailboxes, outbound, prompts, storage, tbmail, tbridge, winsys
 
@@ -348,8 +349,29 @@ def set_up(state, address, how='', server=''):
     return app_password(state, address, server) if how == 'direct' else use_thunderbird(state, address)
 
 
+SECOND_PERSON = 'For a second person on this PC, use a Windows account of their own, or choose App Password for every address here.'
+
+
+def may_connect():
+    """Whether Thunderbird may be connected to this copy: yes, unless another copy has it and you do not say so."""
+    other = tbridge.other_copy()
+    if not other:
+        return True
+    print('\n' + tbridge.taken_by(other) + '\n' + SECOND_PERSON)
+    if not sys.stdin or not sys.stdin.isatty():  # a dashboard button started this: there is nobody to ask
+        print(tbridge.TAKE_IT)
+        return False
+    if yes('Connect Thunderbird to this copy instead? The other copy then cannot use it', False):
+        print('If Thunderbird is open, close it completely and open it again: it stays connected to the other copy until then.')
+        return True
+    print('Nothing was changed in Thunderbird: the other copy keeps it.')
+    return False
+
+
 def thunderbird_steps(state, address):
     """After an address was given to Thunderbird outside Setup: what is left to do there, once."""
+    if not may_connect():
+        return
     tbridge.register()
     xpi, main, known = tbridge.build_xpi(), is_main(state, address), mailboxes.known(mailboxes.domain_of(address))
     tbmail.poke()  # an add-on already there learns of it now

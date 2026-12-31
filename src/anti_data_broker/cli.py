@@ -63,6 +63,7 @@ COMMANDS = [
     ('index-lists', '(maintainers) write index.json for the broker lists after editing one', []),
     ('tbhost', 'started by Thunderbird: talks to the Anti Data Broker add-on', []),
     ('tbtest', 'send a test letter to yourself through Thunderbird, or see how it went', []),
+    ('thunderbird-here', 'connect Thunderbird to this copy of the program, when another copy has it', []),
     ('sent', 'record that you sent drafts yourself', [('refs', dict(nargs='+', help='references, or "all"; REF:LABEL when several emails wait for one request'))]),
     ('reply', 'read a broker reply and get your answer', [('ref', dict(nargs='?', help='the req-... reference; leave out if the reply contains it')), ('file', dict(nargs='?', help='file with the reply text; otherwise paste it'))]),
     ('chase', 'reminders and complaint routes', []), ('share', 'print what you taught it, with nothing about you in it, to post as an issue', []),
@@ -79,7 +80,7 @@ COMMANDS = [
 ]
 
 # Still there and still working, but left out of --help: tools for maintainers and power users, not for family setups.
-HIDDEN = {'tbhost', 'tbtest', 'mcp', 'update-list', 'index-lists', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger', 'details'}
+HIDDEN = {'tbhost', 'thunderbird-here', 'tbtest', 'mcp', 'update-list', 'index-lists', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger', 'details'}
 
 
 def main(argv=None):
@@ -132,6 +133,8 @@ def run_cli(argv=None):
         return commands.attempt(lambda: print(moving.bring_over(args.old or None)))
     if args.command == 'mailbox':  # takes the lock only to write: you may be a while making an app password
         return commands.attempt(lambda: commands.do_mailbox(None, args.address, args.how))
+    if args.command == 'thunderbird-here':  # touches no state
+        return commands.attempt(lambda: print(tbridge.connect_here()))
     if args.command == 'schedule':  # touches no state
         return commands.attempt(lambda: commands.do_schedule(args.at, args.limit))
     if args.command == 'details':  # they come in unseen: a command line can be read by other programs

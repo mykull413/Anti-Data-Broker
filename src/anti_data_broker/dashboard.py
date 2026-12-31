@@ -28,7 +28,6 @@ from . import addresses, clock, commands, errors, extension, formcheck, formfill
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
 PROJECT = PACKAGE_PARENT.parent if (PACKAGE_PARENT.parent / 'anti_data_broker.py').is_file() else Path.home()
-TASK_NAMES = ('Anti Data Broker (daily)', 'Data broker removal (daily)')  # the second: made by a setup from before the rename
 RUN_TIMEOUT = 900  # seconds; a long send can take a while, at two seconds an email
 
 # What the buttons may run, and what each one takes. Nothing else is ever run.
@@ -53,7 +52,7 @@ COMMANDS = {
     'formlink': {'ref': REF, 'url': TEXT}, 'newemail': {'ref': REF, 'address': TEXT},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
     'mailbox': {'address': TEXT, 'how': TEXT},
-    'details': {}, 'schedule': {'at': TEXT, 'limit': INT, 'switch': TEXT},
+    'thunderbird-here': {}, 'details': {}, 'schedule': {'at': TEXT, 'limit': INT, 'switch': TEXT},
 }
 WINDOWS = {'setup': ['setup'], 'menu': [], 'mailbox': ['mailbox']}  # these need you at the keyboard
 
@@ -371,9 +370,13 @@ def next_run():
     """When Task Scheduler runs the daily task next, or why it will not."""
     if os.name != 'nt' or not shutil.which('schtasks'):
         return ''
-    for name in TASK_NAMES:
+    try:
+        mine = winsys.my_tasks()
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    for name in mine:
         try:
-            found = subprocess.run(['schtasks', '/Query', '/TN', name, '/FO', 'LIST'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10,
+            found = subprocess.run(['schtasks', '/Query', '/TN', name, '/FO', 'LIST'], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace', timeout=10,
                                    creationflags=NO_WINDOW)  # no console may flash up
         except (OSError, subprocess.SubprocessError):
             return ''
@@ -761,7 +764,7 @@ def thunderbird_panel(state):
     found = tbridge.status(state)
     if not found:
         return None
-    return {'seen': ago(found['seen_at']) if found['seen_at'] else '', 'problem': found['problem'], 'waiting': found['waiting']}
+    return {'seen': ago(found['seen_at']) if found['seen_at'] else '', 'problem': found['problem'], 'waiting': found['waiting'], 'connect': found['connect'], 'other': found['other']}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -1366,6 +1369,9 @@ function readersPanel(){
   box.append(el('div',{className:'muted',textContent:'Thunderbird add-on: '+(t.seen?'connected '+t.seen:'not connected yet')}));
   if(t.waiting)box.append(el('div',{textContent:'Waiting for Thunderbird to send: '+t.waiting+(t.waiting==1?' letter':' letters')}));
   if(t.problem)box.append(el('div',{className:'err',textContent:t.problem}));
+  if(t.connect){const take=el('button',{textContent:'Connect Thunderbird to this copy'});
+    take.onclick=()=>go('thunderbird-here',{},t.other?'Connect Thunderbird to this copy? The copy in '+t.other+' then cannot read or send through it.':'');
+    box.append(el('div',{className:'row'},take))}
 }
 // Their page said it is deleted: the step you are on counts as done too, and the request closes.
 function pageDeleted(e,move){const b=el('button',{textContent:'Data Deleted',title:'Their page said your data is deleted'});

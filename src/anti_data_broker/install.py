@@ -214,6 +214,8 @@ def thunderbird_step(read_line=input, wait=THUNDERBIRD_WAIT):
         if answer == 'skip':
             print('Skipped. Run Setup.cmd again when Thunderbird is installed.')
             return False
+    if not mailsetup.may_connect():
+        return False
     try:
         tbridge.register()
     except OSError as problem:

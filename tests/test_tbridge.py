@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 from unittest import mock
 
-from anti_data_broker import clock, inbound, keep, mailboxes, person, roster, storage, tbridge, tracker, updater
+from anti_data_broker import clock, dashboard, errors, inbound, install, keep, mailboxes, mailsetup, person, roster, storage, tbmail, tbridge, tracker, updater
 from tests.support import REGISTRY, FdbCase
 
 YAHOO = 'avery@' + 'yahoo.com'
@@ -642,6 +642,67 @@ class SetupWaitTests(BridgeCase):
                 mock.patch.object(tbridge, 'build_xpi', return_value=Path('a.xpi')), mock.patch('sys.stdout', io.StringIO()) as out:
             self.assertFalse(install.thunderbird_step(wait=300))
         self.assertIn('has not said hello yet', out.getvalue())
+
+
+class OneCopyTests(FdbCase):
+    """Thunderbird can be connected to one copy at a time: another one never takes it over without asking."""
+
+    def setUp(self):
+        super().setUp()
+        self.other = Path(self.folder.name, 'Other copy')
+        self.file = self.other / 'data' / 'thunderbird' / (tbridge.HOST_NAME + '.json')
+        self.file.parent.mkdir(parents=True)
+        self.file.write_text('{}', encoding='utf-8')
+        tbridge.registered.side_effect = lambda reg=None: str(self.file)
+        person.set_profile(self.state, 'Avery Exampleton', 'avery@' + 'yahoo.com', 'Sampleville', 'CA', 'USA', 'california')
+        storage.save(self.state)
+
+    def steps(self, answer, tty=True):
+        with mock.patch.object(tbridge, 'register') as register, mock.patch.object(tbmail, 'poke'), mock.patch.object(mailsetup, 'yes', return_value=answer) as yes, \
+                mock.patch.object(mailsetup.sys, 'stdin', mock.Mock(isatty=lambda: tty)), contextlib.redirect_stdout(io.StringIO()) as said:
+            mailsetup.thunderbird_steps(None, 'avery@' + 'yahoo.com')
+        return register.called, yes.called, said.getvalue()
+
+    def test_it_asks_before_taking_over(self):
+        self.assertEqual(tbridge.other_copy(), str(self.other))
+        taken, asked, said = self.steps(False)
+        self.assertEqual((taken, asked), (False, True))
+        self.assertIn(str(self.other), said)
+        self.assertIn('Windows account of their own', said)
+        self.assertEqual(self.steps(True)[:2], (True, True))
+
+    def test_a_dashboard_button_with_nobody_to_ask_leaves_it(self):
+        taken, asked, said = self.steps(True, tty=False)
+        self.assertEqual((taken, asked), (False, False))
+        self.assertIn('Connect Thunderbird to this copy', said)
+
+    def test_setup_leaves_it_when_you_say_no(self):
+        with mock.patch.object(tbridge, 'thunderbird_exe', return_value='x'), mock.patch.object(tbridge, 'register') as register, \
+                mock.patch.object(mailsetup, 'may_connect', return_value=False), mock.patch('builtins.print'):
+            self.assertFalse(install.thunderbird_step(wait=0))
+        register.assert_not_called()
+
+    def test_a_copy_that_is_gone_is_no_other_copy(self):
+        self.file.unlink()
+        self.assertEqual((tbridge.other_copy(), tbridge.points_elsewhere()), ('', True))
+        self.assertEqual(self.steps(False)[:2], (True, False))
+
+    def test_the_check_and_the_dashboard_name_the_other_copy(self):
+        with mock.patch.object(tbmail, 'connect', return_value=None), mock.patch.object(tbridge, 'start_minimised', side_effect=AssertionError('started')), \
+                self.assertRaises(errors.Oops) as problem, tbmail.line():
+            pass
+        self.assertIn(str(self.other), str(problem.exception))
+        panel = dashboard.thunderbird_panel(self.state)
+        self.assertEqual((panel['connect'], panel['other']), (True, str(self.other)))
+        self.assertIn(str(self.other), panel['problem'])
+
+    def test_the_button_takes_it_back(self):
+        self.assertEqual(dashboard.arguments('thunderbird-here', {}), ['thunderbird-here'])
+        with mock.patch.object(tbridge, 'register') as register:
+            self.assertIn('open it again', tbridge.connect_here())
+        register.assert_called_once_with()
+        tbridge.registered.side_effect = lambda reg=None: str(tbridge.folder() / (tbridge.HOST_NAME + '.json'))
+        self.assertFalse(dashboard.thunderbird_panel(self.state)['connect'])
 
 
 class FakeRegistry:

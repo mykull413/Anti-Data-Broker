@@ -4,6 +4,8 @@ scripts (which school and work PCs often block) or anything installed.
 Linux shares the saved passwords, kept in private files there, and the daily run, which cron.py sets."""
 
 import ctypes
+import getpass
+import itertools
 import os
 import re
 import subprocess
@@ -17,7 +19,7 @@ from xml.sax.saxutils import escape
 from . import cron, errors, storage
 
 APP_NAME = 'Anti Data Broker'
-TASK_NAME = APP_NAME + ' (daily)'
+TASK_NAME = APP_NAME + ' (daily)'  # what a task was called up to 1.5.1; one made then keeps it. New ones: task_names()
 OLD_TASK_NAMES = ('Data broker removal (daily)',)  # made by a setup from before the rename
 SHORTCUT = APP_NAME + '.lnk'
 OLD_SHORTCUTS = ('Data broker dashboard.lnk',)
@@ -236,7 +238,7 @@ def task_xml(command, arguments, folder, times=('09:00',), description='', on=Tr
 
 
 def schtasks(*words):
-    return subprocess.run(['schtasks.exe'] + list(words), capture_output=True, text=True, creationflags=NO_WINDOW)
+    return subprocess.run(['schtasks.exe'] + list(words), capture_output=True, text=True, errors='replace', creationflags=NO_WINDOW)
 
 
 def folder_label():
@@ -249,18 +251,44 @@ def ours(text, folder=None):
     """True when a task's or shortcut's command line points into this program folder. Each extracted copy of the
     folder is one person's, so two copies on one PC each keep their own task and shortcut."""
     folder = str(folder or storage.install_folder() or launcher().parent).replace('/', '\\').rstrip('\\').lower()
-    text = str(text).replace('/', '\\').lower()
+    folder, text = as_listed(folder), as_listed(str(text).replace('/', '\\').lower())
     return any(folder + end in text for end in ('\\', '"'))
 
 
+def as_listed(text):
+    """A name or folder with each run of letters outside plain English as one "?": schtasks writes those in another code
+    page than it is read in, so "Jos\xe9" comes back as something else."""
+    return re.sub(r'[^ -~]+', '?', str(text))
+
+
+def user_label():
+    """The Windows user's name, without what a task's name may not hold."""
+    try:
+        name = getpass.getuser()
+    except (ImportError, KeyError, OSError):
+        name = ''
+    return ' '.join(re.sub(r'[\\/:*?"<>|\x00-\x1f]', ' ', name).split()) or 'user'
+
+
+def task_names():
+    """What this copy's task may be called, best first: "Anti Data Broker (daily, Sam)", then with the folder's name for a
+    second copy of the same user, then numbered. All users of a PC share one list of names, and Windows does not show you
+    the tasks of the others, so the name says whose it is."""
+    yield APP_NAME + ' (daily, ' + user_label() + ')'
+    yield APP_NAME + ' (daily, ' + user_label() + ', ' + folder_label() + ')'
+    for number in itertools.count(2):
+        yield APP_NAME + ' (daily, ' + user_label() + ', ' + folder_label() + ' ' + str(number) + ')'
+
+
 def app_tasks():
-    """The names of this program's tasks on this PC (any copy's, and the ones from before the rename)."""
+    """The names of this program's tasks that Windows shows this user (any copy's, and the ones from before the rename)."""
+    real = {as_listed(name): name for name in itertools.islice(task_names(), 9)}
     listed = schtasks('/Query', '/FO', 'CSV', '/NH')
     names = []
     for line in (listed.stdout or '').splitlines():
         name = line.split('","', 1)[0].strip('"').lstrip('\\')
         if name.startswith(APP_NAME) or name in OLD_TASK_NAMES:
-            names.append(name)
+            names.append(real.get(as_listed(name), name))
     return names
 
 
@@ -269,19 +297,13 @@ def my_tasks():
 
 
 def task_name_for():
-    """This copy's task name: the one it already has, else the plain name when that is free, else the plain name with
-    this folder's name added (a second copy on the same PC must not replace the first one's task)."""
+    """This copy's task name: the one it already has, else the first that is free (a second copy on the same PC must not
+    replace the first one's task)."""
     mine = [name for name in my_tasks() if name not in OLD_TASK_NAMES]
     if mine:
         return mine[0]
     taken = set(app_tasks())
-    if TASK_NAME not in taken:
-        return TASK_NAME
-    name = APP_NAME + ' (daily, ' + folder_label() + ')'
-    number = 2
-    while name in taken:
-        name, number = APP_NAME + ' (daily, ' + folder_label() + ' ' + str(number) + ')', number + 1
-    return name
+    return next(name for name in task_names() if name not in taken)
 
 
 def make_task(limit=40, times=('09:00',), on=True):

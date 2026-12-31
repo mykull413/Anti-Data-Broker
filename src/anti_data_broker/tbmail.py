@@ -271,13 +271,16 @@ def line(sleep=time.sleep):
     """The line to Thunderbird. It is started, minimised, when it is closed."""
     link = connect()
     if not link:
+        other = tbridge.other_copy()
+        if other:
+            raise errors.Oops(tbridge.taken_by(other) + ' ' + tbridge.TAKE_IT)
         note = tbridge.start_minimised()
         if note and note != tbridge.STARTED:
             raise errors.Oops(note)
         until = time.monotonic() + (OPENING if note else CONNECTING)
         while not (link := connect()):
             if time.monotonic() >= until:
-                raise errors.Oops('Thunderbird is open, but the Anti Data Broker add-on in it did not answer. Look under Add-ons and Themes that it is there and switched on.')
+                raise errors.Oops('Thunderbird is open, but the Anti Data Broker add-on in it did not answer. Close Thunderbird and open it again. If that does not help, look under Add-ons and Themes that the add-on is there and switched on.')
             sleep(0.5)
     try:
         yield link

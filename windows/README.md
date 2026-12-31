@@ -27,7 +27,14 @@ Setup needs nothing installed: the Python that runs it comes inside the folder. 
 - **Sets up the daily run** in Task Scheduler.
 - **Puts an "Anti Data Broker" shortcut on your desktop** that opens the dashboard.
 
-Everything it saves (your details, letters, replies, logs and the encrypted app password) goes in the `data` folder inside this folder. Each copy of the folder is one person's: to set up a family member on the same PC, extract a second copy somewhere else and run its Setup.
+Everything it saves (your details, letters, replies, logs and the encrypted app password) goes in the `data` folder inside this folder. Each copy of the folder is one person's.
+
+**A second person on the same PC** needs a copy of their own. There are two ways:
+
+- **Their own Windows account (best).** They sign in to Windows as themselves, extract the program there and run its Setup. Their details, mail, Thunderbird and daily run are separate from yours.
+- **The same Windows account.** Extract a second copy in another folder, run its Setup, and choose **App Password** for every address. Thunderbird can only be connected to one copy in each Windows account, so Setup asks before it takes Thunderbird over from another copy. Anyone who uses this Windows account can open both people's records.
+
+A daily run only starts while its person is signed in to Windows. With **Switch user** both can be signed in, and both can run at the same time.
 
 **Moving the folder later:** move the whole folder, then run Setup.cmd again from its new place, so the daily run and the shortcut point to it. The browser button then needs **Load unpacked** once more.
 
@@ -330,6 +337,8 @@ Thunderbird checks only the Inbox for new mail by itself, and some brokers' mail
 2. Tick **When getting new messages for this account, always check this folder**, and press **OK**.
 
 Setup (step 4) checks Thunderbird is installed, builds the add-on, and shows you how to add each address in Thunderbird and install the add-on from its file. It then waits for the add-on to connect. The daily run starts Thunderbird minimised when it is not open. Thunderbird has to be open for mail to be read and letters to go; the dashboard shows when the add-on last connected, and anything that went wrong.
+
+Thunderbird can be connected to only one copy of the program in each Windows account. If another copy took it over, for example because you ran its Setup to try something, the dashboard says so. Under **Your info and Settings**, press **Connect Thunderbird to this copy**, then close Thunderbird and open it again.
 
 To send yourself a test letter through Thunderbird:
 
