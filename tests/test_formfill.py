@@ -583,6 +583,22 @@ class BookmarkTest(FdbCase):
                  ['Customer', 'Authorized agent'], ['Authorized agent', 'Consumer', 'Other']]
         self.assertEqual(self.picked(step, lists), [['Other', 1, 0], ['', 0, 1], ['', 0, 1], ['', 0, 1], ['Consumer', 0, 0]])
 
+    def test_a_list_that_typing_does_not_open_is_clicked(self):
+        script = """
+          global.window = {}; global.getComputedStyle = () => ({opacity: '1'});
+          global.Event = global.MouseEvent = global.KeyboardEvent = class { constructor(type, more) { this.type = type; Object.assign(this, more); } };
+          let items = [], open = false, picked = '';
+          const choice = name => ({tagName: 'DIV', innerText: name, textContent: name, style: {}, getBoundingClientRect: () => ({width: 200, height: 30}), scrollIntoView() {}, closest: () => null, dispatchEvent(e) { if (e.type === 'click') picked = name; }});
+          global.HTMLInputElement = class { set value(v) { this.typed = v; } };
+          global.document = {querySelector: () => null, getElementById: () => null, querySelectorAll: what => what === '[role=option]' ? items : []};
+          (async () => { const out = [];
+            for (const how of ['input', 'click', 'keydown']) { items = [choice('Other')]; open = false; picked = ''; let clicks = 0;
+              window.__fdb = [Object.assign(new HTMLInputElement(), {tagName: 'INPUT', innerText: '', style: {}, scrollIntoView() {}, focus() {}, blur() {}, contains: () => false, getRootNode: () => document, getBoundingClientRect: () => ({width: 200, height: 30}),
+                getAttribute: name => name === 'aria-expanded' ? String(open) : null, dispatchEvent(e) { if (e.type === 'click') clicks++; if (e.type === how) { open = true; items = [choice('Other'), choice('Utah')]; } }})];
+              await (""" + formfill.APPLY.strip() + """)([{i: 0, pick: ['Utah', 'UT'], type: 'Utah', label: 'State'}]); out.push([picked, clicks]); }
+            console.log(JSON.stringify(out)); })();"""
+        self.assertEqual(json.loads(self.node(script)), [['Utah', 0], ['Utah', 1], ['Utah', 1]])
+
     def test_a_date_of_birth_the_page_marks_as_wrong_is_written_another_way(self):
         born = dict(PROFILE, birthday='1980-04-23', uses={'birthday': {'forms': True}})
         step = dict(formfill.plan([field(0, 'Date of birth')], born, '')[0][0], value='04/23/1980')

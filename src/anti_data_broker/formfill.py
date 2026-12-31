@@ -258,6 +258,8 @@ APPLY = r'''((plan) => {
       let hit = null;
       for (let wait = 0; wait < 25 && !hit; wait++) { await sleep(100); const options = listed(el); came = came || options.length > 0;
         if (step.open && !came && wait === 4) el.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', keyCode: 40, bubbles: true}));
+        if (!step.open && el.tagName === 'INPUT' && !el.readOnly && (wait === 5 || wait === 10) && el.getAttribute('aria-expanded') !== 'true') { // typing did not open it: click it, then try the arrow key
+          if (wait === 5) press(el); else el.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', keyCode: 40, bubbles: true})); }
         if (step.open && came && wait > 7) wait = 25; // it is open, and nothing in it fits
         if (step.other && wait === 25) { hit = other(options, step.other); if (hit) window.__fdbOther.push(step.label); }
         hit = hit || fits(options, step) || (step.exact || step.open || wait < 2 ? null : saying(step).find(e => !already.has(e) && !el.contains(e)) || null); }
