@@ -88,11 +88,35 @@ class LinuxTests(FdbCase):
     def test_setup_asks_about_other_addresses(self):
         storage.save(self.state)
         mailsetup.NEW[:] = [OTHER]
-        self.assertIn('is not read', self.said(mailsetup.follow_up, ['n']))
+        self.assertIn('is not read', self.said(mailsetup.follow_up, ['n', 'n']))
 
     def test_a_password_saved_by_windows_is_passed_over(self):
         (storage.home() / storage.SECRET_NAME).write_text('00ff', encoding='ascii')
         self.assertIsNone(winsys.read_password())
+
+    def test_records_copied_from_windows_are_asked_for_their_passwords(self):
+        self.state.update(routes={MAIN: 'direct', OTHER: 'thunderbird'}, readers={OTHER: {'host': 'imap.example.com'}}, password_for=MAIN)
+        storage.save(self.state)
+        self.assertTrue(mailsetup.missing(self.state, MAIN))
+        self.assertIn('none is saved on this computer yet', self.said(lambda: commands.do_mailbox(self.state)))
+        self.assertIn('No app password is saved', {row['address']: row for row in dashboard.mail_panel(self.state)}[OTHER]['problem'])
+        with mock.patch.object(mailsetup, 'servers', side_effect=lambda *a, **k: dict(self.FOUND)), mock.patch.object(mailsetup, 'test'):
+            said = self.said(mailsetup.follow_up, ['y', 'first-secret', 'y', 'other-secret'])
+        self.assertIn('No app password is saved on this computer for ' + MAIN, said)
+        self.assertEqual((winsys.read_password(), mailboxes.password(OTHER)), ('first-secret', 'other-secret'))
+        self.assertFalse(mailsetup.missing(None, MAIN) or mailsetup.missing(None, OTHER))
+
+    def test_a_password_in_the_settings_file_is_not_asked_for(self):
+        (storage.home() / 'settings').write_text("export FDB_SMTP_PASS='x'\n", encoding='utf-8')
+        self.assertFalse(mailsetup.missing(self.state, MAIN))
+
+    def test_the_dashboard_says_how_to_save_a_password(self):
+        storage.save(self.state)
+        with mock.patch.dict(os.environ), mock.patch.object(winsys, 'LOADED', None):
+            os.environ.pop('FDB_SMTP_PASS', None)
+            for command in ('send', 'inbox'):
+                with self.assertRaisesRegex(errors.Oops, 'mailbox ' + MAIN):
+                    dashboard.run(command, {})
 
     def test_nothing_sends_you_to_setup_cmd(self):
         with mock.patch.object(winsys, 'daily_run', return_value=None), self.assertRaisesRegex(errors.Oops, 'anti_data_broker.py install'):

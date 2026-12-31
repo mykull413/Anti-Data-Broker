@@ -23,7 +23,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, mailopen, manage, person, records, replies, roster, rounds, storage, tbridge, templates, tracker, updater, winsys
+from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, mailopen, mailsetup, manage, person, records, replies, roster, rounds, storage, tbridge, templates, tracker, updater, winsys
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -264,6 +264,9 @@ def take_up_password():
     winsys.with_saved_password()
 
 
+SAVE_ONE = 'To save one, run in a terminal: python3 anti_data_broker.py mailbox '
+
+
 def other_password():
     """What to do when the only saved password is that of the address that sent before, or ''."""
     return ('The saved one belongs to the address your letters went out from before. Press New app password beside your new address, in "Your info and Settings".'
@@ -277,13 +280,13 @@ def run(command, given, runner=subprocess.run):
     take_up_password()
     if command == 'send' or command == 'auto' and given.get('send'):
         if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird(main=True):
-            raise errors.Oops('No app password in this dashboard, so it cannot send. ' + other_password() or (
+            raise errors.Oops('No app password in this dashboard, so it cannot send. ' + (other_password() or (
                               'Start the dashboard with its shortcut on your desktop, which reads your saved password, or let the daily run send.'
-                              if storage.windows() else 'To save one, run in a terminal: python3 anti_data_broker.py mailbox'))
+                              if storage.windows() else SAVE_ONE + mailboxes.main_address(storage.load()))))
     if command == 'inbox' or command == 'auto' and given.get('inbox'):
         if not os.environ.get('FDB_SMTP_PASS') and not through_thunderbird():
-            raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. ' + other_password() or (
-                              'Start it with its shortcut.' if storage.windows() else 'To save one, run in a terminal: python3 anti_data_broker.py mailbox'))
+            raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. ' + (other_password() or (
+                              'Start it with its shortcut.' if storage.windows() else SAVE_ONE + mailboxes.main_address(storage.load()))))
     reply_file = None
     typed = {'input': details_given(given)} if command == 'details' else {'stdin': subprocess.DEVNULL}
     if command == 'reply':
@@ -746,6 +749,8 @@ def mail_panel(state):
         problem = reader.get('problem', '') if how == 'direct' else ''
         if how == 'direct' and address == main and (not os.environ.get('FDB_SMTP_PASS') or state.get('password_for', address) != address):
             problem = 'No app password is saved for it yet.'
+        elif address != main and mailsetup.missing(state, address):
+            problem = 'No app password is saved for it on this computer.'
         rows.append({'address': address, 'main': address == main, 'how': how, 'choices': mailboxes.choices(address) if address in own else [],
                      'usual': mailboxes.default_way(address), 'problem': problem, 'read': ago(read) if read else ''})
     return rows

@@ -9,7 +9,7 @@ from . import commands, dashboard, errors, extension, formfill, history, install
 
 # Every command: its name, what it does, and what it takes.
 COMMANDS = [
-    ('setup', 'tell it who you are', [('--details-only', dict(action='store_true', help='do not ask how to reach new addresses'))]), ('brokers', 'download the public list of data brokers', []),
+    ('setup', 'tell it who you are', [('--details-only', dict(action='store_true', help='do not go over your email settings'))]), ('brokers', 'download the public list of data brokers', []),
     ('details', 'the dashboard: save the details you changed there', []),
     ('schedule', 'turn the daily run on or off, or change when it starts and the most new letters each run writes', [('at', dict(help='like 09:00, or 09:00,13:00,18:00 for several times a day; or on, or off')), ('limit', dict(type=int, nargs='?', default=None, help='new letters per run (left out: as it is)'))]),
     ('add', 'add one broker by hand', [('name', {}), ('email', dict(nargs='?', default='')), ('website', dict(nargs='?', default=''))]),

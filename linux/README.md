@@ -201,6 +201,8 @@ This lists your addresses and how each is reached:
 python3 anti_data_broker.py mailbox
 ```
 
+To change which address sends, or go over all of this again, use the dashboard or run `python3 anti_data_broker.py setup`.
+
 - `mailbox you@example.com` gives an address its password, or replaces it.
 - `mailbox you@example.com none` stops reading one of your other addresses.
 
@@ -303,7 +305,7 @@ Run them in `~/Anti-Data-Broker`, each starting with `python3 anti_data_broker.p
 | `inbox` | Reads the replies |
 | `chase` | Writes reminders to brokers that are late |
 | `find NAME` | Looks up a broker by name |
-| `setup` | Changes your details |
+| `setup` | Goes over your details and email settings again. Press Enter to keep what you have |
 | `mailbox` | Shows how each of your addresses is reached |
 | `schedule 18:30` | Changes when the daily run starts |
 | `--help` | Lists every command |
@@ -312,7 +314,7 @@ Run them in `~/Anti-Data-Broker`, each starting with `python3 anti_data_broker.p
 
 | What you see | What to do |
 |---|---|
-| `No app password` or a question for it | Save one: `python3 anti_data_broker.py mailbox you@example.com`. If you use a settings file, load it first. Passwords saved on Windows don't work here, so after copying your `data` folder from there, save each one again |
+| `No app password` or a question for it | Save one: `python3 anti_data_broker.py mailbox you@example.com`. If you use a settings file, load it first. Passwords saved on Windows don't work here, so after copying your `data` folder from there, run `setup`: it asks for each one again |
 | The password is refused | Use an app password, not your normal one |
 | `its certificate could not be checked` | Give setup the certificate file, and use the server name the certificate is for ([your own mail server](#your-own-mail-server)) |
 | `Another run of this tool is still working` | The daily run is busy. Try again in a few minutes |

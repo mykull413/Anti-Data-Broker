@@ -673,7 +673,7 @@ def do_mailbox(state, address='', how=''):
     main = str(person.need_profile(saved).get('email', '')).strip().lower()
     if not address:
         for each in mailboxes.own_addresses(saved):
-            print(each + (' (your address for requests: sends and reads)' if each == main else ' (read only)') + ': ' + mailboxes.way(saved, each)
+            print(each + (' (your address for requests: sends and reads)' if each == main else ' (read only)') + ': ' + mailboxes.way(saved, each) + (', but none is saved on this computer yet' if mailsetup.missing(saved, each) else '')
                   + ('\n    Choices: ' + ' or '.join(label for _, label in mailboxes.choices(each)) if storage.windows() else ''))
         if not storage.windows():
             return print('\nGive one its app password, or change it: mailbox ADDRESS\nStop reading one: mailbox ADDRESS none')

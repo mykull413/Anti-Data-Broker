@@ -328,8 +328,23 @@ class CommandTests(FlowCase):
     def test_edit_my_details_asks_about_each_new_address(self):
         self.me(GMAIL, OUTLOOK)
         mailsetup.NEW[:] = [OUTLOOK]
-        self.assertIn('To finish, once:', self.go(mailsetup.follow_up, 'y', '2'))
+        self.saved['main'] = 'abcd'
+        self.assertIn('To finish, once:', self.go(mailsetup.follow_up, 'y', '2', ''))
         self.assertEqual(mailsetup.NEW, [])
+
+
+    def test_setup_goes_over_the_email_settings_you_have(self):
+        self.me(GMAIL, OUTLOOK)
+        self.state['routes'] = {OUTLOOK: 'thunderbird'}
+        self.saved['main'] = 'abcd'
+        storage.save(self.state)
+        said = self.go(mailsetup.follow_up, '')  # Enter: all stays as it is
+        self.assertIn(GMAIL + ': sends and reads with an app password', said)
+        self.assertIn(OUTLOOK + ': through Thunderbird', said)
+        self.assertEqual(self.tested, [])
+        self.go(mailsetup.follow_up, 'y', '', '', 'n')  # yes: Gmail keeps its way and password, the other is not read any more
+        self.assertEqual(self.saved['main'], 'abcd')
+        self.assertEqual(mailboxes.reached(self.state, OUTLOOK), 'none')
 
 
 class DashboardTests(FlowCase):

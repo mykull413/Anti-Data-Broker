@@ -59,6 +59,23 @@ def saved_password(state, address):
     return winsys.read_password()
 
 
+def in_settings(name):
+    """Whether the settings file on Linux has this line. The daily run reads that file by itself; in a terminal you load it."""
+    try:
+        return not storage.windows() and name + '=' in (storage.home() / 'settings').read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return False
+
+
+def missing(state, address):
+    """Whether an address is set to an app password that is not on this computer: never typed, or saved on the Windows PC
+    your records were copied from, where it stays locked to your Windows account."""
+    state = look(state)
+    if mailboxes.route(state, address) != 'direct' or not is_main(state, address) and address not in mailboxes.readers(state):
+        return False
+    return not (saved_password(state, address) or is_main(state, address) and (winsys.set_outside() or in_settings('FDB_SMTP_PASS')))
+
+
 def choose(state, address):
     """Ask which of the two ways. Enter keeps the one in use, or takes the default for an address not set up yet."""
     now, ways = mailboxes.reached(look(state), address), mailboxes.choices(address)
@@ -371,8 +388,26 @@ def main_to_thunderbird():
 
 
 def follow_up():
-    """After "setup" on its own: how to reach each new address."""
+    """After "setup" on its own: how to reach each new address, and each whose app password is not on this computer. The
+    others are listed, and gone over again if you want."""
     new, NEW[:] = list(NEW), []
+    state = storage.load()
+    lost = [address for address in mailboxes.own_addresses(state) if address not in new and missing(state, address)]
+    fine = [address for address in mailboxes.own_addresses(state) if address not in new + lost]
     for address in new:
-        if (set_up(None, address) if is_main(None, address) else offer(None, address)) == 'thunderbird':
+        ask_again(address)
+    for address in lost:
+        print('\nNo app password is saved on this computer for ' + address + ', so it cannot ' + ('send your letters or read the replies.' if is_main(None, address) else 'be read.'))
+        if yes('Set it up now?') and set_up(None, address) == 'thunderbird':
             thunderbird_steps(None, address)
+    if fine:
+        print('\nYour email settings:\n' + '\n'.join('  ' + address + ': ' + ('sends and reads ' if is_main(None, address) and mailboxes.reached(state, address) != 'none' else '')
+                                                      + mailboxes.way(state, address) for address in fine))
+        if yes('Change any of these?', False):
+            for address in fine:
+                ask_again(address)
+
+
+def ask_again(address):
+    if (set_up(None, address) if is_main(None, address) else offer(None, address)) == 'thunderbird':
+        thunderbird_steps(None, address)
