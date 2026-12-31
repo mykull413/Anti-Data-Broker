@@ -706,7 +706,8 @@ def snapshot():
         'messages': message_queue(state, rows),
         'complaints': complaint_list(state, rows),
         'bookmark': formfill.bookmarklet(state) if profile else '',
-        'extension': {'ready': extension.ready(state), 'folder': str(extension.folder())},
+        'extension': {'ready': extension.ready(state), 'folder': str(extension.folder()), 'version': extension.MANIFEST['version'], 'away': extension.over_ssh(),
+                      'here': storage.windows() and not extension.over_ssh(), 'copy': extension.copy_command(), 'details': formfill.fill_data(state) if profile else None},
         'copy': copy_values(profile),
         'info': your_info(profile), 'choices': your_choices(profile), 'daily': DAILY['run'], 'daily_looked': DAILY['looked'],
         'ignored': sorted(({'key': key, 'name': state['brokers'][key]['name'], 'ref': (latest.get(key) or {}).get('ref', '')} for key in ignored if key in state['brokers']),
@@ -823,6 +824,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.answer(200, snapshot())
             except errors.Oops as problem:
                 return self.answer(200, {'error': str(problem), 'stamp': stamp()})
+        if url.path == '/api/extension':  # for a browser on another computer: the page writes them into the folder you chose there
+            state = storage.load()
+            return self.answer(200, {'files': extension.files(state) if state.get('profile') else {}})
         if url.path == '/api/stamp':
             return self.answer(200, {'stamp': stamp()})
         return self.answer(404, {'error': 'Not here.'})
@@ -1112,7 +1116,7 @@ const KEY=new URLSearchParams(location.search).get('t');history.replaceState(nul
 try{sessionStorage.setItem('adbKey',KEY)}catch(x){}  // this tab only: a reload finds it (see AGAIN)
 let data=null,filter='',open=null,managing=null,typed={},formAt=0,confirmRef='',messageRef='';
 let seenSaid='';function sayButton(){const v=document.documentElement.dataset.adbButton;if(v&&v!==seenSaid){seenSaid=v;api('/api/run',{do:'seen',args:{version:v}}).catch(()=>{})}}
-document.addEventListener('adb-button',()=>{sayButton();if(data)queue()});setTimeout(sayButton,1500);  // the browser button said hello after the page was drawn
+document.addEventListener('adb-button',()=>{sayButton();if(data){handOver();queue();settleButton()}});setTimeout(sayButton,1500);  // the browser button said hello after the page was drawn
 const TILES=[['brokers','All brokers',''],['','All Requests',''],['sent','Sent; Waiting',''],['late','Overdue','bad'],['draft','Letters to Send','warn'],['answer_waiting','Replies to Send','warn'],['form','Forms','warn'],['verify_email','Confirmations','warn'],['message','Messages to Read','warn'],['ignored','Ignored',''],
   ['acknowledged','Answered; "Received"',''],['answered','Answered; Gave Excuse',''],['done','Answered; "Data Deleted"','good'],['no_record','Answered; "No Data"','good'],['refused','Refused Twice','bad'],['wont_delete','Refused to Delete','bad'],['unreachable',"Can't Be Reached",'bad'],['id_wall','Form wants ID','bad'],['others','Non-Data Brokers','']];
 const $=id=>document.getElementById(id),v=id=>$(id).value.trim();
@@ -1130,6 +1134,7 @@ async function load(quiet){
   infoBox();settingsBox();
   $('who').append((p.law?p.law:''),
     el('span',{className:data.mail_on?'':'err',textContent:data.mail_on?' · mail on':' · no app password: sending and inbox off'}));
+  handOver();settleButton();
   tiles();rows();queue();confirms();messages();complaints();readersPanel();ignoredPanel();changesPanel();strangersPanel();linkedPanel();
   $('logname').textContent=data.log.name;$('log').textContent=data.log.text||'No daily run yet.';
 }
@@ -1199,7 +1204,7 @@ function manageBox(company,key,r,ignored){
     line('Change status',status,time,stillBox,save);
     const form=[];
     if(/^https:\/\//i.test(r.form_page)){const a=el('a',{className:'btn',href:r.form_page,target:'_blank',rel:'noopener noreferrer',textContent:'Open Form',title:r.form_page});
-      a.onclick=()=>{api('/api/run',{do:'opened',args:{ref}}).catch(()=>{})};form.push(a)}
+      a.onclick=()=>opened(ref);form.push(a)}
     if(can.includes('toform'))form.push(button('Put Back in Forms',()=>run('toform',{ref,email:whose?whose.value:''},'put its form back in Forms'+(whose&&whose.value?' for '+whose.value:'')+', to fill it in again?'+(r.letter||r.queued.length?' What is waiting to go to them is set aside.':'')+' Undo puts it back.')));
     form.push(...some([['each','One Form per Email',ONE_EACH],['checkform','Check What It Asks For']]));
     line('Form',...form);
@@ -1360,13 +1365,74 @@ function readersPanel(){
 // Their page said it is deleted: the step you are on counts as done too, and the request closes.
 function pageDeleted(e,move){const b=el('button',{textContent:'Data Deleted',title:'Their page said your data is deleted'});
   b.onclick=()=>{if(!confirm(e.company+': their page said your data is deleted? This records '+(move?'that you confirmed it':'the form as submitted')+' and closes the request.'))return;if(move)move();go('pagedeleted',{ref:e.ref})};return b}
+// The browser button. On the computer the program runs on, it reads its own folder there. In a browser on another computer
+// (over SSH) that folder is a copy: this page hands it the newest forms and details, and writes a newer version of its
+// files into the folder you chose, which the browser remembers.
+const older=(a,b)=>{const x=String(a).split('.').map(Number),y=String(b).split('.').map(Number);for(let i=0;i<Math.max(x.length,y.length);i++)if((x[i]||0)!==(y[i]||0))return (x[i]||0)<(y[i]||0);return false};
+const button=()=>document.documentElement.dataset.adbButton||'';
+function handOver(){const x=data&&data.extension;if(x&&x.details&&button())document.dispatchEvent(new CustomEvent('adb-details',{detail:JSON.stringify(x.details)}))}
+function opened(ref){const d=data.extension.details;
+  if(d&&d.forms.some(f=>f.ref===ref)){d.opened={ref,at:Math.floor(Date.now()/1000)};handOver()}  // at once: their form opens in front of this page
+  api('/api/run',{do:'opened',args:{ref}}).catch(()=>{})}
+const BUTTON='Anti Data Broker form filler',BUTTONFOLDER='Anti Data Broker extension';
+const shelf=(mode,act)=>new Promise((ok,no)=>{const o=indexedDB.open('anti-data-broker',1);o.onupgradeneeded=()=>o.result.createObjectStore('kept');o.onerror=()=>no(o.error);
+  o.onsuccess=()=>{const t=o.result.transaction('kept',mode),r=act(t.objectStore('kept'));t.oncomplete=()=>{o.result.close();ok(r.result)};t.onerror=t.onabort=()=>{o.result.close();no(t.error)}}});
+async function theirManifest(folder){try{return JSON.parse(await (await (await folder.getFileHandle('manifest.json')).getFile()).text())}catch(x){return null}}
+async function buttonFolder(picked){  // the button's own folder, an empty one, or a new one for it inside the folder you chose: nothing else in there is touched
+  const there=await theirManifest(picked);if(there&&there.name===BUTTON)return picked;
+  for(const name of ['browser-extension',BUTTONFOLDER]){try{const inside=await picked.getDirectoryHandle(name),its=await theirManifest(inside);if(its&&its.name===BUTTON)return inside}catch(x){}}
+  if((await picked.keys().next()).done)return picked;
+  return picked.getDirectoryHandle(BUTTONFOLDER,{create:true})}
+async function writeButton(folder){
+  const {files}=await api('/api/extension'),names=Object.keys(files||{}).filter(n=>n!=='manifest.json');
+  if(!names.length)throw Error('there are no files to write yet. Run setup first');
+  const there=await theirManifest(folder);if(there&&older(JSON.parse(files['manifest.json']).version,there.version))throw Error('that folder holds a newer version already');
+  for(const name of [...names,'manifest.json']){const out=await (await folder.getFileHandle(name,{create:true})).createWritable();await out.write(files[name]);await out.close()}}  // the version last: the button reloads itself once it sees a newer one
+const tries=n=>{try{if(n===undefined)return +sessionStorage.getItem('adbTries')||0;n?sessionStorage.setItem('adbTries',n):sessionStorage.removeItem('adbTries')}catch(x){return 9}};
+let settling=false,settled=false;
+// An older button: one that reads a current folder reloads itself when this page opens, so the page only has to come back
+// to it. Otherwise its folder is a copy: write the new files there, if the browser still lets this page.
+async function settleButton(){
+  if(settled||!button()||!data||data.error)return;settled=true;
+  if(!older(button(),data.extension.version))return tries(0);
+  const back=n=>{tries(n);settling=true;setTimeout(()=>{if(!inUse()&&!Object.keys(edits).length)return location.reload();settling=false;queue()},1500)};
+  const n=tries();if(n===0||n===2)return back(n+1);
+  if(n===1)try{const kept=await shelf('readonly',s=>s.get('button'));if(kept&&await kept.queryPermission({mode:'readwrite'})==='granted'){await writeButton(kept);return back(2)}}catch(x){}
+}
+async function putButton(first){
+  const say=(text,bad)=>{$('out').textContent=text;$('out').className='out'+(bad?' err':'');$('out').scrollIntoView({block:'center'})};
+  const byHand='In a terminal on this computer, run:\n  '+data.extension.copy+'\nThen, on your browser\'s extensions page, '+(first?'turn on "Developer mode", click "Load unpacked" and choose the browser-extension folder you copied.':'press the reload button on "'+BUTTON+'". Copy it to the same place as before.');
+  if(!window.showDirectoryPicker)return say('This browser does not let a page write files, so copy the folder yourself. '+byHand,true);
+  try{
+    let folder=null;
+    if(!first&&tries()<3){folder=await shelf('readonly',s=>s.get('button')).catch(()=>null);if(folder&&await folder.requestPermission({mode:'readwrite'})!=='granted')return say('Nothing was changed: the browser was not allowed to write in that folder.',true)}
+    if(!folder){
+      const picked=await showDirectoryPicker({id:'adb-button',mode:'readwrite',startIn:'documents'});
+      if(!first){const its=await theirManifest(picked);if(!its||its.name!==BUTTON)return say('That is not the extension\'s folder, so nothing was changed. Your browser\'s extensions page shows it: Details, then "Loaded from".',true)}
+      folder=await buttonFolder(picked)}
+    await writeButton(folder);await shelf('readwrite',s=>s.put(folder,'button')).catch(()=>{});
+    if(button()){tries(2);return location.reload()}
+    say('The extension is in the folder "'+folder.name+'" on this computer.\n\nOnce, to add it to this browser:\n  1. Open chrome://extensions (in Edge: edge://extensions; in Opera: opera://extensions).\n  2. Turn on "Developer mode", and leave it on.\n  3. Click "Load unpacked" and choose the folder "'+folder.name+'".\n  4. Pin it: the puzzle-piece button on the toolbar, then the pin beside "'+BUTTON+'".\n  5. Reload this page.\n\nNew forms and changed details reach it by themselves whenever this page is open. When there is a newer version, this page updates it too.');
+  }catch(x){if(x.name==='AbortError')return say('Nothing was changed.');say('The extension could not be written: '+x.message+'.\n\n'+byHand,true)}
+}
 function queue(){
   $('bm').href=data.bookmark||'#';
   // Set up = the folder was written; loaded = the button itself said hello on this page (see extension.HELLO).
   const loaded=!!document.documentElement.dataset.adbButton,help=$('exthelp');
+  const old=loaded&&older(button(),data.extension.version),away=!data.extension.here;
   $('extbtn').hidden=loaded;$('extbtn').textContent='Show the setup steps';
   $('bmline').hidden=loaded&&!showSetup;help.innerHTML='';
-  if(loaded){const a=el('a',{href:'#',textContent:'Extension setup steps'});a.onclick=e=>{e.preventDefault();showSetup=true;$('bmline').hidden=false;go('extension')};help.append('Browser button is working in this browser. ',a)}
+  if(loaded){const a=el('a',{href:'#',textContent:'Extension setup steps'});a.onclick=e=>{e.preventDefault();showSetup=true;$('bmline').hidden=false;go('extension')};
+    if(document.documentElement.dataset.adbGone)help.append(el('div',{className:'err'},'The browser button was reloaded. ',el('button',{textContent:'Reload this page',onclick:()=>location.reload()}),' so it gets your newest forms.'));
+    else if(old&&!settling){help.append(el('div',{className:'err',textContent:'The browser button in this browser is an older version ('+button()+', newest '+data.extension.version+').'+
+        (away?'':' Open the extensions page of your browser and press the reload button on "'+BUTTON+'", then reload this page.')}));
+      if(away)help.append(el('div',{className:'row'},el('button',{textContent:'Update it',onclick:()=>putButton(false)}),el('span',{className:'muted',textContent:tries()>2?
+        'Its files were written, but your browser still runs the older one, maybe from another folder. Its extensions page shows which: Details, then "Loaded from". Press Update it and choose that folder.':
+        'If your browser asks for a folder, choose the one it loaded the extension from. Then allow this page to write there.'})))}
+    else help.append('Browser button is working in this browser. ');
+    help.append(a)}
+  else if(away)help.append(el('div',{className:'err',textContent:'The browser button extension is not added to this browser yet.'}),
+    el('div',{className:'row'},el('button',{textContent:'Put the extension on this computer',onclick:()=>putButton(true)}),el('span',{className:'muted',textContent:(data.extension.away?'':'Only if the program runs on another computer. ')+'Make a new folder for it, for example inside Documents, choose that one, and allow this page to write there. (Browsers refuse Documents itself.)'})));
   else help.append(el('div',{className:'err',textContent:'The browser button extension is not added to your browser yet. Press the "Show the setup steps" button and follow them (about a minute), then reload this page.'}),
     el('div',{className:'err',textContent:'Already have the extension? Open the extensions page of your browser, press the reload button on "Anti Data Broker form filler" and make sure it is up to date.'}));
   $('formsbox').hidden=filter!=='form';
@@ -1392,7 +1458,7 @@ function queue(){
   const row=el('div',{className:'row'});
   const web=u=>/^https:\/\//i.test(u||''),lead=e.named_first&&web(e.named),main=lead?e.named:e.url;
   const opener=el('a',{className:'btn primary',href:web(main)?main:'#',title:web(main)?main:'',target:'_blank',rel:'noopener noreferrer',textContent:web(main)?'Open Form':'No form link on record'});
-  opener.onclick=()=>{api('/api/run',{do:'opened',args:{ref:e.ref}}).catch(()=>{})};
+  opener.onclick=()=>opened(e.ref);
   opener.style.cssText='background:var(--accent);border-color:var(--accent);color:#fff';
   const done=el('button',{textContent:'Form Submitted'});done.onclick=()=>go('sent',{ref:e.ref});
   const gone=pageDeleted(e);

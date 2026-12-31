@@ -263,34 +263,32 @@ The bookmark holds the forms you had when you dragged it. When a broker is missi
 
 ### The browser button: better if you do many forms
 
-The button is a small browser extension that is loaded from a folder.
+The button is a small browser extension that is loaded from a folder. Open the dashboard in the browser you want to use it in, and click **Forms**.
 
-**1. Make the folder.** Run this where the program is, so on the server if you use one:
+**If the program is on this same computer:** press **Show the setup steps** and follow them.
+
+**If you opened the dashboard from another computer, over SSH:**
+
+1. Press **Put the extension on this computer**.
+2. Make a new folder, for example inside Documents, and choose it. Your browser asks if the page may write there: allow it.
+3. Open `chrome://extensions` (in Edge `edge://extensions`, in Opera `opera://extensions`).
+4. Turn on **Developer mode**, and leave it on.
+5. Click **Load unpacked** and choose that folder.
+6. Pin **Anti Data Broker form filler** to the toolbar, and reload the dashboard.
+
+You do this once in each browser. After that, new forms and changed details reach the button by themselves while the dashboard is open. When there is a newer version of the button, the dashboard updates it too. Your browser may ask again if the page may write in the folder: then press **Update it** and allow it.
+
+**Already copied the folder yourself?** Keep it. Press **Update it** in the dashboard and choose that folder.
+
+**If your browser can't write the files,** copy the folder yourself. Run this on your own computer, then load the copy as in steps 3 to 6:
 
 ```sh
-cd ~/Anti-Data-Broker
-python3 anti_data_broker.py extension
-```
-
-**2. Only over SSH: copy the folder to your own computer.** The path the dashboard shows is on the server, so your browser can't open it. Run this on your own computer, with your own user name and server:
-
-```sh
-cd ~
 scp -r you@your-server:Anti-Data-Broker/data/browser-extension .
 ```
 
-**3. Add it to your browser,** once:
+**To use it,** press **Open Form** in the dashboard, then click the button on the broker's page.
 
-- Open `chrome://extensions` (in Edge `edge://extensions`, in Opera `opera://extensions`).
-- Turn on **Developer mode**, and leave it on.
-- Click **Load unpacked** and choose the `browser-extension` folder. Over SSH, that is the copy in your own user folder, not the path the dashboard shows.
-- Pin **Anti Data Broker form filler** to the toolbar.
-
-Reload the dashboard. The form tool now says the browser button is working.
-
-**4. Use it.** Press **Open Form** in the dashboard, then click the button on the broker's page.
-
-> **Over SSH, run the copy command from step 2 again before each round of forms.** Your copy doesn't follow the server by itself, so it would miss new forms and changed details. You don't have to add it to the browser again. The folder holds your personal details, so only copy it to a computer you trust.
+> The folder and the browser hold your personal details, so only do this on a computer you trust.
 
 ## Useful commands
 

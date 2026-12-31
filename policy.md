@@ -84,8 +84,8 @@ Only the passwords are encrypted. Anyone who can open your files on that PC can 
 
 **The browser button** is an extension for Chrome, Edge or Opera.
 
-- It acts on a page only when you click it. The one exception is the dashboard: there it shows that it is loaded and checks its own folder for a newer copy.
-- It reads your details from its folder on your PC. The program keeps that file up to date. The button sends nothing to the program, to the maintainers or to anyone else.
+- It acts on a page only when you click it. The one exception is the dashboard: there it shows that it is loaded, takes over your newest forms and details, and checks its own folder for a newer copy.
+- It reads your details from its folder on your PC. The program keeps that file up to date. If you open the dashboard from another computer, the dashboard's page gives the button your details instead. The browser on that computer then keeps a copy, and the page can write the button's files into a folder you choose there. The button sends nothing to the program, to the maintainers or to anyone else.
 - When you click it, it reads the form on the page in front of you and fills in what it recognizes: your name and email, the request text, and the details ticked for forms. It can also pick answers such as "delete my data" or "for myself".
 - It leaves "I agree", "I certify" and residency boxes, CAPTCHAs and file uploads to you, and never presses submit.
 - **It fills in whatever page you click it on, so click it only on a broker's form.** A website can read what is typed into its page, even before you press submit.

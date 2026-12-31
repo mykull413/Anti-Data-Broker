@@ -28,17 +28,19 @@ class ExtensionTest(FdbCase):
         self.assertIn('Load unpacked', message)
         manifest = json.loads((extension.folder() / 'manifest.json').read_text(encoding='utf-8'))
         self.assertEqual(manifest['manifest_version'], 3)
-        self.assertEqual(sorted(manifest['permissions']), ['activeTab', 'scripting'])  # no access to any site until you click
+        self.assertEqual(sorted(manifest['permissions']), ['activeTab', 'scripting', 'storage'])  # no access to any site until you click
         self.assertNotIn('host_permissions', manifest)
         self.assertEqual(manifest['optional_host_permissions'], ['https://*/*'])  # grants nothing: it may ask you, one site at a time
         # Without a click it sees one thing: the dashboard on this computer, to say it is loaded.
         self.assertEqual([c['matches'] for c in manifest['content_scripts']], [['http://127.0.0.1/*']])
         hello = (extension.folder() / 'hello.js').read_text(encoding='utf-8')
         self.assertIn('meta[name="anti-data-broker-dashboard"]', hello)
-        # It tells its own background one fixed word (look for a newer copy in the folder), and passes on nothing of the page.
+        # It tells its own background one fixed word (look for a newer copy in the folder) and the details the page holds out.
+        self.assertEqual(hello.count('tell('), 2)
+        self.assertIn("tell('check-for-update')", hello)
+        self.assertIn('tell({details: event.detail})', hello)
         self.assertEqual(hello.count('sendMessage'), 1)
-        hello = hello.replace("chrome.runtime.sendMessage('check-for-update')", '')
-        for word in ('fetch', 'sendMessage', 'XMLHttpRequest', 'innerText', 'value'):
+        for word in ('fetch', 'XMLHttpRequest', 'innerText', 'value'):
             self.assertNotIn(word, hello)
         for name in ('background.js', 'fill.js', 'data.json'):
             self.assertTrue((extension.folder() / name).is_file(), name)
@@ -85,6 +87,45 @@ console.log(JSON.stringify(asked));'''
         done = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout), [['https://forms.example.com/*']])
+
+    def test_a_copy_on_another_computer_takes_the_details_from_the_dashboard(self):
+        if not shutil.which('node'):
+            self.skipTest('Node.js is not installed')
+        script = '''let folder = '{"values": {}, "forms": []}', kept = {};const listeners = [];
+globalThis.fetch = async () => ({text: async () => folder, json: async () => ({version: '1'})});
+globalThis.chrome = {runtime: {onMessage: {addListener: f => listeners.push(f)}, getURL: x => x, getManifest: () => ({version: '1'})}, action: {onClicked: {addListener() {}}},
+  storage: {local: {get: async () => kept, set: async x => { kept = x; }, remove: async () => { kept = {}; }}}, permissions: {}, scripting: {}};
+''' + extension.BACKGROUND + '''
+const said = [], count = async () => said.push((await details()).forms.length);
+const send = async (text, url, frameId = 0) => { for (const f of listeners) f({details: text}, {tab: {id: 1}, frameId, url}, () => {}); await new Promise(r => setTimeout(r, 5)); };
+const page = 'http://127.0.0.1:8123/', one = '{"values": {}, "forms": [1]}';
+console.warn = () => {};
+(async () => {
+  await count();
+  await send(one, 'https://broker.example/'); await count();                    // not the dashboard
+  await send(one, 'http://127.0.0.1.broker.example/'); await count();
+  await send(one, page, 3); await count();                                      // a box in it
+  await send('{"forms": 1}', page); await send('nonsense', page); await count();  // not details
+  await send(one, page); await count();                                         // the dashboard: a copy which stands still
+  folder = '{"values": {}, "forms": [1, 2]}'; await count();                    // the folder has moved on: it is newer
+  await send(folder, page); said.push(Object.keys(kept).length);                // the same as the folder: nothing is kept
+  console.log(JSON.stringify(said));
+})();'''
+        done = subprocess.run(['node', '-e', script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stdout.strip(), '[0,0,0,0,0,1,2,0]', done.stderr)
+
+    def test_over_ssh_it_says_how_to_put_it_on_the_computer_in_front_of_you(self):
+        with mock.patch.dict('os.environ', {'SSH_CONNECTION': '192.0.2.2 5000 192.0.2.9 22'}), mock.patch.object(extension.getpass, 'getuser', return_value='pat'):
+            said = extension.install(self.state)
+            self.assertIn('Put the extension on this computer', said)
+            self.assertIn('scp -r "pat@192.0.2.9:' + extension.folder().as_posix() + '" .', said)
+        with mock.patch.dict('os.environ', {'SSH_CONNECTION': 'fe80::1%2 5000 2001:db8::9 22'}):
+            self.assertIn('@[2001:db8::9]:', extension.copy_command())
+        with mock.patch.dict('os.environ'):
+            for name in ('SSH_CONNECTION', 'SSH_CLIENT'):
+                extension.os.environ.pop(name, None)
+            self.assertFalse(extension.over_ssh())
+            self.assertNotIn('scp', extension.install(self.state))
 
     def test_a_box_from_another_site_is_offered_and_never_entered_unasked(self):
         extension.install(self.state)

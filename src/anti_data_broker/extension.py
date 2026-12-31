@@ -3,12 +3,17 @@
 You open a broker's form in your own browser, which gets through robot checks such as Cloudflare, and click the
 button: your details go in the way the form helper would put them, and what is left for you is outlined. It touches a
 page only when you click it (the browser's "active tab" permission), except the dashboard on this computer, where it
-only marks that it is loaded. A form in a box from another site is out of reach until you press the
+marks that it is loaded and takes over your forms and details. A form in a box from another site is out of reach until you press the
 helper's button for that box and your browser asks you to allow that one site. It sends nothing anywhere, and reads its details from
 a file the tool keeps up to date in its own folder, so it never needs reinstalling when your forms change.
 
+In a browser on another computer (the dashboard opened over SSH) that folder is a copy, which the tool cannot reach. There
+the dashboard's page hands the button the newest details each time they change, and writes the button's files into that
+folder, once you chose it, when the tool brings a newer version (see "The browser button" in dashboard.PAGE).
+
 It lives in your data folder, not in the project, because that file holds your name, emails and request texts."""
 
+import getpass
 import json
 import os
 import subprocess
@@ -18,9 +23,9 @@ from . import formfill, storage
 
 NAME = 'Anti Data Broker form filler'
 MANIFEST = {
-    'manifest_version': 3, 'name': NAME, 'version': '1.15',
+    'manifest_version': 3, 'name': NAME, 'version': '1.16',
     'description': 'Fills in the data broker opt-out form you have open, from your Anti Data Broker details. Acts only when you click it.',
-    'permissions': ['activeTab', 'scripting'],
+    'permissions': ['activeTab', 'scripting', 'storage'],  # storage: to remember what the dashboard handed over
     # Nothing is granted by this. It only lets the button ask you, one site at a time, to enter a form box from another site.
     'optional_host_permissions': ['https://*/*'],
     'action': {'default_title': 'Fill in this data broker form'},
@@ -30,12 +35,18 @@ MANIFEST = {
 }
 
 # On the dashboard only (it carries a marker), say "the button is loaded here": an attribute on the page and an event.
-# It reads nothing else and sends nothing anywhere; on any other page of this computer it does nothing.
+# Your forms and details, which the page holds out in an event of its own, go to the button's background; nothing goes
+# back to the page. On any other page of this computer it does nothing.
 HELLO = r'''(() => {
   if (!document.querySelector('meta[name="anti-data-broker-dashboard"]')) return;
   document.documentElement.setAttribute('data-adb-button', chrome.runtime.getManifest().version);
+  const tell = (what) => {
+    try { chrome.runtime.sendMessage(what).catch(() => {}); }
+    catch (problem) { document.documentElement.setAttribute('data-adb-gone', '1'); }  // it was reloaded: this page has the old one
+  };
+  document.addEventListener('adb-details', (event) => { if (typeof event.detail === 'string') tell({details: event.detail}); });
   document.dispatchEvent(new CustomEvent('adb-button'));
-  try { chrome.runtime.sendMessage('check-for-update'); } catch (problem) {}  // a newer copy in its folder: it reloads
+  tell('check-for-update');  // a newer copy in its folder: it reloads
 })();
 '''
 
@@ -52,7 +63,20 @@ chrome.runtime.onMessage.addListener((message) => {
     .then((there) => { if (newer(there.version, chrome.runtime.getManifest().version)) chrome.runtime.reload(); }).catch(() => {});
 });
 
-const details = async () => (await fetch(chrome.runtime.getURL('data.json') + '?' + Date.now(), {cache: 'no-store'})).json();
+// Your forms and details come from data.json in its own folder, which the tool keeps current. In a browser on another
+// computer that folder is a copy which stands still: there the dashboard's page hands over what is new, and it is kept
+// beside what the folder said at that moment. A folder that says something else since then is the newer one.
+const inFolder = async () => (await fetch(chrome.runtime.getURL('data.json') + '?' + Date.now(), {cache: 'no-store'})).text();
+const details = async () => {
+  const [there, {handed}] = await Promise.all([inFolder(), chrome.storage.local.get('handed')]);
+  return handed && handed.folder === there ? handed.details : JSON.parse(there);
+};
+const takeOver = async (text) => {
+  const details = JSON.parse(text), there = await inFolder();
+  if (!details || typeof details.values !== 'object' || !Array.isArray(details.forms)) return;
+  if (JSON.stringify(JSON.parse(there)) === JSON.stringify(details)) await chrome.storage.local.remove('handed');
+  else await chrome.storage.local.set({handed: {folder: there, details}});
+};
 
 // The helper on the page (never a box in it) asks for one of two things:
 //   {allow: site}  you pressed its button for a box from that site: have the browser ask you. It must come first, before
@@ -77,6 +101,10 @@ const fillBoxes = async (tabId, ref) => {
 };
 chrome.runtime.onMessage.addListener((message, sender, answer) => {
   if (!message || typeof message !== 'object' || !sender.tab || sender.frameId !== 0) return;
+  if (typeof message.details === 'string') {  // from the dashboard's page only
+    if (/^http:\/\/127\.0\.0\.1(:\d+)?\//.test(sender.url || '')) takeOver(message.details).catch((problem) => console.warn('Could not take over the details:', problem));
+    return;
+  }
   if (typeof message.allow === 'string') {
     if (!/^https:\/\/[^/*]+$/.test(message.allow)) return;
     const host = new URL(message.allow).hostname;
@@ -181,11 +209,35 @@ def ready(state):
     return folder().is_dir()
 
 
+def over_ssh():
+    """Whether this was started through SSH: then the browser is most likely on another computer."""
+    return bool(os.environ.get('SSH_CONNECTION') or os.environ.get('SSH_CLIENT'))
+
+
+def copy_command():
+    """What copies the folder to the computer in front of you, for a browser whose pages cannot write files."""
+    server = (os.environ.get('SSH_CONNECTION') or '').split()[2:3]
+    server = server[0].split('%')[0] if server else 'your-server'
+    try:
+        user = getpass.getuser()
+    except (ImportError, KeyError, OSError):
+        user = 'you'
+    return 'scp -r "' + user + '@' + ('[' + server + ']' if ':' in server else server) + ':' + folder().as_posix() + '" .'
+
+
 def install(state):
     """Set up the extension's folder and say how to load it into the browser."""
     if not state.get('profile'):
         return 'Run setup first: the extension fills in your details, and there are none yet.'
     write(state)
+    if over_ssh():
+        return ('Your browser is on another computer than the program, so the extension needs a folder there.\n\n'
+                'Once, to add it to your browser (Chrome, Edge or Opera):\n'
+                '  1. In the dashboard, under Forms, press "Put the extension on this computer" and follow what it says.\n\n'
+                'If your browser cannot do that, copy the folder yourself. In a terminal on your own computer:\n  ' + copy_command() + '\n'
+                'Then open the browser\'s extensions page (chrome://extensions, edge://extensions or opera://extensions), turn on\n'
+                '"Developer mode", click "Load unpacked", and choose the browser-extension folder you copied.\n\n'
+                'New forms and changed details reach it by themselves, each time the dashboard is open.')
     to_clipboard(str(folder()))  # quietly: the folder picker takes a paste
     return ('The extension is ready in:\n  ' + str(folder()) + '\n\n'
             'Once, to add it to your browser:\n'

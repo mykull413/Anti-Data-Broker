@@ -383,6 +383,8 @@ A few buttons open a window on the PC itself, where you can't see it. Do those t
 - **App passwords and mail settings:** sign in with `ssh you@your-pc`, go to the program's folder and run `.\Setup.cmd mailbox`.
 - **View Email:** in **Your info and Settings**, set saved emails to open in the built-in reader.
 
+**The browser button works this way too.** In the dashboard, click **Forms**, then **Put the extension on this computer**. Make a new folder, for example inside Documents, choose it and allow the page to write there. Then follow the steps it shows. You do this once. New forms and changed details reach the button by themselves while the dashboard is open, and the dashboard updates the button as well.
+
 This way in is new, and nobody has tried it on many PCs yet. If something doesn't work, tell us with **Get help** in the dashboard.
 
 If the dashboard says there is no app password although you saved one, check that you signed in with your Windows password. With an SSH key, Windows may not unlock saved passwords.

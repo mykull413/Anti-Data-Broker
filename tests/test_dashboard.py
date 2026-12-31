@@ -183,6 +183,15 @@ class ServerTest(FdbCase):
         answer = connection.getresponse()
         return answer.status, answer.read().decode('utf-8')
 
+    def test_the_browser_buttons_files_for_a_browser_on_another_computer(self):
+        self.person()
+        storage.save(self.state)
+        self.assertEqual(self.ask('GET', '/api/extension')[0], 403)  # they hold your details: only with the key
+        status, body = self.ask('GET', '/api/extension', {'X-Key': dashboard.Handler.key})
+        files = (json.loads(body) if isinstance(body, (str, bytes)) else body)['files']
+        self.assertEqual(status, 200)
+        self.assertEqual(sorted(files), ['background.js', 'data.json', 'fill.js', 'hello.js', 'manifest.json'])
+
     def test_the_page_needs_the_key(self):
         self.assertEqual(self.ask('GET', '/?t=secret-key')[0], 200)
         # A reload asks for "/" bare: it gets a page with no data in it, which goes back in with the key its tab kept.
