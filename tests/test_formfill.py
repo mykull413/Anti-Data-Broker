@@ -599,6 +599,23 @@ class BookmarkTest(FdbCase):
             console.log(JSON.stringify(out)); })();"""
         self.assertEqual(json.loads(self.node(script)), [['Utah', 0], ['Utah', 1], ['Utah', 1]])
 
+    def test_the_mouse_and_keys_are_kept_out_only_while_it_fills_in(self):
+        code = formfill.PANEL_JS
+        cover = code[code.index('const cover = () => {'):code.index('const run = async entry')]
+        script = """
+          const heard = {}, timers = []; let sheets = 0;
+          global.window = {addEventListener(k, f) { heard[k] = f; }, removeEventListener(k, f) { if (heard[k] === f) delete heard[k]; }};
+          global.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; }; global.clearTimeout = () => {};
+          const el = () => ({style: {}, append() {}, remove() { sheets--; }}), root = {append() { sheets++; }};
+          """ + cover + """
+          const event = more => Object.assign({isTrusted: true, cancelable: true, held: 0, stopImmediatePropagation() { this.held++; }, preventDefault() {}}, more);
+          const held = (kind, more) => { const e = event(more); if (heard[kind]) heard[kind](e); return e.held; };
+          const off = cover(), during = [held('mousemove'), held('click'), held('keydown', {key: 'a'}), held('click', {isTrusted: false}), held('keydown', {key: 'F5'}), held('keydown', {key: 'w', ctrlKey: true}), sheets];
+          off(); const after = [held('mousemove'), held('click'), Object.keys(heard).length, sheets];
+          cover(); timers.filter(t => t[1] === 20000).pop()[0](); // never longer than that, even when the page hangs
+          console.log(JSON.stringify([during, after, Object.keys(heard).length]));"""
+        self.assertEqual(json.loads(self.node(script)), [[1, 1, 1, 0, 0, 0, 1], [0, 0, 0, 0], 0])
+
     def test_a_date_of_birth_the_page_marks_as_wrong_is_written_another_way(self):
         born = dict(PROFILE, birthday='1980-04-23', uses={'birthday': {'forms': True}})
         step = dict(formfill.plan([field(0, 'Date of birth')], born, '')[0][0], value='04/23/1980')

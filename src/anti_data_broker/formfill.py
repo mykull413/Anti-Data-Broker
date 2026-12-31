@@ -1054,10 +1054,26 @@ const background = message => !D.button ? Promise.resolve({}) : Promise.race([
   chrome.runtime.sendMessage(message).catch(() => ({})), new Promise(r => setTimeout(() => r({}), message.allow ? 120000 : 20000))]).then(a => a || {});
 // A box whose address sends the browser on to another site: allowing the first does not let the button into the second.
 const moves = /^interfaces\.zapier\.com$/, tried = [];
+// While it fills in, a card covers the page and your mouse and keys do not reach it: a move or a click closes the list it has
+// just opened. Its own clicks are not yours (isTrusted), so they pass. It goes away by itself after 20 seconds, whatever happens.
+const cover = () => {
+  const sheet = el('div', 'position:fixed;inset:0;cursor:progress;display:flex;align-items:center;justify-content:center;font:16px/1.4 system-ui,Segoe UI,sans-serif');
+  const card = el('div', 'visibility:hidden;color:#16181d;background:#fff;border:2px solid #1f5fd6;border-radius:12px;padding:18px 26px;text-align:center;box-shadow:0 8px 32px rgba(0,0,0,.35)');
+  card.append(el('b', '', 'Filling in the form...'), el('div', 'color:#5d6472;font-size:14px;margin-top:4px', 'Your mouse works again in a few seconds.'));
+  sheet.append(card); root.append(sheet);
+  const kinds = ['mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel', 'touchstart', 'touchmove', 'touchend',
+    'pointermove', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'pointerdown', 'pointerup', 'keydown', 'keypress', 'keyup'];
+  const stop = e => { if (!e.isTrusted || e.ctrlKey || e.metaKey || e.altKey || /^F\d/.test(e.key || '')) return; e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault(); };
+  kinds.forEach(k => window.addEventListener(k, stop, {capture: true, passive: false}));
+  const show = setTimeout(() => { card.style.visibility = 'visible'; sheet.style.background = 'rgba(15,23,42,.35)'; }, 250); // a form with only boxes to type in is done before that
+  const off = () => { clearTimeout(show); clearTimeout(late); kinds.forEach(k => window.removeEventListener(k, stop, {capture: true})); sheet.remove(); };
+  const late = setTimeout(off, 20000);
+  return off; };
 const run = async entry => {
   root.innerHTML = '';
-  root.append(el('div', 'font:14px system-ui,Segoe UI,sans-serif;background:#fff;border:2px solid #1f5fd6;border-radius:10px;padding:10px 14px', 'Filling in...'));
-  const page = await fill(entry), parts = ((await background({boxes: entry ? entry.ref : ''})).parts || []).filter(Boolean);
+  const uncover = cover();
+  let page, parts;
+  try { page = await fill(entry); parts = ((await background({boxes: entry ? entry.ref : ''})).parts || []).filter(Boolean); } finally { uncover(); }
   const all = [page].concat(parts), reached = parts.map(p => p.origin), waiting = [];
   all.forEach(p => p.boxes.forEach(b => { if (reached.indexOf(b.origin) < 0 && !waiting.some(w => w.origin === b.origin)) waiting.push(b); }));
   show(entry, {fields: all.reduce((s, p) => s + p.fields, 0), n: all.reduce((s, p) => s + p.n, 0), captcha: (all.filter(p => p.captcha)[0] || {}).captcha,
