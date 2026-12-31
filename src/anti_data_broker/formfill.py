@@ -92,6 +92,7 @@ COLLECT = r'''(() => {
   const opens = el => el.tagName === 'INPUT' && el.readOnly && ['text', 'search', ''].includes(el.type) && (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox' || /^\W*(?:please )?(?:select|choose|pick)\b/i.test(el.placeholder));
   // An email address the site already put in a box you cannot change (often the one its link went to).
   const locked = all('input').filter(el => (el.disabled || el.readOnly) && el.type !== 'hidden' && shown(el) && /^\S+@\S+\.\S+$/.test(txt(el.value))).map(el => txt(el.value).toLowerCase());
+  const ticks = '[role=checkbox]:not(input), [role=radio]:not(input)';
   for (const el of all('input, textarea, select')) {
     const type = (el.type || el.tagName).toLowerCase();
     if (!el.disabled && shown(el) && opens(el)) {
@@ -99,6 +100,7 @@ COLLECT = r'''(() => {
       fields.push({i: window.__fdb.length - 1, tag: 'combo', type: 'combo', name: el.name || el.id || '', label: (el.labels && el.labels.length ? own(el) : near(el)) || own(el), group: '', required: el.required || el.getAttribute('aria-required') === 'true',
                    filled: !!el.value, options: [], values: [], shows: txt(el.value), chosen: true, combo: true});
       continue; }
+    if (el.getAttribute('aria-hidden') === 'true' && el.previousElementSibling && el.previousElementSibling.matches(ticks)) continue; // the hidden half of a tick box drawn by the page
     if (['hidden', 'submit', 'button', 'reset', 'image', 'password', 'search'].includes(type) || el.disabled || el.readOnly || !(shown(el) || behind(el))) continue;
     window.__fdb.push(el);
     const select = el.tagName === 'SELECT', role = (el.getAttribute('role') || '').toLowerCase();
@@ -109,6 +111,15 @@ COLLECT = r'''(() => {
                  holds: /^\S+@\S+\.\S+$/.test(txt(el.value)) ? txt(el.value).toLowerCase() : '',
                  options: select ? [...el.options].map(o => txt(o.text)) : [], values: select ? [...el.options].map(o => txt(o.value)) : [],
                  shows: select ? txt((el.options[el.selectedIndex] || {}).text) : combo ? showing(el) : '', chosen: combo || chosen(el), combo: combo});
+  }
+  // Tick boxes built from scratch: a button that says whether it is ticked. Never one that could send the form.
+  for (const el of all(ticks)) {
+    if (el.tagName === 'BUTTON' && el.type !== 'button' || el.tagName === 'A' || el.disabled || el.closest('[aria-disabled=true]') || !shown(el) || el.querySelector('input')) continue;
+    const type = el.getAttribute('role'), filled = el.getAttribute('aria-checked') === 'true';
+    if ([...(el.closest('label') || el.parentElement).querySelectorAll('input')].some(x => x.type === type && window.__fdb.includes(x))) continue; // its real box is on the list already
+    window.__fdb.push(el);
+    fields.push({i: window.__fdb.length - 1, tag: 'input', type: type, name: '', label: own(el) || txt(el.innerText) || txt((el.nextElementSibling || {}).innerText).slice(0, 200), group: type === 'radio' || el.closest('fieldset, [role=group]') ? question(el) : '',
+                 required: el.getAttribute('aria-required') === 'true', filled: filled, holds: '', options: [], values: [], shows: '', chosen: filled, combo: false});
   }
   // Drop-downs built from scratch: a box you click that pops up a list. Their choices only exist once it is open.
   for (const el of all('[role=combobox], [aria-haspopup=listbox]')) {
@@ -159,8 +170,9 @@ APPLY = r'''((plan) => {
     const $ = window.jQuery, v = el.value;
     if ($) { try { $(el).trigger('change'); $(el).trigger('chosen:updated'); if ($.fn && $.fn.selectpicker) $(el).selectpicker('refresh'); } catch (e) {} }
     try { if (el.selectize) el.selectize.setValue(v, true); if (el.tomselect) el.tomselect.setValue(v, true); } catch (e) {} };
+  const on = el => 'checked' in el ? el.checked : el.getAttribute('aria-checked') === 'true';
   let done = 0;
-  const picks = [], ticked = [];
+  const picks = [], ticked = [], drawn = [];
   window.__fdbMissed = [];
   window.__fdbUnsure = [];
   window.__fdbUnticked = [];
@@ -169,8 +181,9 @@ APPLY = r'''((plan) => {
     if (!el) continue;
     if (step.mark) { outline(el, '#f59e0b'); continue; }
     if (step.pick) { picks.push([el, step]); continue; }
+    if ('check' in step && !('checked' in el)) { drawn.push([el, step]); continue; }
     el.focus();
-    if ('check' in step) { if (el.checked !== step.check) el.click(); ticked.push([el, step]); }
+    if ('check' in step) { if (on(el) !== step.check) el.click(); ticked.push([el, step]); }
     else {
       if ('option' in step) { el.selectedIndex = step.option; setValue(el, el.value); }
       else setValue(el, step.value);
@@ -186,7 +199,7 @@ APPLY = r'''((plan) => {
   }
   const c = document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, .cf-turnstile');
   if (c) { c.style.outline = '3px solid #f59e0b'; c.scrollIntoView({block: 'center'}); }
-  if (!picks.length && !ticked.length) return done;
+  if (!picks.length && !ticked.length && !drawn.length) return done;
   // Drop-downs built from scratch: open each one (or type into its search box), wait for its list, click the right choice.
   const norm = s => String(s || '').toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -209,7 +222,13 @@ APPLY = r'''((plan) => {
   const fits = (options, step) => step.states && options.filter(o => step.states.indexOf(norm(o.innerText)) >= 0).length < 10 ? null
     : best(options, step.pick, step.exact) || (step.like || []).reduce((hit, [want, never]) => hit || options.find(o => new RegExp(want).test(norm(o.innerText)) && !new RegExp(never).test(norm(o.innerText))) || null, null);
   return (async () => {
+    // Tick boxes drawn by the page, one at a time: such a page forgets the first of two clicks that come at once.
+    for (const [el, step] of drawn) {
+      await sleep(100);
+      if (on(el) !== step.check) { el.click(); for (let wait = 0; wait < 10 && on(el) !== step.check; wait++) await sleep(50); }
+      el.__fdbSet = true; outline(el, '#16a34a'); done++; ticked.push([el, step]); }
     for (const [el, step] of picks) {
+      if (el.tagName !== 'INPUT' && step.pick.map(norm).indexOf(norm(el.innerText)) >= 0) { outline(el, '#16a34a'); done++; continue; } // its hidden list, filled in just now, set it
       const already = new Set(step.exact ? [] : saying(step));
       el.scrollIntoView({block: 'center'});
       el.focus();
@@ -229,7 +248,7 @@ APPLY = r'''((plan) => {
         outline(el, '#f59e0b'); (came && step.open ? window.__fdbUnsure : window.__fdbMissed).push(step.label || 'a drop-down'); }
     }
     if (ticked.length) await sleep(200);
-    for (const [el, step] of ticked) if (el.isConnected && el.checked !== step.check) { // the page took it back: say so, rather than show it as done
+    for (const [el, step] of ticked) if (el.isConnected && on(el) !== step.check) { // the page took it back: say so, rather than show it as done
       el.__fdbSet = false; done--; outline(el, '#f59e0b');
       window.__fdbUnticked.push(((el.labels && el.labels[0] || {}).innerText || el.value || 'a box').trim().slice(0, 90)); }
     return done;
@@ -248,6 +267,9 @@ ONE_MORE = r'\b(?:2nd|3rd|[4-9]th|second|third|fourth|fifth)\b(?!.part)'
 AGAIN = r'\b(?:confirm|verify|repeat|re-?enter|re-?type)'
 # A second email box for another address of yours ("Other email", "Alternate email address"), not "Confirm email".
 OTHER_EMAIL = r'\b(?:other|additional|alternate|alternative|secondary|previous|old|another|2nd|3rd|[4-9]th|second|third(?!.part)|fourth|fifth)\b.{0,25}e-?mail|e-?mail.{0,15}\b(?:2|3|two|three)\b'
+# The address to be taken off their lists ("Email address(es) to remove"): the one they know you by, never the one for replies.
+EMAIL_TO_REMOVE = (r'\be-?mails?\b.{0,30}\b(?:to|should|be) (?:be )?(?:(?:remov|delet|eras|suppress)\w*|opt\w*.?out)\W*(?:optional|required)?\W*$'
+                   r'|^\W*(?:remove|delete|erase|suppress|opt.?out)\W+(?:(?:this|these|the|my|your)\W+)?e-?mail')
 # A drop-down that asks who the request is for. "On my own behalf" is you, whatever AGENT makes of its "on behalf".
 MY_BEHALF = r'\bon (?:my|your) (?:own )?behalf\b|\bon behalf of (?:my|your) ?self\b'
 CONSUMER = r'^\W*(?:(?:i am|as) )?(?:an? |the )?(?:individual |private )?(?:consumer|individual|data subject)\W*$'
@@ -287,7 +309,7 @@ MIDDLE = r'middle.?(?:name|initial)|\bm\.?i\.?(?!\w)|\bmname\b'
 MIDDLE_INITIAL = r'initial|\bm\.?i\.?(?!\w)'
 NAME_WORDS = r'first.?name|given.?name|last.?name|sur.?name|family.?name|full.?name'
 FIRST = r'first|given|fname'
-LAST = r'last|sur.?name|family|lname'
+LAST = r'last|sur.?name|family|(?<!ful)lname'  # not the one in "fullname"
 # A name split into boxes labelled only "First", "Middle" and "Last" (under a heading the box does not carry).
 NAME_PART = r'^\W*(first|middle|last)\W*$'
 COMPANY = r'company|business|employer|organi[sz]ation|agent'
@@ -616,6 +638,18 @@ def email_boxes(fields, wants, contact, known, lookup, locked=()):
     return known, [e for e in lookup if e not in there | {known}]
 
 
+def emails_to_remove(fields, wants, profile):
+    """What each box for an address to remove gets: your addresses in your order, none twice, and '' once they run out.
+    Boxes added to the first one ("+ Add another email") carry its name with the next number."""
+    numberless = lambda f: re.sub(r'\d+', '#', f['name'])
+    asked = [f for f in fields if wants.get(f['i']) == 'email' and re.search(EMAIL_TO_REMOVE, f['label'].lower())]
+    more = {numberless(f) for f in asked} - {f['name'] for f in asked}
+    boxes = [f for f in fields if f in asked or wants.get(f['i']) == 'email' and numberless(f) in more]
+    there = {f.get('holds') for f in boxes if f['filled']}
+    mine = [e for e in [e.lower() for e in person.lookup_emails(profile)] or [known_email(profile)] if e not in there]
+    return {f['i']: mine.pop(0) if mine else '' for f in boxes if not f['filled']}, bool(boxes)
+
+
 def text_boxes(fields):
     """What each typed box wants, by its index."""
     return {f['i']: what_text_field(f) for f in fields if f['type'] not in ('checkbox', 'radio', 'file') and f['tag'] in ('input', 'textarea')}
@@ -630,6 +664,9 @@ def plan(fields, profile, body, locked=()):
     wants = text_boxes(fields)
     # No box to name your other addresses in: the email box gets the one they know you by, so they can find you.
     address, others = email_boxes(fields, wants, form_emails(profile)[0], known_email(profile), [e.lower() for e in person.lookup_emails(profile)], locked)
+    removing, separate = emails_to_remove(fields, wants, profile)
+    if separate and 'other email' not in wants.values():
+        address = form_emails(profile)[0]  # the other email box is for their answer
     values = {'first': first, 'last': last, 'name': profile['name'], 'email': address,
               'city': profile.get('city', ''), 'region': profile.get('region', ''), 'country': profile.get('country', ''), 'body': body, **more_values(profile)}
     names = {kind: place_names(profile.get(kind, ''), kind) for kind in ('city', 'region', 'country')}
@@ -736,6 +773,10 @@ def plan(fields, profile, body, locked=()):
             steps.append({'i': field['i'], 'mark': True})
             continue
         what = what_text_field(field)
+        if field['i'] in removing:
+            if removing[field['i']]:
+                steps.append({'i': field['i'], 'value': removing[field['i']]})
+            continue
         if what in ('middle', 'middle initial'):
             if not field['filled'] and middle:  # its own box: the middle name goes there, never into "last name"
                 steps.append({'i': field['i'], 'value': middle[0] if what == 'middle initial' else middle})
@@ -868,6 +909,12 @@ const plan = (all, V0, middle, locked) => { const fields = all.map(f => Object.a
   const more = wants.indexOf('other email') >= 0, there = (locked || []).concat(fields.filter(f => f.filled && f.holds && f.tag === 'input' && whatText(f) === 'email').map(f => f.holds));
   const V = Object.assign({}, V0, {email: !more && wants.indexOf('body') >= 0 ? V0.email : V0['known email'],
     'other emails': (V0['lookup emails'] || []).filter(e => there.concat([V0['known email']]).indexOf(e) < 0)});
+  const numberless = f => String(f.name || '').replace(/\d+/g, '#'), boxed = fields.filter(f => ['checkbox', 'radio', 'file'].indexOf(f.type) < 0 && (f.tag === 'input' || f.tag === 'textarea') && whatText(f) === 'email');
+  const toRemove = boxed.filter(f => has(R.emailToRemove, f.label.toLowerCase())), added = toRemove.map(numberless).filter(n => !toRemove.some(f => f.name === n));
+  const removeBoxes = boxed.filter(f => toRemove.indexOf(f) >= 0 || added.indexOf(numberless(f)) >= 0), listed = removeBoxes.filter(f => f.filled).map(f => f.holds), removing = {};
+  const mine = ((V0['lookup emails'] || []).length ? V0['lookup emails'] : [V0['known email']]).filter(e => listed.indexOf(e) < 0);
+  removeBoxes.filter(f => !f.filled).forEach(f => { removing[f.i] = mine.shift() || ''; });
+  if (removeBoxes.length && !more) V.email = V0.email;
   const answers = requestAnswers(fields);
   const parts = birthParts(fields), iso = V.birth && V.birth.iso;
   for (const f of fields) { const label = f.label, group = f.group, kind = f.type, part = parts[f.i];
@@ -912,6 +959,7 @@ const plan = (all, V0, middle, locked) => { const fields = all.map(f => Object.a
       continue; }
     if (kind === 'file') { left.push('It wants a file uploaded ("' + label.slice(0, 60) + '"). If that is your ID, leave this form and press "Wants ID" in the dashboard.'); steps.push({i: f.i, mark: true}); continue; }
     const what = whatText(f);
+    if (f.i in removing) { if (removing[f.i]) steps.push({i: f.i, value: removing[f.i]}); continue; }
     if (what === 'middle' || what === 'middle initial') { if (!f.filled && middle) steps.push({i: f.i, value: what === 'middle initial' ? middle[0] : middle}); continue; }
     if (what === 'other email') { if (moreEmails < 0 || !has(R.again, label.toLowerCase())) moreEmails++; V[what] = (V['other emails'] || [])[moreEmails] || ''; }
     const again = what === 'other email' && V[what] && f.filled && f.holds === V0['known email']; // your main address, from an earlier press or their own guess
@@ -1030,7 +1078,7 @@ def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'picked': PICKED, 'residentOf': RESIDENT_OF, 'asksMoreThanPlace': ASKS_MORE.replace(r'|\bresid', ''), 'note': formcheck.NOTE_ON_IT, 'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
             'self': SELF, 'agent': AGENT, 'myBehalf': MY_BEHALF, 'consumer': CONSUMER, 'asksAgent': ASKS_AGENT, 'asksSelf': ASKS_SELF, 'asksMore': ASKS_MORE, 'yes': YES, 'no': NO,
-            'requests': REQUESTS, 'asksElse': ASKS_ELSE, 'notPlain': NOT_PLAIN, 'saysNo': SAYS_NO, 'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
+            'requests': REQUESTS, 'asksElse': ASKS_ELSE, 'notPlain': NOT_PLAIN, 'saysNo': SAYS_NO, 'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'emailToRemove': EMAIL_TO_REMOVE, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': region_words()}
 

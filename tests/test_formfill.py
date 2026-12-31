@@ -189,6 +189,20 @@ class PlanTest(FdbCase):
         self.assertEqual((got, left), ({}, []))
         self.assertEqual(sorted(self.both([dict(f, shows='Select...') for f in lists], PROFILE)[0]), [0, 1, 2])
 
+    def test_an_email_to_remove_is_yours_and_the_one_for_their_answer_is_the_reply_address(self):
+        letter = field(3, 'Your request', tag='textarea', type='textarea')
+        form = [field(0, 'Full name', name='fullName'), field(1, 'Email address(es) to remove', type='email', name='emails.0.value'),
+                field(2, 'Email for the confirmation', type='email', name='confirmationEmail')]
+        got, left = self.both(form, REPLY_ONLY)
+        self.assertEqual(([got[n]['value'] for n in range(3)], left), ([REPLY_ONLY['name'], 'aq@example.org', REPLY_ONLY['email']], []))
+        # "+ Add another email", and the button pressed again: the next address, then nothing more.
+        added = [dict(form[1], filled=True, holds='aq@example.org')] + [field(n, 'emails ' + str(n) + ' value', type='email', name='emails.' + str(n) + '.value') for n in (4, 5)]
+        got, _ = self.both(added, REPLY_ONLY)
+        self.assertEqual({i: s['value'] for i, s in got.items()}, {4: 'avery@example.com'})
+        for label, yours in (('Remove this email', True), ('Email to be deleted *', True), ('Email we can use to delete your data', False), ('Email', False)):
+            got, _ = self.steps([field(0, label, type='email'), letter], REPLY_ONLY)
+            self.assertEqual(got[0]['value'] == 'aq@example.org', yours, label)
+
     def test_a_question_about_living_in_one_place_is_never_opened(self):
         for label in ('Are you a California resident?', 'I am a resident of California', 'Agent name', 'City'):
             got, _ = self.both([field(0, label, combo=True, required=True)], PROFILE)
@@ -538,6 +552,18 @@ class BookmarkTest(FdbCase):
           (async () => { const done = await (""" + formfill.APPLY.strip() + """)([{i: 0, check: true}, {i: 1, check: true}]);
             console.log(JSON.stringify([done, good.checked, good.style.outline, bad.style.outline, window.__fdbUnticked])); })();"""
         self.assertEqual(json.loads(self.node(script)), [1, True, '3px solid #16a34a', '3px solid #f59e0b', ['Delete']])
+
+    def test_a_tick_box_drawn_by_the_page_is_ticked_once(self):
+        script = """
+          global.window = {}; global.document = {querySelector: () => null}; global.getComputedStyle = () => ({opacity: '1'});
+          global.Event = class { constructor(type) { this.type = type; } };
+          const box = on => ({on, clicks: 0, tagName: 'BUTTON', style: {}, isConnected: true, focus() {}, blur() {}, getBoundingClientRect: () => ({width: 9, height: 9}),
+            getAttribute(name) { return name === 'aria-checked' ? String(this.on) : null; }, click() { this.clicks++; this.on = !this.on; }});
+          const empty = box(false), ticked = box(true);
+          window.__fdb = [empty, ticked];
+          (async () => { const done = await (""" + formfill.APPLY.strip() + """)([{i: 0, check: true}, {i: 1, check: true}]);
+            console.log(JSON.stringify([done, empty.on, empty.clicks, ticked.on, ticked.clicks, window.__fdbUnticked])); })();"""
+        self.assertEqual(json.loads(self.node(script)), [2, True, 1, True, 0, []])
 
     def test_the_bookmark_is_a_working_script(self):
         import urllib.parse
