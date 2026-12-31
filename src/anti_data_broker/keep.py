@@ -104,6 +104,7 @@ LETTER = re.compile(r'^(?:Sent\b|Letter written|Written again|Form sheet written
 ANSWER_WRITTEN = re.compile(r'^Answer written \((\w+)\)')
 MAIL_SENT = re.compile(r'^(Answer [a-z ]+|Final notice|Reminder) sent\.')
 REPLY = re.compile(r'^Reply: (\w+)\.')
+READ_AGAIN = re.compile(r'^Their mail of (\d{4}-\d{2}-\d{2}), read again')  # the "Reply" line after it is about that same mail
 
 
 LETTER_FILE = re.compile(r'^(req-[0-9a-f]{8})-(.*)\.eml$')
@@ -134,12 +135,43 @@ def mail_file(label):
     return 'answer-' + '_'.join(words[1:]) if words[0] == 'answer' else '-'.join(words)
 
 
+def reply_files(log, replies):
+    """({history line: the saved reply it is about}, the replies no line is about). A reply read again under newer rules has a
+    second "Reply" line: that one is about the same mail, not about the next one. The others are in the order the replies came:
+    as many as possible get one, best of the same kind and day (you may have changed what a reply counts as since)."""
+    lines, found = [STAMP.sub('', line) for line in log], {}
+    for n, text in enumerate(lines):
+        again = READ_AGAIN.match(text)
+        same = [r for r in replies if clock.day(r['at']) == again.group(1)] if again else []
+        if same:  # what it was read as is the next line, or comes after a line or two on what that changed
+            after = next((m for m in range(n + 1, min(n + 4, len(lines))) if REPLY.match(lines[m])), None) if not text.endswith('to confirm with.') else None
+            kind = REPLY.match(lines[after]).group(1) if after else ''
+            found[n] = next((r for r in same if r.get('kind') == kind), same[0])
+            if after and (after == n + 1 or found[n].get('kind') == kind):
+                found[after] = found[n]
+    best = [(0, ())] * (len(replies) + 1)  # for the first so many replies: (how well they fit, the pairs)
+    for n in [n for n, text in enumerate(lines) if REPLY.match(text) and n not in found]:
+        kind, day, row = REPLY.match(lines[n]).group(1), day_seconds(log[n][:10]), best[:1]
+        for k, reply in enumerate(replies):
+            alike, apart = reply.get('kind') == kind, abs(day - reply['at']) / 86400
+            fits = 100 + 10 * alike - apart if apart < 2 else 50 if alike else 0
+            row.append(max(row[k], best[k + 1], (best[k][0] + fits, best[k][1] + ((n, k),)) if fits else (0, ()), key=lambda choice: choice[0]))
+        best = row
+    found.update((n, replies[k]) for n, k in best[-1][1])
+    for n, text in enumerate(lines):  # one line too many, as after a correction: the last reply of its kind by then
+        alike = [r for r in replies if REPLY.match(text) and r.get('kind') == REPLY.match(text).group(1) and r['at'] < day_seconds(log[n][:10]) + 86400]
+        if alike and n not in found:
+            found[n] = alike[-1]
+    return {n: r['file'] for n, r in found.items()}, [r for r in replies if r not in found.values()]
+
+
 def views(request, letters=None):
     """For each line of the request's history, the saved letter or reply it is about ('' for none); then the saved
     replies no line names (read but not acted on, or saved from a mailbox), as (line, file) pairs. `letters`: its letters,
     when all_written already found them."""
-    letters, replies = written(request['ref']) if letters is None else letters, list(request.get('replies') or [])
-    files, unused = [], list(replies)
+    letters = written(request['ref']) if letters is None else letters
+    named, unused = reply_files(request.get('log') or [], request.get('replies') or [])
+    files = []
     for line in request.get('log') or []:
         text, name = STAMP.sub('', line), ''
         if LETTER.match(text):
@@ -150,15 +182,7 @@ def views(request, letters=None):
             name = letters.get(mail_file(MAIL_SENT.match(text).group(1)), '')
         elif text.startswith('Final notice written'):
             name = letters.get('final-notice', '')
-        elif REPLY.match(text):
-            kind, day = REPLY.match(text).group(1), line[:10]
-            # The reply of the same kind, oldest first; else one read within a day or two of it.
-            near = [r for r in unused if abs(day_seconds(day) - r['at']) < 2 * 86400]
-            pick = next((r for r in unused if r.get('kind') == kind), None) or min(near, key=lambda r: abs(day_seconds(day) - r['at']), default=None)
-            if pick:
-                unused.remove(pick)
-                name = pick['file']
-        files.append(name)
+        files.append(named.get(len(files), name))
     extra = [('Saved reply' + (' from ' + r['from'] if r.get('from') else '') + (': ' + r['subject'] if r.get('subject') else ''), r['file'], clock.day(r['at'])) for r in unused]
     return files, extra
 

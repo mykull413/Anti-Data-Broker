@@ -101,6 +101,20 @@ class KeepTest(FdbCase):
                     keep.open_saved(self.state, ref, name)
                 opened.assert_not_called()
 
+    def test_a_reply_read_again_has_two_lines_and_the_next_reply_keeps_its_own(self):
+        at = lambda day: keep.day_seconds(day) + 40000
+        saved = lambda *replies: {'ref': 'req-00000000', 'replies': [{'kind': kind, 'at': at(day), 'file': name} for kind, day, name in replies]}
+        two = saved(('use_form', '2026-12-25', 'one'), ('use_form', '2026-12-29', 'two'))
+        two['log'] = ['2026-12-25  Reply: received.', '2026-12-25  Their mail of 2026-12-25, read again.', '2026-12-25  Reply: use_form.', '2026-12-29  Reply: use_form.']
+        self.assertEqual(keep.views(two, {}), (['one', 'one', 'one', 'two'], []))
+        later = saved(('wants_id', '2026-12-28', 'one'), ('no_record', '2026-12-29', 'two'))
+        later['log'] = ['2026-12-28  Reply: wants_id.', '2026-12-29  Reply: wants_id.', '2026-12-29  Their mail of 2026-12-29, read again.',
+                        '2026-12-29  Final notice set aside, not sent.', '2026-12-29  Reply: no_record.']
+        self.assertEqual(keep.views(later, {}), (['one', 'two', 'two', '', 'two'], []))
+        code = saved(('click_link', '2026-12-24', 'one'), ('received', '2026-12-24', 'two'))
+        code['log'] = ['2026-12-24  Reply: click_link.', '2026-12-24  Their mail of 2026-12-24, read again, has a code to confirm with.', '2026-12-24  Reply: received.']
+        self.assertEqual(keep.views(code, {}), (['one', 'one', 'two'], []))
+
     def test_all_letters_found_in_one_look_are_the_same_as_one_request_at_a_time(self):
         self.assertEqual(keep.all_written(), {}, 'no letters yet')
         self.sent_request()
