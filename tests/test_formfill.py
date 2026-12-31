@@ -1,6 +1,7 @@
 """The form helper: what it fills in, what it leaves for you, and how it records a form you submitted. No browser."""
 
 import json
+import re
 import shutil
 import subprocess
 
@@ -173,6 +174,25 @@ class PlanTest(FdbCase):
         self.assertEqual(got[1]['type'], 'United States')
         self.assertTrue(got[2]['mark'])
         self.assertEqual(len(left), 1)
+
+    def test_a_list_with_a_box_to_type_in_is_opened_for_its_choices(self):
+        lists = [field(0, 'I am', combo=True, required=True), field(1, 'Resident of', combo=True, required=True), field(2, 'Type of Request', combo=True, required=True)]
+        got, left = self.both(lists, PROFILE)
+        self.assertEqual((left, [got[n]['open'] for n in range(3)]), ([], [True] * 3))
+        self.assertEqual((got[1]['pick'][:2], 'ohio' in got[1]['states']), (['Ohio', 'OH'], True))
+        self.assertIn('Myself', got[0]['pick'])
+        first = lambda options: next(o for want, never in got[2]['like'] for o in options if re.search(want, o) and not re.search(never, o))
+        self.assertEqual(first(['do not sell or share my data', 'correct or delete my data', 'delete my information']), 'delete my information')
+        self.assertEqual(first(['access my data', 'do not track my cookies', 'do not sell or share my data']), 'do not sell or share my data')
+        # What you, or an earlier press, picked stays.
+        got, left = self.both([dict(f, shows=shows) for f, shows in zip(lists, ('Other', 'Ohio', 'Delete My Information'))], PROFILE)
+        self.assertEqual((got, left), ({}, []))
+        self.assertEqual(sorted(self.both([dict(f, shows='Select...') for f in lists], PROFILE)[0]), [0, 1, 2])
+
+    def test_a_question_about_living_in_one_place_is_never_opened(self):
+        for label in ('Are you a California resident?', 'I am a resident of California', 'Agent name', 'City'):
+            got, _ = self.both([field(0, label, combo=True, required=True)], PROFILE)
+            self.assertFalse(got.get(0, {}).get('open'), label)
 
     def test_never_fills_what_the_letter_never_gave(self):
         got, left = self.steps([field(0, 'Phone number', required=True), field(1, 'Street address', required=True), field(2, 'Date of birth', required=True),

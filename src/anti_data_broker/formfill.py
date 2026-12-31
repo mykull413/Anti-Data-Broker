@@ -104,7 +104,7 @@ COLLECT = r'''(() => {
     const select = el.tagName === 'SELECT', role = (el.getAttribute('role') || '').toLowerCase();
     const combo = !select && (role === 'combobox' || el.getAttribute('aria-autocomplete') === 'list' || el.getAttribute('aria-haspopup') === 'listbox');
     fields.push({i: window.__fdb.length - 1, tag: el.tagName.toLowerCase(), type: type, name: el.name || el.id || '',
-                 label: named(el) || spaced(el.name || el.id), group: (type === 'radio' || type === 'checkbox') ? question(el) : '',
+                 label: (named(el) || spaced(el.name || el.id)).replace(/^select in (?=\S)/i, ''), group: (type === 'radio' || type === 'checkbox') ? question(el) : '',
                  required: el.required || el.getAttribute('aria-required') === 'true', filled: (type === 'checkbox' || type === 'radio') ? el.checked : select ? el.selectedIndex > 0 : !!el.value,
                  holds: /^\S+@\S+\.\S+$/.test(txt(el.value)) ? txt(el.value).toLowerCase() : '',
                  options: select ? [...el.options].map(o => txt(o.text)) : [], values: select ? [...el.options].map(o => txt(o.value)) : [],
@@ -162,6 +162,7 @@ APPLY = r'''((plan) => {
   let done = 0;
   const picks = [], ticked = [];
   window.__fdbMissed = [];
+  window.__fdbUnsure = [];
   window.__fdbUnticked = [];
   for (const step of plan) {
     const el = (window.__fdb || [])[step.i];
@@ -204,19 +205,28 @@ APPLY = r'''((plan) => {
   const saying = step => { const wanted = step.pick.map(norm), roots = [...new Set([document, ...picks.map(p => p[0].getRootNode())])];
     const found = roots.flatMap(root => [...root.querySelectorAll('li, div, span, button, p, td, [role]')]).filter(e => (e.textContent || '').length < 60 && wanted.indexOf(norm(e.textContent)) >= 0 && seen(e) && !e.closest('a[href], label') && !(e.closest('button') || {type: 'button'}).type.match(/submit|reset/));
     return found.filter(e => !found.some(o => o !== e && e.contains(o))).sort((a, b) => wanted.indexOf(norm(a.textContent)) - wanted.indexOf(norm(b.textContent))); };
+  // A list whose choices are not known before it opens: a list of states counts only when it plainly is one, and a request goes by its words.
+  const fits = (options, step) => step.states && options.filter(o => step.states.indexOf(norm(o.innerText)) >= 0).length < 10 ? null
+    : best(options, step.pick, step.exact) || (step.like || []).reduce((hit, [want, never]) => hit || options.find(o => new RegExp(want).test(norm(o.innerText)) && !new RegExp(never).test(norm(o.innerText))) || null, null);
   return (async () => {
     for (const [el, step] of picks) {
       const already = new Set(step.exact ? [] : saying(step));
       el.scrollIntoView({block: 'center'});
       el.focus();
-      if (el.tagName === 'INPUT' && !el.readOnly) { setValue(el, step.type || step.pick[0]); el.dispatchEvent(new Event('input', {bubbles: true})); }
+      let came = false;
+      if (step.open) press(el); // typing would hide the choices that do not start that way
+      else if (el.tagName === 'INPUT' && !el.readOnly) { setValue(el, step.type || step.pick[0]); el.dispatchEvent(new Event('input', {bubbles: true})); }
       else press(el);
       let hit = null;
-      for (let wait = 0; wait < 25 && !hit; wait++) { await sleep(100); hit = best(listed(el), step.pick, step.exact) || (step.exact || wait < 2 ? null : saying(step).find(e => !already.has(e) && !el.contains(e)) || null); }
-      if (hit) { hit.scrollIntoView({block: 'nearest'}); press(hit); await sleep(150); outline(el, '#16a34a'); done++; }
+      for (let wait = 0; wait < 25 && !hit; wait++) { await sleep(100); const options = listed(el); came = came || options.length > 0;
+        if (step.open && !came && wait === 4) el.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', keyCode: 40, bubbles: true}));
+        if (step.open && came && wait > 7) wait = 25; // it is open, and nothing in it fits
+        hit = fits(options, step) || (step.exact || step.open || wait < 2 ? null : saying(step).find(e => !already.has(e) && !el.contains(e)) || null); }
+      if (hit) { hit.scrollIntoView({block: 'nearest'}); press(hit); await sleep(150); if (step.open) el.blur(); outline(el, '#16a34a'); done++; }
       else { el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}));
-        if (el.tagName === 'INPUT' && !el.readOnly) { setValue(el, ''); el.dispatchEvent(new Event('input', {bubbles: true})); }
-        outline(el, '#f59e0b'); window.__fdbMissed.push(step.label || 'a drop-down'); }
+        if (el.tagName === 'INPUT' && !el.readOnly && !step.open) { setValue(el, ''); el.dispatchEvent(new Event('input', {bubbles: true})); }
+        if (step.open) el.blur();
+        outline(el, '#f59e0b'); (came && step.open ? window.__fdbUnsure : window.__fdbMissed).push(step.label || 'a drop-down'); }
     }
     if (ticked.length) await sleep(200);
     for (const [el, step] of ticked) if (el.isConnected && el.checked !== step.check) { // the page took it back: say so, rather than show it as done
@@ -320,6 +330,10 @@ def place_names(value, kind):
             if key in (n.lower().replace('.', '') for n in names):
                 return list(dict.fromkeys([value] + names))
     return [value]
+
+
+def region_words():
+    return sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})
 
 
 def list_of_regions(options):
@@ -509,6 +523,29 @@ def own_option(field, want):
     return None
 
 
+PICKED = r'^\W*(?:(?:please )?(?:select|choose|pick)\b|$)'  # what a list shows before you pick: this, or nothing
+RESIDENT_OF = r'\bresident of\W*$|^\W*(?:place of )?residen(?:t|ce|cy)\W*$'
+
+
+def opened_list(field):
+    """The step for a list whose choices only show once it is open, or None: which request this is, where you live (only
+    from a list of all states) or who you are. False when an answer was picked already."""
+    label = field['label'].lower()
+    typed = field['tag'] != 'combo'
+    if typed and (what_text_field(field) or re.search(AGENT_BOX, label)) or re.search(ASKS_MORE.replace(r'|\bresid', ''), label):
+        return None
+    step = {'i': field['i'], 'pick': [], 'label': field['label'][:90], 'open': True}
+    if re.search(REQUEST_TYPE, label):
+        step['like'] = [[DELETE, NOT_DELETE], [OPT_OUT, r'cookie']]
+    elif re.search(RESIDENT_OF, label):  # which state, not whether you live in theirs
+        step['states'] = region_words()
+    elif typed and re.search(ROLE, label) and not re.search(RESIDENT, label):
+        step.update(pick=SELF_WORDS, exact=True)
+    else:
+        return None
+    return step if re.search(PICKED, str(field.get('shows') or '').lower()) else False
+
+
 def request_kind(question):
     """Which request a Yes / No question stands for: 'delete', 'opt out', 'correct', 'know', or '' when it is not plainly one."""
     text = question.lower()
@@ -656,6 +693,13 @@ def plan(fields, profile, body, locked=()):
                     words = [said.capitalize()] if said else SELF_WORDS
                     steps.append({'i': field['i'], 'pick': words, 'type': words[0], 'label': label[:90], 'exact': True})
                 continue
+            step = opened_list(field)
+            if step is not None:
+                if step and step.get('states'):
+                    step['pick'] = names['region']
+                if step:
+                    steps.append(step)
+                continue
             want = select_wants(field) if field['tag'] == 'combo' else what_text_field(field)
             if want in ('region', 'country') and names[want]:
                 if not field['filled']:
@@ -770,6 +814,14 @@ const ownOption = (f, want) => { const options = f.options.map(o => o.toLowerCas
   if (want !== 'who' && (!at(R.agent).length || at(R.del).length || at(R.optOut).length)) return null;
   for (const p of [R.self, R.consumer]) { const n = firstOption(options, o => has(p, o) && !has(R.agent, o)); if (n !== null) return n; }
   return null; };
+const openedList = f => { const l = f.label.toLowerCase(), typed = f.tag !== 'combo';
+  if (typed && (whatText(f) || has(R.agentBox, l)) || has(R.asksMoreThanPlace, l)) return null;
+  const step = {i: f.i, pick: [], label: f.label.slice(0, 90), open: true};
+  if (has(R.requestType, l)) step.like = [[R.del, R.notDelete], [R.optOut, 'cookie']];
+  else if (has(R.residentOf, l)) step.states = R.regions;
+  else if (typed && has(R.role, l) && !has(R.resident, l)) { step.pick = R.selfWords; step.exact = true; }
+  else return null;
+  return has(R.picked, String(f.shows || '').toLowerCase()) ? step : false; };
 const requestKind = question => { const l = question.toLowerCase();
   if (has(R.notPlain, l) || (l.match(/\byes\b/g) || []).length > 1 || R.places.some(p => has('\\b' + p + '\\b', l))) return '';
   return Object.keys(R.requests).filter(k => has(R.requests[k], l) && !has(R.asksElse[k], l))[0] || ''; };
@@ -843,6 +895,8 @@ const plan = (all, V0, middle, locked) => { const fields = all.map(f => Object.a
       const said = ownAnswer(label), l = label.toLowerCase();
       if (said || f.tag === 'combo' && has(R.role, l) && !has(R.asksMore, l)) { const words = said ? [said === 'yes' ? 'Yes' : 'No'] : R.selfWords;
         if (!f.filled) steps.push({i: f.i, pick: words, type: words[0], label: label.slice(0, 90), exact: true}); continue; }
+      const step = openedList(f);
+      if (step !== null) { if (step) { if (step.states) step.pick = N.region || []; steps.push(step); } continue; }
       const want = f.tag === 'combo' ? selectWants(f) : whatText(f);
       if ((want === 'region' || want === 'country') && N[want] && N[want].length) { if (!f.filled) steps.push({i: f.i, pick: N[want], type: V[want], label: label.slice(0, 90)}); continue; }
       if (f.tag === 'combo') { if (f.required || want) { left.push('Pick one yourself: "' + label.slice(0, 90) + '"'); steps.push({i: f.i, mark: true}); } continue; } }
@@ -879,7 +933,7 @@ const fill = async entry => { // read this page or box, put the details in, and 
   const fields = page.fields || [], values = Object.assign({}, D.values, entry && entry.email ? {email: entry.email, 'known email': entry.email, 'other emails': [], 'lookup emails': []} : {}, {body: entry ? entry.body : ''});
   const r = plan(fields, values, D.middle, page.locked);
   let n = fields.length ? await apply(r[0]) : 0;
-  const missed = window.__fdbMissed || [], unticked = window.__fdbUnticked || [];
+  const missed = window.__fdbMissed || [], unsure = window.__fdbUnsure || [], unticked = window.__fdbUnticked || [];
   // Some lists of states are only filled in, or only appear, once a country is chosen: look again for those.
   if (r[0].some(s => 'option' in s || s.pick)) {
     const isState = f => (f.tag === 'select' || f.tag === 'combo' ? selectWants(f) : whatText(f)) === 'region';
@@ -892,6 +946,7 @@ const fill = async entry => { // read this page or box, put the details in, and 
       late.forEach(label => { const at = r[1].indexOf('Pick one yourself: "' + label + '"'); if (at >= 0) r[1].splice(at, 1); });
       break; } }
   missed.forEach(label => r[1].push('Pick one yourself: "' + label + '" (its list would not open for the helper)'));
+  unsure.forEach(label => r[1].push('Pick one yourself: "' + label + '" (none of its choices is plainly yours)'));
   unticked.forEach(label => r[1].push('Tick it yourself: "' + label + '" (it did not stay ticked)'));
   return {fields: fields.length, n: n, left: r[1], captcha: page.captcha || '', boxes: page.boxes || [], origin: self.origin}; };
 // Inside a box on the page (the browser button only): no panel here, the page itself asks for this. A hidden box is left alone.
@@ -973,11 +1028,11 @@ run(matched);
 
 def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
-    return {'note': formcheck.NOTE_ON_IT, 'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
+    return {'picked': PICKED, 'residentOf': RESIDENT_OF, 'asksMoreThanPlace': ASKS_MORE.replace(r'|\bresid', ''), 'note': formcheck.NOTE_ON_IT, 'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
             'self': SELF, 'agent': AGENT, 'myBehalf': MY_BEHALF, 'consumer': CONSUMER, 'asksAgent': ASKS_AGENT, 'asksSelf': ASKS_SELF, 'asksMore': ASKS_MORE, 'yes': YES, 'no': NO,
             'requests': REQUESTS, 'asksElse': ASKS_ELSE, 'notPlain': NOT_PLAIN, 'saysNo': SAYS_NO, 'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'otherEmail': OTHER_EMAIL, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
-            'regions': sorted({n.lower().replace('.', '') for n in REGIONS} | {c.lower() for c in REGIONS.values()})}
+            'regions': region_words()}
 
 
 def more_values(profile):

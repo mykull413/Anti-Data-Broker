@@ -23,7 +23,7 @@ from . import formfill, storage
 
 NAME = 'Anti Data Broker form filler'
 MANIFEST = {
-    'manifest_version': 3, 'name': NAME, 'version': '1.16',
+    'manifest_version': 3, 'name': NAME, 'version': '1.17',
     'description': 'Fills in the data broker opt-out form you have open, from your Anti Data Broker details. Acts only when you click it.',
     'permissions': ['activeTab', 'scripting', 'storage'],  # storage: to remember what the dashboard handed over
     # Nothing is granted by this. It only lets the button ask you, one site at a time, to enter a form box from another site.
