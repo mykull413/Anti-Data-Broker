@@ -562,10 +562,8 @@ class BookmarkTest(FdbCase):
             console.log(JSON.stringify([done, good.checked, good.style.outline, bad.style.outline, window.__fdbUnticked])); })();"""
         self.assertEqual(json.loads(self.node(script)), [1, True, '3px solid #16a34a', '3px solid #f59e0b', ['Delete']])
 
-    def test_other_is_picked_only_when_no_choice_may_be_you(self):
-        step = formfill.plan([field(0, 'I am *', combo=True)], PROFILE, '')[0][0]
-        lists = [['Customer', 'Employee', 'AuthorizedAgent', 'Other'], ['Website visitor', 'Authorized agent', 'Other'], ['Customer', 'Employee', 'Other'],
-                 ['Customer', 'Authorized agent'], ['Authorized agent', 'Consumer', 'Other']]
+    def picked(self, step, lists):
+        """For each list: what the step picks from it, and how many notes say it chose "Other" or could not tell."""
         script = """
           global.window = {}; global.getComputedStyle = () => ({opacity: '1'});
           global.Event = global.MouseEvent = global.KeyboardEvent = class { constructor(type) { this.type = type; } };
@@ -577,7 +575,33 @@ class BookmarkTest(FdbCase):
             for (const names of """ + json.dumps(lists) + """) { clicked = []; items = names.map(make); window.__fdb = [make('')];
               await (""" + formfill.APPLY.strip() + """)([""" + json.dumps(step) + """]); out.push([clicked.pop() || '', window.__fdbOther.length, window.__fdbUnsure.length]); }
             console.log(JSON.stringify(out)); })();"""
-        self.assertEqual(json.loads(self.node(script)), [['Other', 1, 0], ['', 0, 1], ['', 0, 1], ['', 0, 1], ['Consumer', 0, 0]])
+        return json.loads(self.node(script))
+
+    def test_other_is_picked_only_when_no_choice_may_be_you(self):
+        step = formfill.plan([field(0, 'I am *', combo=True)], PROFILE, '')[0][0]
+        lists = [['Customer', 'Employee', 'AuthorizedAgent', 'Other'], ['Website visitor', 'Authorized agent', 'Other'], ['Customer', 'Employee', 'Other'],
+                 ['Customer', 'Authorized agent'], ['Authorized agent', 'Consumer', 'Other']]
+        self.assertEqual(self.picked(step, lists), [['Other', 1, 0], ['', 0, 1], ['', 0, 1], ['', 0, 1], ['Consumer', 0, 0]])
+
+    def test_a_date_of_birth_the_page_marks_as_wrong_is_written_another_way(self):
+        born = dict(PROFILE, birthday='1980-04-23', uses={'birthday': {'forms': True}})
+        step = dict(formfill.plan([field(0, 'Date of birth')], born, '')[0][0], value='04/23/1980')
+        self.assertNotIn('dates', formfill.plan([field(0, 'Date of birth', type='date')], born, '')[0][0])
+        script = """
+          global.window = {}; global.document = {querySelector: () => null}; global.getComputedStyle = () => ({opacity: '1'});
+          global.Event = class { constructor(type) { this.type = type; } };
+          global.HTMLInputElement = class { set value(v) { this.typed = v; } };
+          const box = right => Object.assign(new HTMLInputElement(), {right, tagName: 'INPUT', style: {}, focus() {}, blur() {}, dispatchEvent() {}, getAttribute: () => null, getBoundingClientRect: () => ({width: 200, height: 9})});
+          const make = right => { const el = box(right); Object.defineProperty(el, 'className', {get() { return 'box' + (this.right && this.right !== this.typed ? ' border-has-error' : ''); }}); return el; };
+          (async () => { const out = [];
+            for (const right of ['23/04/1980', '1980-04-23', '04/23/1980', '', 'never']) { const el = make(right); window.__fdb = [el]; await (""" + formfill.APPLY.strip() + """)([""" + json.dumps(step) + """]); out.push(el.typed); }
+            console.log(JSON.stringify(out)); })();"""
+        self.assertEqual(json.loads(self.node(script)), ['23/04/1980', '1980-04-23', '04/23/1980', '04/23/1980', '04/23/1980'])
+
+    def test_a_longer_yes_is_a_yes_when_it_says_nothing_more(self):
+        step = formfill.plan([field(0, 'This form is for people writing for themselves. Are you making the request for yourself?', combo=True)], PROFILE, '')[0][0]
+        lists = [['Yes, I am submitting this request for myself.'], ['No', 'Yes, as an agent'], ['Yes, and I live in Utah', 'No']]
+        self.assertEqual([got[0] for got in self.picked(step, lists)], [lists[0][0], '', ''])
 
     def test_a_tick_box_drawn_by_the_page_is_ticked_once(self):
         script = """

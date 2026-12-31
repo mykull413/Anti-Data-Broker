@@ -175,7 +175,7 @@ APPLY = r'''((plan) => {
     try { if (el.selectize) el.selectize.setValue(v, true); if (el.tomselect) el.tomselect.setValue(v, true); } catch (e) {} };
   const on = el => 'checked' in el ? el.checked : el.getAttribute('aria-checked') === 'true';
   let done = 0;
-  const picks = [], ticked = [], drawn = [];
+  const picks = [], ticked = [], drawn = [], dated = [];
   window.__fdbMissed = [];
   window.__fdbUnsure = [];
   window.__fdbOther = [];
@@ -200,10 +200,11 @@ APPLY = r'''((plan) => {
     el.blur();
     outline(el, '#16a34a');
     done++;
+    if (step.dates) dated.push([el, step]);
   }
   const c = document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, .cf-turnstile');
   if (c) { c.style.outline = '3px solid #f59e0b'; c.scrollIntoView({block: 'center'}); }
-  if (!picks.length && !ticked.length && !drawn.length) return done;
+  if (!picks.length && !ticked.length && !drawn.length && !dated.length) return done;
   // Drop-downs built from scratch: open each one (or type into its search box), wait for its list, click the right choice.
   const norm = s => String(s || '').toLowerCase().replace(/\./g, '').replace(/\s+/g, ' ').trim();
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -214,7 +215,7 @@ APPLY = r'''((plan) => {
     let found = [];
     for (const id of ids) { const l = el.getRootNode().getElementById(id) || document.getElementById(id); if (l) found = found.concat([...l.querySelectorAll('[role=option]')]); }
     if (!found.length) found = [...new Set([document, el.getRootNode()])].flatMap(root => [...root.querySelectorAll('[role=option]')]);
-    return found.filter(seen); };
+    return [...new Set(found)].filter(seen); }; // some name the same list twice
   const best = (options, names, exact) => { const wanted = names.map(norm);
     return options.find(o => wanted.indexOf(norm(o.innerText)) >= 0)
       || !exact && options.find(o => wanted.some(w => w.length > 3 && norm(o.innerText).indexOf(w) === 0)) || null; };
@@ -226,9 +227,20 @@ APPLY = r'''((plan) => {
   const other = (options, [agents, you]) => { const said = options.map(o => norm(o.innerText)), agent = s => new RegExp(agents).test(s);
     return said.some(agent) && !said.some(s => !agent(s) && new RegExp(you).test(s)) && options[said.indexOf('other')] || null; };
   // A list whose choices are not known before it opens: a list of states counts only when it plainly is one, and a request goes by its words.
+  // "Yes, I am submitting this for myself" is a Yes too, when it is the only one and says nothing more than that.
+  const longer = (options, step) => { const those = options.filter(o => norm(o.innerText).split(/[^a-z]/)[0] === norm(step.pick[0]));
+    return those.length === 1 && !new RegExp(step.longer).test(norm(those[0].innerText)) ? those[0] : null; };
   const fits = (options, step) => step.states && options.filter(o => step.states.indexOf(norm(o.innerText)) >= 0).length < 10 ? null
-    : best(options, step.pick, step.exact) || (step.like || []).reduce((hit, [want, never]) => hit || options.find(o => new RegExp(want).test(norm(o.innerText)) && !new RegExp(never).test(norm(o.innerText))) || null, null);
+    : best(options, step.pick, step.exact) || (step.longer ? longer(options, step) : null) || (step.like || []).reduce((hit, [want, never]) => hit || options.find(o => new RegExp(want).test(norm(o.innerText)) && !new RegExp(never).test(norm(o.innerText))) || null, null);
+  // A page may want the day first and say so only by marking your date of birth as wrong: write it another way until it does not.
+  const wrong = el => el.getAttribute('aria-invalid') === 'true' || /(?:^|[\s-])(?:has-error|is-invalid|ng-invalid)(?![\w-])/.test(el.className);
   return (async () => {
+    for (const [el, step] of dated) {
+      await sleep(300);
+      for (const date of wrong(el) ? step.dates.filter(d => d !== step.value).concat(step.value) : []) {
+        el.focus(); setValue(el, date); for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, {bubbles: true})); el.blur();
+        await sleep(300);
+        if (!wrong(el)) break; } }
     // Tick boxes drawn by the page, one at a time: such a page forgets the first of two clicks that come at once.
     for (const [el, step] of drawn) {
       await sleep(100);
@@ -292,6 +304,8 @@ ASKS_SELF = (r'\b(?:are you|is this|is the|was this)\b.{0,60}\byour ?self\b|^\W*
 ASKS_MORE = (r'\bif\b|\bnot\b|\baware\b|\bauthori[sz]ed to\b|\bemploye|\bcontact|\bresid|\bcitizen|\blocated\b|\bliv(?:e|es|ing)\b|\bage\b|\bolder\b|\bover\b|\bminor\b|\bchild'
              r'|\bgovernment|\breporting\b|\bcertify|\bswear|\bperjury')
 YES, NO = r'^\W*(?:yes|y|true)\b', r'^\W*(?:no|n|false)\b'
+# A longer Yes or No that says something else as well, about an agent or where you live.
+YES_BUT, NO_BUT = AGENT + '|' + ASKS_MORE, r'\bresid|\bcitizen|\blocated\b|\bliv(?:e|es|ing)\b|\bif\b'
 # One Yes / No question for each thing you can ask for. Your letters ask them to delete and to stop selling, so those two get
 # Yes, and the other two No. The question has to be the request itself: "Have you asked us to delete it before?" is not.
 ASKED_FOR = (r'^\W*(?:\d+\W+)?(?:(?:would you like|do you (?:want|wish)|are you (?:asking|requesting)|i(?: am|.m)? (?:want|would like|wish|request|requesting|asking)|please|request|right|exercise (?:my|your) right)\b\W*'
@@ -743,7 +757,7 @@ def plan(fields, profile, body, locked=()):
             if said or field['tag'] == 'combo' and re.search(ROLE, label.lower()) and not re.search(ASKS_MORE, label.lower()):
                 if not field['filled']:
                     words = [said.capitalize()] if said else SELF_WORDS
-                    steps.append({'i': field['i'], 'pick': words, 'type': words[0], 'label': label[:90], 'exact': True})
+                    steps.append({'i': field['i'], 'pick': words, 'type': words[0], 'label': label[:90], 'exact': True, **({'longer': YES_BUT if said == 'yes' else NO_BUT} if said else {})})
                 continue
             step = opened_list(field)
             if step is not None:
@@ -808,7 +822,7 @@ def plan(fields, profile, body, locked=()):
             body_box = field['i']
         if what == 'date of birth' and profile.get('birthday'):
             if not field['filled']:
-                steps.append({'i': field['i'], 'value': birthday_for(field, profile)})
+                steps.append({'i': field['i'], 'value': birthday_for(field, profile), **({} if kind == 'date' else {'dates': [person.birthday_as(profile, how) for how in ('dmy', 'mdy', 'iso')]})})
         elif what in values and values[what]:
             if not field['filled']:
                 steps.append({'i': field['i'], 'value': values[what]})
@@ -957,7 +971,7 @@ const plan = (all, V0, middle, locked) => { const fields = all.map(f => Object.a
     if (f.tag === 'combo' || f.combo) {
       const said = ownAnswer(label), l = label.toLowerCase();
       if (said || f.tag === 'combo' && has(R.role, l) && !has(R.asksMore, l)) { const words = said ? [said === 'yes' ? 'Yes' : 'No'] : R.selfWords;
-        if (!f.filled) steps.push({i: f.i, pick: words, type: words[0], label: label.slice(0, 90), exact: true}); continue; }
+        if (!f.filled) steps.push({i: f.i, pick: words, type: words[0], label: label.slice(0, 90), exact: true, ...(said ? {longer: said === 'yes' ? R.yesBut : R.noBut} : {})}); continue; }
       const step = openedList(f);
       if (step !== null) { if (step) { if (step.states) step.pick = N.region || []; steps.push(step); } continue; }
       const want = f.tag === 'combo' ? selectWants(f) : whatText(f);
@@ -981,7 +995,7 @@ const plan = (all, V0, middle, locked) => { const fields = all.map(f => Object.a
     const again = what === 'other email' && V[what] && f.filled && f.holds === V0['known email']; // your main address, from an earlier press or their own guess
     if (what === 'body') { if (bodyBox !== null) continue; bodyBox = f.i; }
     if (what === 'date of birth' && V.birth && V.birth.iso) { const l = (f.label + ' ' + f.name).toLowerCase();
-      if (!f.filled) steps.push({i: f.i, value: f.type === 'date' || has('yyyy-mm-dd', l) ? V.birth.iso : has('dd?[/.-]mm?', l) ? V.birth.dmy : has('mm?[/.-]dd?', l) ? V.birth.mdy : V[what]}); }
+      if (!f.filled) steps.push({i: f.i, value: f.type === 'date' || has('yyyy-mm-dd', l) ? V.birth.iso : has('dd?[/.-]mm?', l) ? V.birth.dmy : has('mm?[/.-]dd?', l) ? V.birth.mdy : V[what], ...(f.type === 'date' ? {} : {dates: [V.birth.dmy, V.birth.mdy, V.birth.iso]})}); }
     else if (Object.prototype.hasOwnProperty.call(V, what) && V[what]) { if (!f.filled || again) steps.push({i: f.i, value: V[what]}); }
     else if (what === 'body') steps.push({i: f.i, mark: true});
     else if (f.required && !f.filled) { left.push('It insists on ' + (what || '"' + label.slice(0, 60) + '"') + ', which your letter never gave them. Fill it in only if you are willing to.'); steps.push({i: f.i, mark: true}); }
@@ -1094,7 +1108,7 @@ run(matched);
 def bookmark_patterns():
     """The patterns plan() reads a form with, for the bookmark's copy of it."""
     return {'picked': PICKED, 'residentOf': RESIDENT_OF, 'whatAreYou': WHAT_ARE_YOU, 'youMaybe': YOU_MAYBE, 'asksMoreThanPlace': ASKS_MORE.replace(r'|\bresid', ''), 'note': formcheck.NOTE_ON_IT, 'asks': [list(pair) for pair in formcheck.ASKS], 'del': DELETE, 'optOut': OPT_OUT, 'requestType': REQUEST_TYPE,
-            'self': SELF, 'agent': AGENT, 'myBehalf': MY_BEHALF, 'consumer': CONSUMER, 'asksAgent': ASKS_AGENT, 'asksSelf': ASKS_SELF, 'asksMore': ASKS_MORE, 'yes': YES, 'no': NO,
+            'self': SELF, 'agent': AGENT, 'myBehalf': MY_BEHALF, 'consumer': CONSUMER, 'asksAgent': ASKS_AGENT, 'asksSelf': ASKS_SELF, 'asksMore': ASKS_MORE, 'yes': YES, 'no': NO, 'yesBut': YES_BUT, 'noBut': NO_BUT,
             'requests': REQUESTS, 'asksElse': ASKS_ELSE, 'notPlain': NOT_PLAIN, 'saysNo': SAYS_NO, 'selfWords': SELF_WORDS, 'role': ROLE, 'places': [name.lower() for name in REGIONS], 'who': WHO, 'freeText': FREE_TEXT, 'aLink': A_LINK, 'otherEmail': OTHER_EMAIL, 'emailToRemove': EMAIL_TO_REMOVE, 'oneMore': ONE_MORE, 'again': AGAIN, 'agentBox': AGENT_BOX, 'birth': BIRTH, 'birthParts': BIRTH_PARTS, 'months': person.MONTHS, 'attest': ATTEST, 'resident': RESIDENT, 'notForYou': NOT_FOR_YOU, 'notDelete': NOT_DELETE,
             'middle': MIDDLE, 'middleInitial': MIDDLE_INITIAL, 'lineTwo': LINE_TWO, 'nameWords': NAME_WORDS, 'first': FIRST, 'last': LAST, 'namePart': NAME_PART, 'company': COMPANY,
             'regions': region_words()}
