@@ -268,6 +268,10 @@ APPLY = r'''((plan) => {
         outline(el, '#f59e0b'); (came && step.open ? window.__fdbUnsure : window.__fdbMissed).push(step.label || 'a drop-down'); }
     }
     if (ticked.length) await sleep(200);
+    for (let again = 0; again < 2 * drawn.length; again++) { // a slow page still dropped one: tick it once more, by itself
+      const lost = drawn.find(([el, step]) => el.isConnected && on(el) !== step.check);
+      if (!lost) break;
+      lost[0].click(); await sleep(400); }
     for (const [el, step] of ticked) if (el.isConnected && on(el) !== step.check) { // the page took it back: say so, rather than show it as done
       el.__fdbSet = false; done--; outline(el, '#f59e0b');
       window.__fdbUnticked.push(((el.labels && el.labels[0] || {}).innerText || el.value || 'a box').trim().slice(0, 90)); }

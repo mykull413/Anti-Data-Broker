@@ -615,6 +615,19 @@ class BookmarkTest(FdbCase):
             console.log(JSON.stringify([done, empty.on, empty.clicks, ticked.on, ticked.clicks, window.__fdbUnticked])); })();"""
         self.assertEqual(json.loads(self.node(script)), [2, True, 1, True, 0, []])
 
+    def test_a_drawn_tick_the_page_dropped_is_ticked_again_and_one_that_never_stays_is_told(self):
+        script = """
+          global.window = {}; global.document = {querySelector: () => null}; global.getComputedStyle = () => ({opacity: '1'});
+          global.Event = class { constructor(type) { this.type = type; } };
+          const make = click => ({on: false, tagName: 'BUTTON', innerText: 'Delete', style: {}, isConnected: true, focus() {}, blur() {}, getBoundingClientRect: () => ({width: 9, height: 9}),
+            getAttribute(name) { return name === 'aria-checked' ? String(this.on) : null; }, click});
+          let drops = 1;
+          const first = make(function() { this.on = !this.on; }), second = make(function() { this.on = !this.on; if (drops-- > 0) first.on = false; }), never = make(function() {});
+          (async () => { const out = [];
+            for (const boxes of [[first, second], [never]]) { window.__fdb = boxes; const done = await (""" + formfill.APPLY.strip() + """)(boxes.map((_, i) => ({i, check: true}))); out.push([done, boxes.map(b => b.on), window.__fdbUnticked.length]); }
+            console.log(JSON.stringify(out)); })();"""
+        self.assertEqual(json.loads(self.node(script)), [[2, [True, True], 0], [0, [False], 1]])
+
     def test_the_bookmark_is_a_working_script(self):
         import urllib.parse
         self.person()
