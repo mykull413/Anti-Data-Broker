@@ -127,7 +127,7 @@ The second command shows the server's address.
 **2. Start the dashboard.** Run this on your own computer, as one line:
 
 ```sh
-ssh -t -L 8123:127.0.0.1:8123 you@your-server 'cd ~/Anti-Data-Broker && python3 anti_data_broker.py dashboard --port 8123 --no-browser'
+ssh -t -L 8123:127.0.0.1:8123 you@your-server "cd ~/Anti-Data-Broker && python3 anti_data_broker.py dashboard --port 8123 --no-browser"
 ```
 
 **3. Open the address it prints** in the browser on your own computer. It looks like this, with a different key each time:
@@ -193,6 +193,8 @@ python3 anti_data_broker.py schedule on
 
 ## Your email settings
 
+**The address that sends your letters can be a different one from the addresses you want deleted.** In the dashboard, under **Your info and Settings**, the sending address is **Sends from**. The addresses brokers may know you by go in **Other email addresses**. Each address has its own app password.
+
 This lists your addresses and how each is reached:
 
 ```sh
@@ -201,6 +203,8 @@ python3 anti_data_broker.py mailbox
 
 - `mailbox you@example.com` gives an address its password, or replaces it.
 - `mailbox you@example.com none` stops reading one of your other addresses.
+
+**If you change the sending address,** give the new one its app password with the command above. Replies to letters you already sent still go to the old address. To keep reading those, add it to your other email addresses and give it its password too.
 
 ### Your own mail server
 
@@ -212,7 +216,9 @@ When setup doesn't know your mail server, it asks for its name, and whether it n
 
 ### A settings file instead (optional)
 
-If you would rather keep the settings of the address that sends your letters in a file, as in f*ck data brokers, that works too. The names are the same. What is in the file goes before what setup saved.
+**You don't need this file.** Setup and the `mailbox` command save everything by themselves, and the program never makes the file for you.
+
+If you would rather keep the settings of the address that sends your letters in a file, as in f*ck data brokers, that works too. The names are the same. It has to be called `settings` and be in the `data` folder, not beside the program. What is in the file goes before what setup saved.
 
 ```sh
 install -m 600 /dev/null ~/Anti-Data-Broker/data/settings
@@ -237,7 +243,7 @@ The [common providers](../windows/README.md#app-password-or-thunderbird) need on
 | `FDB_IMAP_USER`, `FDB_IMAP_PASS` | A different sign-in for reading | The same as for sending |
 | `FDB_MAIL_CA_FILE` | Your server's certificate file (PEM), if you made it yourself | Only certificates Linux already trusts |
 
-The daily run reads this file by itself. In a terminal, load it first, once in every new window:
+The daily run reads this file by itself. In a terminal, load it first, once in every new window, also before you start the dashboard:
 
 ```sh
 . ~/Anti-Data-Broker/data/settings
@@ -266,7 +272,7 @@ cd ~/Anti-Data-Broker
 python3 anti_data_broker.py extension
 ```
 
-**2. Only over SSH: copy the folder to your own computer.** Run this there, with your own user name and server:
+**2. Only over SSH: copy the folder to your own computer.** The path the dashboard shows is on the server, so your browser can't open it. Run this on your own computer, with your own user name and server:
 
 ```sh
 cd ~
@@ -308,7 +314,7 @@ Run them in `~/Anti-Data-Broker`, each starting with `python3 anti_data_broker.p
 
 | What you see | What to do |
 |---|---|
-| `No app password` or a question for it | Save one: `python3 anti_data_broker.py mailbox you@example.com`. If you use a settings file, load it first |
+| `No app password` or a question for it | Save one: `python3 anti_data_broker.py mailbox you@example.com`. If you use a settings file, load it first. Passwords saved on Windows don't work here, so after copying your `data` folder from there, save each one again |
 | The password is refused | Use an app password, not your normal one |
 | `its certificate could not be checked` | Give setup the certificate file, and use the server name the certificate is for ([your own mail server](#your-own-mail-server)) |
 | `Another run of this tool is still working` | The daily run is busy. Try again in a few minutes |
