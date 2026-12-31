@@ -74,7 +74,7 @@ For headless servers, you can open the dashboard on another computers browser ov
 
 **The program, by itself:** updates the broker list and itself (If you have auto-updates turned on), sends the next letters (up to 40 a run unless you change it), reads new replies and sends answers and reminders.
 
-**You, when you feel like it:** open the dashboard and see if anything is waiting for you. Some of things need to be completed by you. 
+**You, when you feel like it:** open the dashboard and see if anything is waiting for you. Some things need to be completed by you. 
 
 **The 4 buttons that need your attention:**
 
