@@ -122,6 +122,33 @@ class MissedMailTests(FdbCase):
         self.other['log'].append('2026-12-20  Their reference: QW34ERTY78.')
         self.assertEqual(inbound.whose_number(self.state, self.state['requests'], 'about qw34erty78.'), self.moment['ref'])
 
+    def test_the_number_of_a_closed_request_keeps_its_mail_from_the_other_company(self):
+        records.log(self.other, 'Their reference: QW34ERTY78.')
+        self.other['state'] = 'done'
+        self.read('Your personal information has been deleted, as you asked in your privacy request.', 'privacy@' + 'moment.example', 'Privacy Request QW34ERTY78')
+        self.assertEqual((self.moment['state'], self.other['state']), ('sent', 'done'))
+
+    def confirmed_one(self):
+        self.submitted(self.moment)
+        records.log(self.moment, 'Their reference: QW34ERTY78.')
+        records.log(self.moment, 'You confirmed your email with them.')
+
+    def second_confirm(self, number):
+        text = 'Your Privacy Request. One more step is required before we can start working on your request. Please confirm your email by clicking on the button below. Your Request ID is %s.'
+        message = self.mail(text % number, '"Moment Data Privacy" <' + SERVICE + '>', 'Your Privacy Request', ago=0.1)
+        inbound.reading_context(self.state)
+        self.state['read'] = [message['Message-ID']]
+        inbound.place_message(self.state, message.as_bytes())
+        return self.moment['state']
+
+    def test_a_second_mail_to_confirm_with_a_number_of_its_own_is_shown(self):
+        self.confirmed_one()
+        self.assertEqual(self.second_confirm('ZX12CVBN34'), 'verify_email')
+
+    def test_the_one_you_confirmed_is_not_shown_again(self):
+        self.confirmed_one()
+        self.assertEqual(self.second_confirm('QW34ERTY78'), 'sent')
+
     def test_a_forged_mail_with_the_number_changes_nothing(self):
         records.log(self.other, 'Their reference: QW34ERTY78.')
         message = self.mail('Your personal information has been deleted.', 'privacy@' + 'moment.example', 'Privacy Request QW34ERTY78')

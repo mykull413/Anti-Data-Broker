@@ -165,7 +165,7 @@ def core_name(name):
 
 
 WEB_ENDING = re.compile(r' (?:com|net|org|io|ai|co)$')
-SECOND_RULES = 1  # counts up when mail passed over, and looked at twice already, is worth one more look
+SECOND_RULES = 2  # counts up when mail passed over, and looked at twice already, is worth one more look
 SECOND_LOOK = 21  # days back in which a form service's mail, passed over before the rules knew it, is read once more
 DESK_WORDS = {'the', 'team', 'privacy', 'data', 'protection', 'office', 'support', 'rights', 'requests', 'request', 'compliance', 'legal', 'from', 'at', 'noreply', 'reply', 'no'}
 
@@ -293,12 +293,10 @@ def signed_by_sister(name, writer, subject):
 
 
 def whose_number(state, sent, text):
-    """The open request a mail names by the broker's own number for it, or ''. Two companies may share one form and one desk: the
-    number tells their mail apart. Where both noted it, it belongs to the one that had it first."""
+    """The request a mail names by the broker's own number for it, open or closed, or ''. Two companies may share one form and one
+    desk: the number tells their mail apart. Where both noted it, it belongs to the one that had it first."""
     found = {}
     for ref, request in sent.items():
-        if closed(request):
-            continue
         for line in request.get('log', []):
             noted = re.match(r'(\d{4}-\d\d-\d\d)\s+Their reference: (\S+)\.$', line)
             if noted and len(noted[2]) >= 8 and re.search(r'\d', noted[2]) and re.search(r'[a-z]', noted[2], re.I) and re.search(r'(?<![\w-])' + re.escape(noted[2]) + r'(?![\w-])', text, re.I):
@@ -838,7 +836,7 @@ def identify(state, sent, ref, how, raw, fallback):
         if how in ('domain', 'service', 'form', 'shared', 'desk'):
             owner = whose_number(state, sent, full)
             if owner and owner != ref:
-                ref, how = owner, 'number'
+                ref, how = owner, 'closed' if sent[owner]['state'] in replies.SETTLED else 'number'
     return {'message': message, 'sender': sender, 'part': part, 'body': body, 'ident': ident, 'full': full, 'bounce': bounce, 'ref': ref, 'how': how}
 
 
@@ -1566,7 +1564,7 @@ def news_in(request, kind, text, arrived):
     number = replies.their_ref(text)
     if kind == 'click_link' and number and any(number in line for line in log):
         return False
-    if kind == 'click_link' and number and request.get('rounds'):  # each address has a link of its own: you followed another one
+    if kind == 'click_link' and number and (request.get('rounds') or any('Their reference: ' in line for line in log)):  # each address has a request and a link of its own: you followed another one
         return True
     since = r'You confirmed your email' if kind == 'click_link' else r'Reply: new_message|You read their message'
     return not any(line[:10] >= day and re.search(since, line) for line in log)
