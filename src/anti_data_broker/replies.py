@@ -419,7 +419,7 @@ NOT_YET = r'\b(?:once|when|after|until|as soon as|if)\b[^,.!?;]*'
 # "If you have any additional information to add, feel free to reply" invites more; it does not demand it.
 # "If additional information is needed, we will contact you" says it in the passive (issue 97).
 # Look ahead to the policy link. Only set aside the offer itself, so a request for details before the link still counts.
-IF_WE_NEED = r'\bif (?:[^,.!?;]{0,60}?\bor )?(?:we|they|our team) (?:reasonably )?(?:need|require)s?\b[^,.!?;]*|\bif (?:any )?(?:additional|more|further|other) (?:information|details|identifiers) (?:is|are) (?:needed|required|necessary)\b[^,.!?;]*|\bif you have (?:any )?(?:additional|more|further|other) (?:information|details|context)\b[^.!?;]{0,300}?\b(?:feel free|you (?:may|can)|(?:are|be) welcome)\b[^.!?;]*|\b(?:if you (?:need|require|want|would like|wish to (?:have|receive|obtain|know))|for) (?:any )?(?:additional|more|further) (?:information|details)\b(?=[^.!?;]{0,500}?\b(?:see|visit|refer|consult|click|go to|please (?:review|view|read))\b)'
+IF_WE_NEED = r'\bif (?:[^,.!?;]{0,60}?\bor )?(?:we|they|our team) (?:reasonably )?(?:need|require)s?\b[^,.!?;]*|\bif (?:any )?(?:additional|more|further|other) (?:information|details|identifiers) (?:or [\w-]+(?: [\w-]+)? )?(?:is|are) (?:needed|required|necessary)\b[^,.!?;]*|\bif you have (?:any )?(?:additional|more|further|other) (?:information|details|context)\b[^.!?;]{0,300}?\b(?:feel free|you (?:may|can)|(?:are|be) welcome)\b[^.!?;]*|\b(?:if you (?:need|require|want|would like|wish to (?:have|receive|obtain|know))|for) (?:any )?(?:additional|more|further) (?:information|details)\b(?=[^.!?;]{0,500}?\b(?:see|visit|refer|consult|click|go to|please (?:review|view|read))\b)'
 # ("Please review our policy" points to a page; "please provide your address so we can review your request" does not.)
 # ... and the same pointer the other way round: "please see our privacy policy for more information". Only where it ends
 # the sentence: "please see the attached form for further details and reply with your date of birth" still asks.
@@ -562,9 +562,11 @@ IF_WE_NEED += (r'|\b(?:if|should) you (?:nevertheless |still |do )?(?:have (?:an
                + r'(?=' + TO_GIVE + r'(?:(?!' + NEW_CLAUSE + r')[^.!?;]){0,300}?\b(?:further|additional|more|other|detailed|supporting) (?:details|information|evidence)\b)' + TO_THE_END
                + r'|\bif you (?:have |had )?(?:made|submitted|sent|are making) (?:a |an )?requests? (?:to (?:disclose|know|access|receive|obtain)|for (?:access|disclosure|a copy))\b' + TO_THE_END
                + r'|\b(?:in (?:some|certain|rare|limited) (?:cases|circumstances|instances)|where (?:necessary|needed|appropriate|required)|if (?:necessary|needed)|when (?:necessary|needed)|occasionally|sometimes),? '
-               r'(?:[\w-]+ ){0,2}?(?:may|might|could) (?:also )?(?:need|require|request|ask(?: you)? for)\b' + TO_THE_END)
+               r'(?:[\w-]+ ){0,5}?(?:may|might|could) (?:also )?(?:need|require|request|ask(?: you)? for)\b' + TO_THE_END)
 # "We may request additional information to verify your request" asks for nothing yet.
 IF_WE_NEED += r'|\bwe may (?:also |still )?(?:need|require|request|ask(?: you)? for) ' + MORE + r'\b' + TO_THE_END
+# A receipt that repeats your form, a question and your answer in it: "Providing more information helps us find you.: Provide additional information".
+IF_WE_NEED += r'|\bproviding (?:more|additional|further) information (?:helps|allows|enables) us\b[^.!?;:]*[.!?]? ?: ?provide (?:more|additional|further) information\b'
 # An optional marketing unsubscribe link is separate from the privacy request. Leave any actual confirmation intact.
 UNSUBSCRIBE_OPTION = (r'\bif you (?:only )?(?:wish|want) to unsubscribe from (?:our )?marketing e-?mails?,? '
                       r'you (?:may|can) (?:also )?use (?:this|the) (?:following )?link\b')
@@ -972,6 +974,18 @@ REST_LATER = r"\b(?:delet\w*|eras\w*)\b(?:[^.!?]|\.(?=\w)){0,300}?\b(?:will be|i
 CONFIRM_TO_COME = r"\b(?:receive|get|send you|sent you) (?:a |another )?(?:separate |second |follow-?up )?(?:e-?mail|message|link)\b[^.!?;]{0,40}\b(?:asking|to|that asks) (?:you )?(?:to )?(?:confirm|verify)\b"
 
 
+# "Your request was received. No further action is required on your part. This mailbox is not monitored, write to service@..." is
+# a receipt; where to write with questions moves nothing. Unless it sends requests somewhere else.
+NOTHING_LEFT = r"\bno (?:further|additional|other) action is (?:needed|required|necessary) (?:on your (?:part|end|side)|(?:from|by) you)\b"
+GOT_IT = r"\b(?:your request (?:was|has been) received|(?:we|i)(?: have|[\'’]ve)? received your (?:[\w-]+ )?request)\b"
+SENT_ELSEWHERE = (r"\b(?:send|direct|forward|submit|resubmit) (?:your|this|such|any|all)\b|\brequests?\b[^.!?]{0,40}?\b(?:should|must) be (?:directed|sent|forwarded|submitted|addressed|emailed) to\b"
+                  r"|\bno longer (?:monitored|used|in use|active)\b|\bnew (?:e-?mail )?address\b|\b(?:incorrect|wrong) (?:e-?mail )?(?:address|inbox|mailbox)\b|\bnot (?:processed|handled|accepted|actioned) (?:through|via|at|in|from)\b")
+# The opt-out alone is finished, and "if your details are located in our system, they will be moved to our opt-out list": both
+# answer you, and neither says that you are deleted.
+ANSWERED_IN_PART = (r"\byour request to opt[- ]?out\b[^.!?;]{0,120}?\bhas been (?:processed|completed)(?= *(?:[.!;]|$))"
+                    r"|\bif your (?:information|data|details|records?)\b[^.!?;]{0,140}?\b(?:located|found) in our (?:systems?|records|databases?|files),? (?:it|they) will be (?:moved|removed|deleted|erased|suppressed|added)\b")
+
+
 def plainly(found, flat, holds_nothing):
     """What a mail read as `found` says outright further on, or `found`. `holds_nothing`: the reply as the rule for "no
     record" reads it, None where something in it rules that out."""
@@ -979,6 +993,10 @@ def plainly(found, flat, holds_nothing):
         return 'wants_ad_id'
     if found in ('unclear', 'received', 'use_form') and holds_nothing is not None and re.search(NEVER_STORED, holds_nothing):
         return 'no_record'
+    if found == 'moved' and re.search(NOTHING_LEFT, flat) and re.search(GOT_IT, flat) and not re.search(SENT_ELSEWHERE, flat):
+        return 'received'
+    if found == 'unclear' and re.search(ANSWERED_IN_PART + '|' + WILL_HONOR, flat):
+        return 'received'
     if found == 'moved' and re.search(NO_REQUESTS_HERE, flat):
         return 'use_form'
     if found == 'unclear' and re.search(HERE_BY_FORM, flat):
@@ -1469,6 +1487,22 @@ def you_can_send(state, request, theirs):
     return tracker.can_send(state, {**request, 'asks': 'wants_' + '_'.join(asked)}) if asked else []
 
 
+# "We will honor your request for deletion."
+WILL_HONOR = r"\b(?:we|i)(?: will|[\'’]ll| are going to) (?:now )?(?:honou?r|fulfil?l|comply with|carry out|complete) (?:your|this|the) (?:[\w-]+ )?requests?\b(?! (?:if|once|when|after|as soon as|unless)\b)"
+
+
+def agrees(request, words):
+    """Whether they asked for a detail only you may send, and now say they will do it without."""
+    return request['state'] == 'message' and bool(request.get('asks')) and bool(re.search(WILL_HONOR, ' '.join(str(words).split()), re.I))
+
+
+def stop_asking(request):
+    records.log(request, 'They will do it without that detail.')
+    request['state'] = 'acknowledged'
+    for old in ('asks', 'before_message', 'message_link'):
+        request.pop(old, None)
+
+
 def take_reply(state, ref, text, links, to, at):
     profile = person.need_profile(state)
     if not str(text).strip():
@@ -1727,6 +1761,8 @@ def take_reply(state, ref, text, links, to, at):
     elif kind == 'received':
         if request['state'] == 'verify_email' and (at and request.get('verify_at') and at <= request['verify_at'] + SAME_MOMENT or re.search(CONFIRM_TO_COME, theirs, re.I)):
             result['meaning'] = 'A receipt that came with their mail to confirm. You still have to confirm: it is under "Confirmations" in the dashboard.'
+        elif agrees(request, theirs):
+            stop_asking(request)
         elif request['state'] in ('sent', 'verify_email'):  # after "confirm your email", "received" says it went through
             request['state'] = 'acknowledged'
             records.drop_confirm(request)

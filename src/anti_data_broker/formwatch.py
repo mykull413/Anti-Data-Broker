@@ -172,7 +172,7 @@ LEFT_ALONE = {
     'wants_ad_id': 'they ask for the advertising ID of your phone. Nothing was sent: decide under "Messages to Read" in the dashboard.',
     'wants_work': 'they ask where you work. Nothing was sent: decide under "Messages to Read" in the dashboard.',
     'log_in': 'they only delete it when you ask from inside your account with them. It is under "Messages to Read" in the dashboard.',
-    'received': 'they have your request but have not deleted anything yet, so it is waiting again.',
+    'received': 'they have your request but have not said that you are deleted yet.',
     'turned_away': 'they refuse to delete you because of the state you live in. It is marked "Refused to Delete", and nothing more is sent to them.',
     'new_message': 'they left a message in their portal. It is under "Messages to Read" in the dashboard.',
     'wants_details': 'they want more details about you. Look under "Messages to Read" in the dashboard; if it is not there, an answer that says no waits to be sent.',

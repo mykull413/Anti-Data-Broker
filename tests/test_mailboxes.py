@@ -411,7 +411,7 @@ class LookupMailboxTests(FdbCase):
         self.assertEqual(inbound.place_message(state, raw)['kind'], 'new_message')
         self.assertIsNone(inbound.place_message(state, raw))
         state = copy.deepcopy(self.state)
-        state['second_look'] = [keep.key('<p1@x>')]
+        state.update(second_look=[keep.key('<p1@x>')], second_rules=inbound.SECOND_RULES)
         self.assertIsNone(inbound.place_message(state, raw), 'only once')
         confirm = self.dated('noreply@m.' + 'onetrust.com', 'Your request', '<p>Formonly Broker: please confirm your email by clicking the button below.</p>', 'p2')
         self.state['read'] = ['<p2@x>']

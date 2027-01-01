@@ -99,10 +99,23 @@ def google_form(url):
     return found.group(1) if found else ''
 
 
+SITES_CUT = 300  # a registry cuts a longer list of websites off here, in the middle of a name
+
+
+def listed_sites(broker):
+    """The web addresses in a record that lists several ("www.acme.example; www.acmedata.example"). A name that was cut off is left out."""
+    said = str(broker.get('website') or '').strip()
+    parts = [part for part in re.split(r'[;,\s]+', said) if part]
+    if len(parts) < 2:
+        return []
+    sites = [addresses.web_address(part) for part in (parts[:-1] if len(said) >= SITES_CUT else parts)]
+    return [site for site in sites if re.search(r'\w\.[a-z]{2,}$', urllib.parse.urlsplit(site).hostname or '')]
+
+
 def their_domains(broker):
-    """The broker's own domains: its mail domain, the sites in its record and those the list adds ("domains"). A Google Form in its record does not make
+    """The broker's own domains: its mail domain, the sites in its record, all of them, and those the list adds ("domains"). A Google Form in its record does not make
     all of google.com theirs."""
-    sites = [addresses.web_address(broker.get(k)) for k in ('website', 'rights_url')]
+    sites = [addresses.web_address(broker.get(k)) for k in ('website', 'rights_url')] + listed_sites(broker)
     return ({registered_domain(addresses.email_domain(broker.get('email')))} | {registered_domain(urllib.parse.urlsplit(site).hostname or '') for site in sites if not GOOGLE_FORMS.match(site)} | set(broker.get('domains') or ())) - {''}
 
 

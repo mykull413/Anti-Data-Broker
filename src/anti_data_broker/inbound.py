@@ -107,7 +107,7 @@ DAEMONS = ('mailer-daemon', 'postmaster')
 # What a reply about a submitted form may say and still count without naming the request: a form gives brokers no
 # reference they quote back. A demand or a refusal without it is listed for you, as ever.
 FORM_KINDS = ('click_link', 'done', 'no_record', 'received', 'turned_away', 'new_message', 'each_email', 'log_in', 'wants_work', 'wants_ad_id')
-LEFT_RULES = 15  # counts up when read_left_alone_again learns more
+LEFT_RULES = 16  # counts up when read_left_alone_again learns more
 # What mail from the broker's own letter domain may plainly say and count without naming the request: many brokers
 # answer from a privacy desk that never quotes the letter. Only when no other open request shares that domain.
 # Not "use our form": a company that only handles data for its clients reads much the same, and is not saying that.
@@ -165,7 +165,8 @@ def core_name(name):
 
 
 WEB_ENDING = re.compile(r' (?:com|net|org|io|ai|co)$')
-SECOND_LOOK = 14  # days back in which a form service's mail, passed over before the rules knew it, is read once more
+SECOND_RULES = 1  # counts up when mail passed over, and looked at twice already, is worth one more look
+SECOND_LOOK = 21  # days back in which a form service's mail, passed over before the rules knew it, is read once more
 DESK_WORDS = {'the', 'team', 'privacy', 'data', 'protection', 'office', 'support', 'rights', 'requests', 'request', 'compliance', 'legal', 'from', 'at', 'noreply', 'reply', 'no'}
 
 
@@ -259,6 +260,8 @@ def named_request(state, sent, full, writer='', written='', subject=''):
     if not found:
         found = {ref for ref in open_refs if signed_as_site(state['brokers'][sent[ref]['broker']], writer)}
     if not found:
+        found = {ref for ref in open_refs if by_form(sent[ref]) and any(signed_by_sister(name, writer, subject) for name in sister_names(state, sent[ref]))}
+    if not found:
         found = {ref for ref in fresh_forms(state, sent) if signed_short(core_name(state['brokers'][sent[ref]['broker']]['name']), writer, formcheck.their_domains(state['brokers'][sent[ref]['broker']]))}
     # One company listed twice under two names (two state registries), both sent to one form: the mail names
     # only one of them, yet may be about either.
@@ -271,6 +274,37 @@ def named_request(state, sent, full, writer='', written='', subject=''):
     if told:
         return told
     return form_just_used(state, sent, found) or (named.pop() if len(named) == 1 else one_of_a_group(state, sent, named))
+
+
+def sister_names(state, request):
+    """The other names a broker goes by, as its own answers to your letter show: "kinfolk" when acme.example answered from kinfolk.example."""
+    own, found = formcheck.their_domains(state['brokers'][request['broker']]), set()
+    for saved in request.get('replies') or ():
+        domain = formcheck.registered_domain(addresses.plain_domain(addresses.sender(saved.get('from'))))
+        if saved.get('how') in ('subject', 'replied') and domain and domain not in own | SHARED_MAIL and not under_any(domain, (*formcheck.FORM_HOSTS, *formcheck.HELPDESKS)):
+            found.add(company_name(domain))
+    return {name for name in found if len(name) >= 3 and name not in DESK_WORDS}
+
+
+def signed_by_sister(name, writer, subject):
+    """Whether a form service's mail is signed with that name, or is about a request to it ("Please confirm your request to Kinfolk")."""
+    return ([w for w in core_name(writer).split() if w not in DESK_WORDS] == [name]
+            or bool(re.search(r'\b(?:requests? (?:to|with|at)|from|on behalf of) (?:the )?' + re.escape(name) + r'(?![\w-]|\.\w)', str(subject), re.I)))
+
+
+def whose_number(state, sent, text):
+    """The open request a mail names by the broker's own number for it, or ''. Two companies may share one form and one desk: the
+    number tells their mail apart. Where both noted it, it belongs to the one that had it first."""
+    found = {}
+    for ref, request in sent.items():
+        if closed(request):
+            continue
+        for line in request.get('log', []):
+            noted = re.match(r'(\d{4}-\d\d-\d\d)\s+Their reference: (\S+)\.$', line)
+            if noted and len(noted[2]) >= 8 and re.search(r'\d', noted[2]) and re.search(r'[a-z]', noted[2], re.I) and re.search(r'(?<![\w-])' + re.escape(noted[2]) + r'(?![\w-])', text, re.I):
+                found[ref] = min(noted[1], found.get(ref, noted[1]))
+    first = [ref for ref, day in found.items() if day == min(found.values())]
+    return first[0] if len(first) == 1 else ''
 
 
 FORM_FRESH = 3 * clock.DAY
@@ -801,6 +835,10 @@ def identify(state, sent, ref, how, raw, fallback):
         carried = [r for r in sent if carries_sent_id(sent[r], full)]
         if len(carried) == 1 and (how != 'subject' or carried[0] == ref):
             ref, how = carried[0], 'replied'
+        if how in ('domain', 'service', 'form', 'shared', 'desk'):
+            owner = whose_number(state, sent, full)
+            if owner and owner != ref:
+                ref, how = owner, 'number'
     return {'message': message, 'sender': sender, 'part': part, 'body': body, 'ident': ident, 'full': full, 'bounce': bounce, 'ref': ref, 'how': how}
 
 
@@ -894,7 +932,7 @@ def read_left_alone_again(state):
         for saved in reversed(request.get('replies') or []):
             if saved.get('at', 0) <= request.get('set_at', 0):
                 break  # you set its status after that mail came
-            if saved.get('kind') not in ('unconfirmed', 'unclear', 'received', 'use_form', 'moved') or saved.get('at', 0) < clock.now() - 30 * clock.DAY:
+            if saved.get('kind') not in ('unconfirmed', 'unclear', 'received', 'use_form', 'moved', 'wants_details') or saved.get('at', 0) < clock.now() - 30 * clock.DAY:
                 continue
             try:
                 message = email.message_from_bytes(keep.path_of(state, request['ref'], saved['file']).read_bytes(), policy=email.policy.default)
@@ -903,12 +941,14 @@ def read_left_alone_again(state):
             except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
                 continue
             sender, words = addresses.sender(message['From']), replies.without_our_words(text, replies.our_letters(state, request))
-            theirs = any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL) or saved.get('how') in ('service', 'linked') and form_service(sender)
+            theirs = any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL) or saved.get('how') in ('service', 'linked') and form_service(sender) or vouched(state, request['ref'], sender)
             kind = replies.classify(words, state.get('learned', ()))
             each = kind == 'each_email' and not request.get('rounds')
+            if saved['kind'] == 'wants_details' and not (kind == 'received' and request['state'] == 'sent'):
+                continue
             if request['state'] == 'message' and not each:
                 continue  # you have their message to read as it is
-            if not each and saved['kind'] not in ('received', 'unclear', 'unconfirmed', 'moved') and (looked or 0) >= 3 or any(re.search(r'\bAnswer written|Form submitted|You (?:confirmed|marked|searched)', line) and line[:10] > clock.day(saved['at']) for line in request['log']):
+            if not each and saved['kind'] not in ('received', 'unclear', 'unconfirmed', 'moved', 'wants_details') and (looked or 0) >= 3 or any(re.search(r'\bAnswer written|Form submitted|You (?:confirmed|marked|searched)', line) and line[:10] > clock.day(saved['at']) for line in request['log']):
                 break  # they, or you, moved on since
             knows = (saved['kind'] == 'unclear' and kind in ('done', 'use_form', 'no_record', 'wants_details', 'wants_work', 'log_in')
                      or saved['kind'] in ('unclear', 'unconfirmed') and not by_form(request) and kind in ('wants_work', 'wants_ad_id')
@@ -916,6 +956,9 @@ def read_left_alone_again(state):
                      or saved['kind'] == 'unconfirmed' and by_form(request) and (kind in ('no_record', 'done', 'turned_away') or kind == 'new_message' and news_in(request, kind, words, saved['at']))
                      # An answer from their own domain that did not name your letter, once left alone and now read as an answer.
                      or saved['kind'] == 'unconfirmed' and request['state'] == 'sent' and not by_form(request) and saved.get('how') == 'domain' and kind in ('received', 'done', 'no_record') and bool(re.search(ABOUT_PRIVACY, words, re.I)))
+            # A receipt once taken for a demand, a new address or nothing at all: their request is waiting on them, not on you.
+            receipt = kind == 'received' and request['state'] in ('sent', 'acknowledged') and saved['kind'] in ('unconfirmed', 'unclear', 'moved', 'wants_details') and (saved.get('how') in ('replied', 'subject') or saved.get('how') in ('domain', 'service', 'linked') and bool(re.search(ABOUT_PRIVACY, words, re.I)))
+            knows = knows or receipt
             knows = knows or saved['kind'] in ('unconfirmed', 'unclear', 'received') and last_step(request, words)  # the link to the form that finishes it
             own_form = saved['kind'] == 'unconfirmed' and not by_form(request) and sends_to_own_form(request, broker, message, kind)
             asks = kind == 'click_link' and saved['kind'] == 'unconfirmed' and (re.search(replies.IDENTITY_LINK + '|' + replies.CONFIRM_HERE + '|' + replies.ACTION_VERIFY + '|' + replies.FINISH_CLICK, words, re.I) or replies.reply_word(words)[0] or by_form(request) and replies.verify_code(words)[0])
@@ -923,7 +966,7 @@ def read_left_alone_again(state):
             # A receipt, or a new address, that says something plainer further on. Only while nothing but receipts came after it.
             plainer = (saved['kind'] in ('received', 'moved') and (kind in ('done', 'no_record', 'use_form', 'wants_ad_id', 'wants_work', 'log_in') or kind == 'click_link' and bool(re.search(replies.CONFIRM_HERE, words, re.I)))
                        and all(r.get('kind') in ('received', 'unclear', 'unconfirmed') or twin and r.get('kind') == 'click_link' for r in request['replies'][request['replies'].index(saved) + 1:]))
-            theirs = theirs or plainer and saved.get('how') in ('replied', 'subject')  # it answered your own letter
+            theirs = theirs or (plainer or receipt) and saved.get('how') in ('replied', 'subject')  # it answered your own letter
             asks = asks or plainer and kind == 'click_link'
             if asks and any('You confirmed your email' in line and line[:10] >= clock.day(saved['at']) for line in request['log']):
                 continue  # you did since
@@ -985,7 +1028,7 @@ def find_confirms(state):
     return found
 
 
-PUT_RIGHT_RULES = 7  # counts up when put_right learns more
+PUT_RIGHT_RULES = 8  # counts up when put_right learns more
 
 
 def saved_mail(state, request, saved):
@@ -1057,6 +1100,20 @@ def last_demand(kept):
     return None
 
 
+def agreed_since(state, request):
+    """Whether they asked for a detail only you may send, and a later mail of theirs, kept as a receipt, says they will do it without."""
+    kept = sorted(request.get('replies') or (), key=lambda r: r.get('at', 0))
+    asked = max((r.get('at', 0) for r in kept if r.get('kind') == request.get('asks')), default=None)
+    if asked is None:
+        return False
+    for saved in kept:
+        if saved.get('kind') == 'received' and saved.get('at', 0) > max(asked, request.get('set_at') or 0):
+            text = saved_mail(state, request, saved)[1]
+            if replies.agrees(request, replies.without_our_words(text, replies.our_letters(state, request))):
+                return True
+    return False
+
+
 def put_right(state):
     """Requests moved on by a reply that did not say so, looked at once for each set of rules: a receipt that came along with their mail to
     confirm took it off your list; an opt-out that leaves the deletion for later closed the request; a question about where
@@ -1069,6 +1126,10 @@ def put_right(state):
         if request.get('put_right') == PUT_RIGHT_RULES or request['state'] not in ('acknowledged', 'done', 'no_record', 'answered', 'refused', 'message') or not kept or request['broker'] in state.get('skip', []) or request.get('rounds'):
             continue
         request['put_right'] = PUT_RIGHT_RULES
+        if agreed_since(state, request):
+            replies.stop_asking(request)
+            found.append({'broker': state['brokers'][request['broker']]['name'], 'kind': 'received'})
+            continue
         now, last = request['state'], max(kept, key=lambda r: r.get('at', 0))
         if now == 'acknowledged':  # their mail to confirm, with nothing after it but receipts of the same moment
             asked = [r for r in kept if r['kind'] == 'click_link']
@@ -1233,7 +1294,8 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
             return None
         state['second_look'] = state.get('second_look', [])[-HELD:] + [keep.key(ident)]
         words = words_of(message, part, body)
-        if not ref or not news_in(sent[ref], replies.classify(words, state.get('learned', ())), words, arrived):
+        reads = replies.classify(words, state.get('learned', ()))
+        if not ref or not news_in(sent[ref], reads, words, arrived) and not missed_answer(sent[ref], reads, words, arrived):
             return None
     note['ident'] = ident
     seen.add(ident)  # downloaded once, read once: a bounce of other mail, or of an old address, is not fetched again
@@ -1309,7 +1371,7 @@ def judge_message(state, profile, sent, mine, seen, ref, how, raw, fallback, loo
     theirs = theirs or how == 'subject' and any(under(addresses.plain_domain(sender), d) for d in formcheck.their_domains(broker) if d not in SHARED_MAIL)
     # A reply to the very letter you sent, carrying the ID it went out with, which only those it reached know: from
     # whoever answers for the broker (a parent company, an outside privacy desk). Checked above that it is not forged.
-    theirs = theirs or how in ('replied', 'linked', 'yours')
+    theirs = theirs or how in ('replied', 'linked', 'yours', 'number')
     # A sender you said is theirs, on the dashboard ("It's theirs"): a parent company's domain, say.
     theirs = (theirs or vouched(state, ref, sender)) and how != 'desk'  # a help desk of several, and the mail names none of them
     if bounce or addresses.plain_domain(sender) and theirs:
@@ -1442,6 +1504,8 @@ def reading_context(state):
     open request, the letters' own Message-IDs, and the mail already read."""
     profile = person.need_profile(state)
     keep.start(state)
+    if state.get('second_rules') != SECOND_RULES:
+        state['second_rules'], state['second_look'] = SECOND_RULES, []
     mine = {address.lower() for address in person.own_emails(profile)}
     sent = {ref: r for ref, r in state['requests'].items() if r['sent_at'] and r['state'] != 'draft'}
     domains = {}
@@ -1506,6 +1570,14 @@ def news_in(request, kind, text, arrived):
         return True
     since = r'You confirmed your email' if kind == 'click_link' else r'Reply: new_message|You read their message'
     return not any(line[:10] >= day and re.search(since, line) for line in log)
+
+
+def missed_answer(request, kind, text, arrived):
+    """Whether mail looked at twice is a receipt, or word that it is done, which a request still waiting for its first answer
+    never got. Its number, where it has one, is not in the log."""
+    number = replies.their_ref(text)
+    return (kind in ('received', 'done', 'no_record') and request['state'] == 'sent' and not request.get('rounds') and arrived > max(request.get('sent_at') or 0, request.get('set_at') or 0)
+            and not (number and any(number in line for line in request.get('log', []))))
 
 
 def choose(ctx, head, arrived, quotes_ref, lookup):
