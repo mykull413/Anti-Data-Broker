@@ -454,6 +454,7 @@ STATE_NOTES = {
     'answered': 'They made an excuse, such as asking for ID, and the tool answered it. Waiting for them again.',
     'answer_waiting': 'The tool wrote an answer to their reply. It goes out with the next send.',
     'refused': 'They refused even after the tool answered back. A final notice gives them 7 days; after that they move to Refused to Delete.',
+    'opted_out': 'They refuse to delete you, but they say they opted you out: your data should no longer be sold or shared, though they keep it. The program sends them nothing more and waits for nothing. To try them again, such as after a new law in your state, press Manage.',
     'wont_delete': 'They refuse to delete you: because of the state you live in, or by refusing twice and letting the final notice run out. You can complain about them: open Filing a Complaint, above the list, to see how. The program sends them nothing more and waits for nothing. To try them again, press Manage.',
     'bounced': 'The email to them bounced, so the address no longer works. The next inbox check looks on their website for another address or a form, so there is nothing for you to do yet.',
     'unreachable': 'No known address or form of theirs works, so there is nothing for you to do. Their website is looked at again each month.',
@@ -496,7 +497,7 @@ def status_words(row):
     key = 'late' if row['overdue'] else 'form_waiting' if row['form_waiting'] else row['state']
     over, count = row.get('emails_done') or (0, 0)
     more = '' if count < 2 else ' (' + row['place'] + ')' if row['place'] and row['state'] in ('form', 'verify_email', 'message') else ' (' + str(over) + ' of ' + str(count) + ' emails done)' if row['state'] in ('sent', 'acknowledged', 'answered') else ''
-    return STATUS_WORDS.get(key, row['words']) + REACH_WORDS.get(reach(row), '') + (ASK_WORDS.get(row.get('asks')) or (' (log in to delete)' if row.get('log_in') else '')) + more
+    return STATUS_WORDS.get(key, row['words']) + REACH_WORDS.get(reach(row), '') + (ASK_WORDS.get(row.get('asks')) or (' (log in to delete)' if row.get('log_in') else ' (Opt-out Only)' if row.get('opted_out') else '')) + more
 
 
 def state_note(row):
@@ -514,6 +515,8 @@ def state_note(row):
         return 'They ask for ' + records.ASKS[row['asks']] + '. The program never sends it by itself: it would tell them something new about you. Decide in the Message Tool: send it, answer them yourself, or say no.'
     if row.get('log_in'):
         return 'They only delete it when you ask from inside your account with them. The Message Tool opens their website: log in, ask there, then press what they said.'
+    if row['opted_out']:
+        return STATE_NOTES['opted_out']
     if row['silent']:
         return STATE_NOTES['silent']
     return STATE_NOTES['reminded' if row['reminded'] else 'late'] if row['overdue'] else STATE_NOTES['form_waiting'] if row['form_waiting'] else STATE_NOTES.get(row['state'], '')
@@ -677,7 +680,7 @@ def snapshot():
                      'emails': [[r['email'], tracker.STATE_WORDS.get(r['state'], r['state'])] for r in request.get('rounds') or [] if not r.get('extra')],
                      'sent': clock.day(request['sent_at']) if request.get('sent_at') else '', 'due': clock.day(request['due_at']) if request.get('due_at') else '',
                      'overdue': bool(request['state'] in ('sent', 'acknowledged', 'answered') and request.get('due_at') and request['due_at'] < now),
-                     'reminded': bool(request.get('reminded')), 'silent': records.silent(request),
+                     'reminded': bool(request.get('reminded')), 'silent': records.silent(request), 'opted_out': request['state'] == 'wont_delete' and bool((request.get('before_refusal') or {}).get('opted_out')),
                      'asks': request.get('asks', '') if request['state'] == 'message' else '', 'log_in': bool(request.get('log_in')) and request['state'] == 'message',
                      'theirs': request.get('their_ref', ''), 'to': broker.get('email', ''), 'queued': queued.get(request['ref'], []),
                      'form': formcheck.request_form(state, request) if waiting_form else '', 'form_waiting': waiting_form,
@@ -1487,7 +1490,7 @@ function queue(){
   box.append(chips);
 }
 const SAID=[['done','They deleted my data','their message says your data is deleted? This closes the request.'],['no_record','They have nothing on me','their message says they hold nothing on you? This closes the request.'],
-  ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it',''],['each','They want one form per email','fill in their form once for each of your email addresses? They come up in Forms, one at a time.'],['closed','They closed it, ask again','start over? Their form goes back in Forms, or your letter is written again if you wrote to them by email.']];
+  ['refuses','They refuse','their message says they will not delete you? Nothing more is sent to them.'],['optedout','They refuse, but opted me out','their message says they will not delete you, but that they opted you out? Nothing more is sent to them.'],['answered','They asked me something, and I answered',''],['waiting','Still working on it',''],['each','They want one form per email','fill in their form once for each of your email addresses? They come up in Forms, one at a time.'],['closed','They closed it, ask again','start over? Their form goes back in Forms, or your letter is written again if you wrote to them by email.']];
 const ASKED=[['no','Tell Them No','write a letter that says no? It asks them to search with the details they already have, or to say they hold nothing on you.'],['send','',''],['answered','I Answered Them',''],
   ['no_record','They Have Nothing on Me','close this as holding nothing on you?'],['refuses','They Refuse','they will not go on without it? This marks them as Refused to Delete, and nothing more is sent to them.']];
 function messages(){

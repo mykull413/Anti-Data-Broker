@@ -380,6 +380,16 @@ def turned_away(text):
                for said in sentences)
 
 
+# "We have processed your opt-out request", in a mail that refuses the deletion. Not "where the law requires it, we have".
+OPTED_OUT = (r"\bwe(?: have|['’]ve)? (?:also |already |now )?(?:processed|honou?red|completed|fulfilled|actioned) your (?:request to )?opt(?:[- ]?out| out)\b|\byour (?:request to )?opt[- ]?out(?: request)? (?:has been|was|is) (?:now )?(?:processed|honou?red|completed|fulfilled|resolved|complete)\b"
+             r"|\b(?:we(?: have|['’]ve)? (?:now |already )?opted you out|you (?:have been|are|were) (?:now )?opted[- ]out)\b")
+
+
+def opted_out(text):
+    """Whether they say, without an if, that your opt-out is done."""
+    return any(re.search(OPTED_OUT, said) and not re.search(r'\b(?:if|where|unless|once|when|whether|not)\b', said) for said in re.split(r'(?<=[.!?;])\s+', ' '.join(str(text).lower().split())))
+
+
 MEANING = {
     'each_email': 'They want a separate request for each of your email addresses.',
     'new_message': 'They left a message about your request in their own portal, and the email does not say what it is. Open it from the dashboard ("Messages to Read"), then press what it said.',
@@ -1788,7 +1798,7 @@ def take_reply(state, ref, text, links, to, at):
             records.log(request, 'They want you to log in to your account with them' + (' (' + to + ')' if to else '') + ' and ask there.')
     elif kind == 'turned_away':
         if request['state'] not in SETTLED:
-            tracker.refuses(state, ref)
+            tracker.refuses(state, ref, opted_out=opted_out(theirs))
     elif kind in ('done', 'no_record'):
         other = inbound.other_address(state, request, to, theirs) if request['state'] not in (*SETTLED, 'wont_delete') else None
         first = request['state'] not in (*SETTLED, 'wont_delete') or queued_partial  # a later one, or the answer to the extra letter, is never asked about

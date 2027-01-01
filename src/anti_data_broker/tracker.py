@@ -450,10 +450,10 @@ def not_listed(state, ref):
     return broker['name'] + ': closed as not holding you. Nothing more goes to them for it. If your listing turns up later, undo this from User log on the dashboard.'
 
 
-def refuses(state, ref, undo=False):
+def refuses(state, ref, undo=False, opted_out=False):
     """They will not delete you, such as a site that serves only states with a privacy law: the request is set aside for good.
     Nothing more is written to them, nothing waits for them and they are not asked again later. With `undo`, the request
-    goes back to where it was."""
+    goes back to where it was. `opted_out`: they did opt you out, which the dashboard shows next to the status."""
     request = state['requests'].get(str(ref or '').strip().lower())
     if not request:
         raise errors.Oops('No request with reference ' + str(ref) + '.')
@@ -471,9 +471,9 @@ def refuses(state, ref, undo=False):
     if request['state'] in ('done', 'no_record', 'wont_delete'):
         raise errors.Oops(name + ': this request is already closed (' + STATE_WORDS[request['state']] + ').')
     records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
-    request['before_refusal'] = {'state': request['state'], 'due_at': request['due_at']}
+    request['before_refusal'] = {'state': request['state'], 'due_at': request['due_at'], **({'opted_out': True} if opted_out else {})}
     request.update(state='wont_delete', due_at=0)
-    records.log(request, 'They refuse to delete you: nothing more is sent to them.')
+    records.log(request, 'They refuse to delete you' + (', but they opted you out' if opted_out else '') + ': nothing more is sent to them.')
     return name + ': marked as refusing to delete you. Nothing more goes to them, and nothing waits for them. To try them again later, press Manage.'
 
 
@@ -732,7 +732,7 @@ def page_deleted(state, ref):
     return after_round(request, state['brokers'][request['broker']]['name'] + ': recorded, their page says your data is deleted.')
 
 
-MESSAGE_SAID = {'done': 'your data is deleted', 'no_record': 'they hold nothing on you', 'refuses': 'they refuse to delete you',
+MESSAGE_SAID = {'done': 'your data is deleted', 'no_record': 'they hold nothing on you', 'refuses': 'they refuse to delete you', 'optedout': 'they refuse to delete you, but they opted you out',
                 'answered': 'they asked you something, and you answered', 'waiting': 'they are still working on it', 'closed': 'they closed the request, and you ask again',
                 'each': 'they want one form for each email address', 'no': 'they ask for something you will not give them',
                 'send': 'they ask for a detail you saved, and you send it'}
@@ -798,8 +798,8 @@ def message_read(state, ref, said):
         request['state'] = said
         return after_round(request, name + ': recorded, ' + MESSAGE_SAID[said] + '.')
     request['state'] = 'acknowledged' if said == 'waiting' and before != 'verify_email' else before if before in ('acknowledged', 'answered', 'verify_email', 'refused') else 'sent'
-    if said == 'refuses':
-        return refuses(state, ref)
+    if said in ('refuses', 'optedout'):
+        return refuses(state, ref, opted_out=said == 'optedout')
     request['sent_at'] = request['sent_at'] or clock.now()
     if request['state'] != 'refused':
         request['due_at'] = max(request['due_at'] or 0, clock.now() + SILENCE_DAYS * clock.DAY)  # they are talking to you: not late yet

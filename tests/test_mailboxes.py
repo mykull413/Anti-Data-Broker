@@ -252,6 +252,17 @@ class LookupMailboxTests(FdbCase):
         self.comment('4')
         self.assertEqual(self.request['state'], 'wont_delete', 'you marked them')
 
+    def test_a_refusal_that_opted_you_out_says_so_until_you_try_them_again(self):
+        self.comment('1')
+        tracker.message_read(self.state, self.request['ref'], 'optedout')
+        storage.save(self.state)
+        shown = lambda: [(r['status'], r['note'] == dashboard.STATE_NOTES['opted_out']) for r in dashboard.snapshot()['requests'] if r['ref'] == self.request['ref']]
+        self.assertEqual((self.request['state'], shown()), ('wont_delete', [('Refused to Delete (Opt-out Only)', True)]))
+        tracker.refuses(self.state, self.request['ref'], undo=True)
+        tracker.refuses(self.state, self.request['ref'])
+        storage.save(self.state)
+        self.assertEqual(shown(), [('Refused to Delete', False)], 'this time they refused it all')
+
     CODE = ('<p>Here is your way in to the Formonly Broker portal, to see your privacy request. It works for 15 minutes.</p>'
             '<p>Access code: %s</p>')
 

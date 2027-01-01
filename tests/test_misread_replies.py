@@ -388,7 +388,12 @@ class MisreadReplyTests(FdbCase):
         self.saved(NOT_YOUR_STATE, 'done', '<s1@x>', self.now)
         self.request['state'] = 'done'
         self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': 'turned_away'}])
-        self.assertEqual(self.request['state'], 'wont_delete')
+        self.assertEqual((self.request['state'], self.request['before_refusal'].get('opted_out')), ('wont_delete', True))
+
+    def test_an_opt_out_counts_only_when_they_say_it_is_done(self):
+        for said, text in ((True, NOT_YOUR_STATE), (True, 'Your opt-out request has been processed.'), (True, 'You have been opted out.'), (False, 'If you ask by our form, your opt-out request is processed.'),
+                           (False, 'Where the law requires it, we have processed your opt-out request.'), (False, 'We have not processed your opt-out.'), (False, 'We cannot process the request.')):
+            self.assertEqual(replies.opted_out(text), said, text)
 
     def test_put_right_a_request_closed_by_mistake(self):
         for text, kind, state in ((AUTO_FORM, 'use_form', 'form'), (US_FORM, 'use_form', 'form'), (AD_ID_PORTAL, 'wants_ad_id', 'message')):
