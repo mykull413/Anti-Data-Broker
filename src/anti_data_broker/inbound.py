@@ -190,12 +190,18 @@ def squeezed(name, legal=True):
     return re.sub(r'[^a-z0-9]', '', str(name).lower() if legal else core_name(name))
 
 
+# The line a form service puts under each mail names the company whose form you filled in; the signature may be the desk of its sister.
+SENT_FROM = r'\bthis e-?mail was sent (?:from|by|on behalf of) ([^.!?;|]{3,80})'
+
+
 def told_apart(state, sent, found, subject, writer, full):
-    """Of several requests whose brokers a mail names: the one named in its subject or signature, or else the one named in
-    full, "Inc." and all. A short name ("Field Partners") is often only a phrase, or a company whose pixel is in the mail."""
+    """Of several requests whose brokers a mail names: the one whose form it says it was sent from, or else the one named in its
+    subject or signature, or else the one named in full, "Inc." and all. A short name ("Field Partners") is often only a phrase, or a company whose pixel is in the mail."""
     names = {ref: str(state['brokers'][sent[ref]['broker']]['name']) for ref in found}
     head = (str(subject) + ' ' + str(writer)).lower()
-    for told in ({ref for ref, name in names.items() if names_it(core_name(name), head, writer)},
+    foot = ' '.join(re.findall(SENT_FROM, ' '.join(re.sub(r'<[^>]*>', ' ', full).split())))
+    for told in ({ref for ref, name in names.items() if foot and names_it(core_name(name), foot, '')},
+                 {ref for ref, name in names.items() if names_it(core_name(name), head, writer)},
                  {ref for ref, name in names.items() if squeezed(name) != squeezed(name, legal=False) and re.search(r'(?<![a-z0-9])' + r'[^a-z0-9]{1,3}'.join(map(re.escape, re.findall(r'[a-z0-9]+', name.lower()))) + r'(?![a-z0-9])', full)}):
         if len(told) == 1:
             return told.pop()

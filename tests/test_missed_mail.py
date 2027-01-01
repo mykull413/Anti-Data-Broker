@@ -149,6 +149,13 @@ class MissedMailTests(FdbCase):
         self.confirmed_one()
         self.assertEqual(self.second_confirm('QW34ERTY78'), 'sent')
 
+    def test_the_company_whose_form_sent_it_counts_before_the_desk_that_signed(self):
+        for company, states in (('Harbor Partners', ('sent', 'verify_email')), ('Moment Data', ('verify_email', 'sent'))):
+            self.moment['state'] = self.other['state'] = 'sent'
+            self.read('Please confirm your email by clicking on the button below. Contact the privacy team of Moment Data. This email was sent from ' + company,
+                      '"Moment Data Privacy Team" <' + SERVICE + '>', 'Your Privacy Request')
+            self.assertEqual((self.moment['state'], self.other['state']), states, company)
+
     def test_a_forged_mail_with_the_number_changes_nothing(self):
         records.log(self.other, 'Their reference: QW34ERTY78.')
         message = self.mail('Your personal information has been deleted.', 'privacy@' + 'moment.example', 'Privacy Request QW34ERTY78')
