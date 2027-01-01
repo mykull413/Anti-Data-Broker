@@ -362,9 +362,17 @@ NO_LAW_THERE = r"\b(?:lives?|resides?|(?:is|are) (?:located|a resident)) (?:in|o
 SO_THEN = r"^\W*(?:because of (?:this|that)|as a result|for (?:this|that) reason|therefore|consequently|accordingly|thus|so)\b"
 
 
+# "Residents of certain states have the right to deletion. You are a resident of Kansas, which is not one of those states."
+NOT_ONE_OF_THEM = (r"\byou (?:currently )?(?:are (?:currently )?a resident of|(?:live|reside|are located) in) (?:the state of )?[a-z][a-z .]{2,30}?,? (?:which|and (?:it|that)) (?:is not|isn['’]t) "
+                   r"(?:currently )?(?:one of|among|on the list of) (?:those|these|the|such) (?:[\w-]+ ){0,2}?(?:states|jurisdictions)\b")
+RIGHT_TO_DELETE = r"\b(?:rights?|laws?)\b[^.!?;]{0,200}?\b(?:delet|eras)\w*|\b(?:delet|eras)\w*[^.!?;]{0,200}?\b(?:rights?|laws?)\b"
+
+
 def turned_away(text):
     """Whether they refuse because of the state you live in."""
     sentences = re.split(r'(?<=[.!?;])\s+', ' '.join(str(text).lower().split()))
+    if any(re.search(NOT_ONE_OF_THEM, said) and not re.search(NOT_SETTLED, said) for said in sentences) and any(re.search(RIGHT_TO_DELETE, said) for said in sentences):
+        return True
     if any(re.search(NO_LAW_THERE, first) and re.search(THE_REASON, first) and not re.search(NOT_SETTLED, first) and not re.search(r'\b(?:anyone|people|individuals|consumers|those) (?:who|that)\b', first)
            and re.search(SO_THEN, then) and re.search(NOT_ACTED, then) and not re.search(NOT_SETTLED, then) for first, then in zip(sentences, sentences[1:])):
         return True
@@ -986,6 +994,41 @@ ANSWERED_IN_PART = (r"\byour request to opt[- ]?out\b[^.!?;]{0,120}?\bhas been (
                     r"|\bif your (?:information|data|details|records?)\b[^.!?;]{0,140}?\b(?:located|found) in our (?:systems?|records|databases?|files),? (?:it|they) will be (?:moved|removed|deleted|erased|suppressed|added)\b")
 
 
+# "Your request is complete", and then something that says otherwise. Each was read as a deletion, which closes the request.
+DELETED_IT = (r"\b(?:we|i)(?: have|[\'’]ve)? (?:(?!not\b|never\b)[\w-]+,? ){0,3}?(?:deleted|erased|removed) (?:all |any |of |the )*(?:your|you)\b"
+              r"|\byour (?:personal )?(?:information|data|details|records?|profile)\b(?: [\w-]+){0,4}? (?:has|have|was|were) (?:now |been |already |successfully |permanently ){0,3}(?:deleted|erased|removed)\b")
+IF_SO = r"\b(?:if|believe|think|unless|should you|whether)\b"
+LEFT_A_COMMENT = r"\b(?:left|added|posted) (?:you )?(?:a|an) (?:[\w-]+ )?(?:comment|message|note|reply)\b|\bview your (?:completed )?request and the (?:comment|message|note)\b"
+VIEW_IT = r"\bto (?:view|see|access) your completed (?:privacy )?request\b"
+NOT_THE_DELETION = r"\brequest type: ?(?:access|know|correct)\w*|\byour (?:access|correction|(?:identity )?verification|identity verification) request (?:\([^)]{0,60}\) )?has been completed\b"
+OUTCOME_NO = (r"\b(?:result|outcome|status|resolution|decision)(?: of your request)?(?: is| was)?:? ?(?:denied|rejected|declined|refused|failed|unsuccessful)\b|\bdeletion (?:has )?failed\b|\bno action (?:was|has been) taken\b"
+              r"|\brequest (?:was|has been) (?:closed|denied|rejected|declined) (?:as|because|since)\b[^.!?;]{0,80}\b(?:not|never|no)\b")
+NOT_VERIFIED = r"\b(?:(?:could|were|was|are|can) ?(?:not|n[\'’]t)(?: able to)?|cannot|unable to) (?:verify|confirm|authenticate|validate) your identity\b"
+TAKEN_BACK = r"\b(?:that|this|it|which|our (?:earlier |previous |last )?(?:e-?mail|message|notice)) (?:was|has been) sent (?:to you )?(?:in error|by mistake)\b"
+ONLY_PART = r"\b(?:completed|processed|fulfilled) (?:your|the|this) (?:[\w-]+ ){0,3}?request (?:only )?(?:in part|partially|partly)\b|\b(?:partially|partly) (?:completed|processed|fulfilled) (?:your|the|this)\b|\brequest (?:was|has been) (?:only )?(?:partially|partly) (?:completed|processed|fulfilled)\b"
+STILL_SHOWN = r"\b(?:listing|profile|page|record|information|data)\b[^.!?;]{0,80}?\b(?:remains?|stays?|(?:is|are) still) (?:online|listed|visible|published|public)\b"
+YOU_SAY_SO = r"\byou (?:state|say|claim|wrote|said|mention)(?:ed)? that (?:we|i)\b"
+STILL_TO_COME = r"\b(?:we (?:will|[\'’]ll) (?:delete|erase|remove) your (?:personal )?(?:data|information|details|records)|(?:the|your) (?:deletion|removal) (?:will|may|can) take)\b[^.!?;]{0,60}?\b\d+ (?:[\w-]+ )?(?:days|weeks|months)\b"
+ONE_MORE_PRESS = r"\b(?:press|click|select|choose)(?: on)? (?:the )?\W?confirm\b"
+
+
+def not_deleted_after_all(flat):
+    """What a mail read as a deletion is when something else in it says that it is none, or 'done'."""
+    sentences = re.split(r'(?<=[.!?;])\s+', flat)
+    says = lambda pattern: any(re.search(pattern, said) and not re.search(IF_SO, said) for said in sentences)
+    if says(ONLY_PART) or says(TAKEN_BACK) or says(OUTCOME_NO) or says(YOU_SAY_SO):
+        return 'new_message' if re.search(VIEW_IT, flat) else 'unclear'
+    if re.search(DELETED_IT, flat):
+        return 'done'
+    if turned_away(flat):
+        return 'turned_away'
+    if re.search(VIEW_IT, flat) and (says(LEFT_A_COMMENT) or says(NOT_VERIFIED) or says(NOT_THE_DELETION) or says(STILL_TO_COME) or says(ONE_MORE_PRESS)):
+        return 'new_message'  # the real answer is behind the link
+    if says(NOT_VERIFIED) or says(STILL_SHOWN):
+        return 'unclear'
+    return 'received' if says(STILL_TO_COME) else 'done'
+
+
 def plainly(found, flat, holds_nothing):
     """What a mail read as `found` says outright further on, or `found`. `holds_nothing`: the reply as the rule for "no
     record" reads it, None where something in it rules that out."""
@@ -1039,6 +1082,9 @@ def classify(text, learned=(), *, letter='', company=''):
             said[kind] = None if kind in NOT_IF and re.search(NOT_IF[kind], checked) else set_aside(kind, flat) if kind in SET_ASIDE else flat
         return said[kind]
     def built_in():
+        found = by_rules()
+        return not_deleted_after_all(flat) if found == 'done' else found
+    def by_rules():
         found = first_rule()
         if found == 'wants_details' and form_first(flat):
             found = 'use_form'

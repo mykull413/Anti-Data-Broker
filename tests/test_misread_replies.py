@@ -49,6 +49,9 @@ DO_NOT_POSSESS = ('After a thorough search, we have determined that we do not cu
 NOT_VIA_MAIL = ('Thank you for your request. However, we do not process data requests via email. Please navigate to https://moment.example/data-rights/ to submit your request. '
                 'Please do not reply, as this address is not monitored. Thank you, ' + 'support@' + 'moment.example')
 
+NOT_YOUR_STATE = ('We handle deletion requests where state law gives you the right to delete information. Residents of certain states have these rights under their privacy laws: deletion, access and appeal. '
+                  'Going by your request, you are a resident of Kansas, which is not one of those states. However, we take opt-outs from every state. We have processed your opt-out request and keep your details on a suppression list.')
+
 
 class MisreadReplyTests(FdbCase):
     def setUp(self):
@@ -361,6 +364,31 @@ class MisreadReplyTests(FdbCase):
                 'refused': ('This is not a refusal of your request, but we cannot process it.', 'This is not a denial. We decline your request.')}.items():
             for text in texts:
                 self.assertEqual(replies.classify(text), kind, text)
+
+    def test_a_deletion_that_is_none_closes_nothing(self):
+        done, view = 'We completed your deletion request. ', 'Your privacy-related request (Request ID: ABCD1234EF) has been completed. To view your completed request in the privacy portal, click the following link. '
+        for kind, texts in {
+                'turned_away': (NOT_YOUR_STATE, 'We do not process deletion requests from your state, as it has no privacy law. Your opt-out request has been processed.'),
+                'new_message': (view.replace('completed. To', 'completed and our team left you a comment. To'), view + 'Resolution: Rejected.', 'Status: Denied. ' + view, 'Request type: Access. ' + view,
+                                view + 'We could not confirm your identity.', view + 'The deletion will take up to 45 days.', view + 'Then press "Confirm deletion" in the portal.'),
+                'unclear': ('We completed your deletion request in part.', done + 'The result: denied.', done + 'Your listing remains online.', done + 'Unfortunately we could not verify your identity.',
+                            'Our earlier email said we completed your deletion request. That was sent in error.', 'You state that we completed your deletion request. We will look into it.'),
+                'received': (done + 'We will delete your data within 45 days.',)}.items():
+            for text in texts:
+                self.assertEqual(replies.classify(text), kind, text)
+
+    def test_a_deletion_with_the_usual_small_print_still_closes_it(self):
+        for text in ('We completed your deletion request.', 'Your privacy-related request (Request ID: ABCD1234EF) has been completed. To view your completed request in the privacy portal, click the following link.',
+                     'We have deleted your data. If you have received this message in error, please notify us. If you believe it was sent in error, write to us.',
+                     'We have deleted your personal information. Residents of certain states have the right to deletion. You are a resident of Kansas, which is not one of those states.',
+                     'Your data has been deleted. If we could not verify your identity, we would have told you.'):
+            self.assertEqual(replies.classify(text), 'done', text)
+
+    def test_put_right_a_refusal_taken_for_a_deletion(self):
+        self.saved(NOT_YOUR_STATE, 'done', '<s1@x>', self.now)
+        self.request['state'] = 'done'
+        self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': 'turned_away'}])
+        self.assertEqual(self.request['state'], 'wont_delete')
 
     def test_put_right_a_request_closed_by_mistake(self):
         for text, kind, state in ((AUTO_FORM, 'use_form', 'form'), (US_FORM, 'use_form', 'form'), (AD_ID_PORTAL, 'wants_ad_id', 'message')):

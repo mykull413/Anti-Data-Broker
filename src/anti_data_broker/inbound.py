@@ -1032,7 +1032,7 @@ def find_confirms(state):
     return found
 
 
-PUT_RIGHT_RULES = 8  # counts up when put_right learns more
+PUT_RIGHT_RULES = 9  # counts up when put_right learns more
 
 
 def saved_mail(state, request, saved):
@@ -1123,7 +1123,7 @@ def put_right(state):
     confirm took it off your list; an opt-out that leaves the deletion for later closed the request; a question about where
     you work, or for your phone's advertising ID, was answered as a refusal; a mail that sends you to their form, or asks for
     that ID, closed the request as if they held nothing; a mail that sends you to their form, or says they hold nothing,
-    was taken for a plain receipt; one that found nothing was taken for a deletion; one that holds nothing, or is deleting you, was taken for a demand. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
+    was taken for a plain receipt; one that found nothing, refused, or left the real answer in their portal was taken for a deletion; one that holds nothing, or is deleting you, was taken for a demand. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
     found = []
     for request in state['requests'].values():
         kept = [r for r in request.get('replies') or [] if r.get('kind') not in ('unconfirmed', 'unclear')]
@@ -1145,7 +1145,7 @@ def put_right(state):
                 saved, wanted = read_as_receipt(state, request, kept), ('use_form', 'no_record')
         else:
             saved = last if last['kind'] == (now if now in ('done', 'no_record') else 'refused') else None
-            wanted = {'done': ('received', 'no_record'), 'no_record': ('use_form', 'wants_ad_id')}.get(now, ('wants_work', 'wants_ad_id'))
+            wanted = {'done': ('received', 'no_record', 'turned_away', 'new_message', 'unclear'), 'no_record': ('use_form', 'wants_ad_id')}.get(now, ('wants_work', 'wants_ad_id'))
             if now in ('answered', 'refused', 'message') and (not saved or now == 'message'):
                 saved = last_demand(kept)
                 wanted = NO_DEMAND[saved['kind']] if saved else ()
