@@ -181,13 +181,12 @@ def do_details(state, given):
         if mailboxes.route(state, main) == 'thunderbird':
             mailsetup.NEW[:] = [main]  # what is left to do in Thunderbird is said once your records are let go
         else:
-            said.append('Your letters go out from ' + main + ' once you give it an app password: ' + ('under Your email addresses, press New app password.' if storage.windows() else
-                        'run  python3 anti_data_broker.py mailbox ' + main))
+            said.append('Your letters go out from ' + main + ' once you give it an app password: type it under Your email addresses.')
         if had and had[0] not in own:
             said.append('Replies to letters already sent still go to ' + had[0] + ', which is not read any more. To have it read, add it to your other email addresses.')
     for address in [a for a in added if a != main and mailboxes.reached(state, a) != 'direct']:
         mailboxes.set_route(state, address, 'none')  # nothing is read before you say how
-        said.append(address + (' is not read yet. ' + ('Choose how under Your email addresses.' if storage.windows() else 'To have it read, run  python3 anti_data_broker.py mailbox ' + address)))
+        said.append(address + ' is not read yet. Set it up under Your email addresses.')
     for address in [a for a in had[1:] if a not in own]:
         mailboxes.set_route(state, address, 'none')
         said.append(address + ' is no longer read.')

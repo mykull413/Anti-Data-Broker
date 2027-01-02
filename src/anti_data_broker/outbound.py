@@ -91,7 +91,14 @@ def read_certificate(file):
     """A certificate file as text, whichever of the two usual kinds it is (.pem, .crt or .cer)."""
     try:
         with open(os.path.expandvars(os.path.expanduser(file)), 'rb') as opened:
-            data = opened.read(1024 * 1024)
+            return certificate_text(opened.read(1024 * 1024))
+    except OSError as problem:
+        raise errors.Oops('That file cannot be used as a certificate: ' + (problem.strerror or str(problem))[:100] + '.') from None
+
+
+def certificate_text(data):
+    """What a certificate file holds, as text, once it is known to be one and not the server's private key."""
+    try:
         if b'PRIVATE KEY' in data:
             raise errors.Oops('That file holds a private key, which belongs on the server only. Give the file with just the certificate.')
         text = data.decode('ascii') if b'-----BEGIN' in data else ssl.DER_cert_to_PEM_cert(data)

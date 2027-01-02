@@ -2,11 +2,12 @@
 
 import contextlib
 import io
+import json
 import os
 import smtplib
 from unittest import mock
 
-from anti_data_broker import cli, commands, dashboard, errors, inbound, install, mailboxes, mailsetup, outbound, person, prompts, storage, tbridge, winsys
+from anti_data_broker import VERSION, cli, commands, dashboard, errors, inbound, install, mailboxes, mailsetup, outbound, person, prompts, storage, tbridge, winsys
 
 from .support import FdbCase
 
@@ -357,15 +358,28 @@ class DashboardTests(FlowCase):
         self.assertEqual(rows[2]['usual'], 'thunderbird')
         self.assertIn('No app password', rows[0]['problem'])
 
-    def test_thunderbird_is_one_press_and_an_app_password_is_typed_in_a_window(self):
+    def test_thunderbird_is_one_press_and_an_app_password_never_goes_on_the_command_line(self):
         self.me(GMAIL, OWN)
         self.assertEqual(dashboard.arguments('mailbox', {'address': OWN, 'how': 'thunderbird'}), ['mailbox', OWN, 'thunderbird'])
         for given in ({'address': OWN, 'how': 'direct'}, {'address': '--help', 'how': 'thunderbird'}, {'how': 'thunderbird'}):
             with self.assertRaises(errors.Oops):
                 dashboard.arguments('mailbox', given)
-        for address in ('someone@else.example', '', '" & calc'):
+        self.assertEqual(dashboard.arguments('mail-password', {'address': GMAIL, 'password': SECRET}), ['mail-password'])
+        with self.assertRaises(errors.Oops):
+            dashboard.open_window('mailbox')  # it is typed on the page now
+        seen = {}
+
+        def runner(line, **options):
+            seen.update(options, line=line)
+            return mock.Mock(stdout='It works.', returncode=0)
+        with mock.patch.object(winsys, 'LOADED', 'the saved one'), mock.patch.dict(os.environ, {'FDB_SMTP_PASS': 'the saved one'}), mock.patch.object(dashboard, 'take_up_password'):
+            said = dashboard.run('mail-password', {'address': GMAIL, 'password': SECRET, 'more': 'x'}, runner)
+        self.assertNotIn(SECRET, ' '.join(seen['line']) + str(said))
+        self.assertEqual(json.loads(seen['input']), {'address': GMAIL, 'password': SECRET})
+        self.assertNotIn('FDB_SMTP_PASS', seen['env'], 'the one saved before is not taken for a setting of yours')
+        for bad in ({}, {'address': GMAIL, 'password': 5}, {'address': GMAIL, 'password': 'x' * 501}, {'address': GMAIL, 'servers': 'x'}):
             with self.assertRaises(errors.Oops):
-                dashboard.open_window('mailbox', address)
+                dashboard.password_given(bad)
 
     def test_a_password_saved_while_the_dashboard_is_open_is_taken_up(self):
         with mock.patch.object(winsys, 'LOADED', None):
@@ -399,3 +413,102 @@ class DashboardTests(FlowCase):
     def test_mailbox_with_no_address_yet_says_to_set_up_first(self):
         with self.assertRaises(errors.Oops):
             commands.do_mailbox(None)
+
+
+class TypedOnThePageTests(FlowCase):
+    SERVERS = {'imap': 'Mail.Small-ISP.example', 'imap_port': '1143', 'imap_security': 'starttls', 'smtp': 'mail.small-isp.example', 'smtp_port': '1465', 'smtp_security': 'ssl', 'user': 'averyx'}
+
+    def typed(self, address, password=SECRET, **more):
+        return self.go(lambda: mailsetup.save_typed({'address': address, 'password': password, **more}))
+
+    def refused(self, said, *given, **more):
+        with self.assertRaisesRegex(errors.Oops, said):
+            self.typed(*given, **more)
+
+    def settings(self, address):
+        return mailsetup.page_settings(self.state, address)
+
+    def test_a_password_that_works_is_saved(self):
+        self.me(GMAIL, YAHOO)
+        self.assertIn('sends your letters', self.typed(GMAIL, 'abcd efgh ijkl mnop'))
+        self.assertEqual((self.saved['main'], mailboxes.reached(self.state, GMAIL)), (SECRET, 'direct'))
+        self.assertIn('Nothing is ever sent from it', self.typed(YAHOO, 'another'))
+        self.assertEqual((self.saved[YAHOO], self.saved['main'], self.state['readers'][YAHOO]['host']), ('another', SECRET, 'imap.mail.yahoo.com'))
+        self.assertEqual((self.settings(YAHOO)['saved'], self.settings(GMAIL)['saved']), (True, True))
+        self.assertNotIn(SECRET, json.dumps(dashboard.mail_panel(self.state)), 'the page is never given one back')
+
+    def test_one_that_fails_changes_nothing(self):
+        self.me(GMAIL)
+        self.typed(GMAIL)
+        self.refuse.add('wrong')
+        self.refused('did not work, so nothing was changed.*said no', GMAIL, 'wrong')
+        self.assertEqual(self.saved['main'], SECRET)
+
+    def test_an_empty_password_means_the_saved_one(self):
+        self.me(GMAIL)
+        self.refused('Type the password first', GMAIL, '')
+        self.typed(GMAIL)
+        self.assertIn('It works', self.typed(GMAIL, ''))
+        self.assertEqual(self.tested[-1][2], SECRET)
+
+    def test_only_your_own_addresses_that_can_be_reached(self):
+        self.me(GMAIL, 'avery@' + 'hey.com')
+        self.refused('not one of your addresses', OWN)
+        self.refused('lets no other mail program in', 'avery@' + 'hey.com')
+        self.assertEqual(self.tested, [])
+
+    def test_a_server_of_your_own(self):
+        self.me(OWN)
+        self.refused('does not know the mail server of small-isp.example', OWN)
+        self.directory.assert_not_called()
+        self.typed(OWN, servers=self.SERVERS)
+        own = {'imap_port': 1143, 'imap_security': 'starttls', 'smtp_port': 1465, 'smtp_security': 'ssl', 'user': 'averyx'}
+        self.assertEqual(self.state['profile']['servers'], {'for': OWN, 'imap': 'mail.small-isp.example', 'smtp': 'mail.small-isp.example', 'port': 1465, 'own': own})
+        self.assertEqual({k: self.settings(OWN)[k] for k in own}, own)
+        self.typed(OWN, 'a newer one')
+        self.assertEqual((self.saved['main'], self.state['profile']['servers']['own']), ('a newer one', own), 'the settings stay when only the password is new')
+
+    def test_the_settings_of_another_address_ask_nothing_about_sending(self):
+        self.me(GMAIL, OWN)
+        self.typed(OWN, servers={k: v for k, v in self.SERVERS.items() if not k.startswith('smtp')})
+        self.assertEqual(self.state['readers'][OWN]['own'], {'imap_port': 1143, 'imap_security': 'starttls', 'user': 'averyx'})
+        self.assertNotIn('smtp', self.settings(OWN))
+
+    def test_settings_that_cannot_be_right_are_refused(self):
+        self.me(OWN)
+        for key, value, said in (('imap', 'not a host', 'Reading'), ('smtp', '', 'Sending'), ('imap_port', '0', 'port'), ('smtp_port', 'x', 'port'), ('imap_security', 'none', 'never signs in without'),
+                                 ('certificate', '***', 'could not be read'), ('certificate', 'bm90IG9uZQ==', 'cannot be used')):
+            self.refused(said, OWN, servers={**self.SERVERS, key: value})
+        self.assertEqual((self.tested, self.saved), ([], {}))
+
+    def test_a_certificate_is_kept_until_you_stop_using_it(self):
+        self.me(OWN)
+        with mock.patch.object(outbound, 'certificate_text', return_value='THE CERTIFICATE'):
+            self.typed(OWN, servers={**self.SERVERS, 'certificate': 'eA=='})
+        self.assertTrue(self.settings(OWN)['certificate'])
+        self.typed(OWN, servers=self.SERVERS)
+        self.assertEqual(self.owns[-1]['certificate'], 'THE CERTIFICATE')
+        self.typed(OWN, servers={**self.SERVERS, 'no_certificate': True})
+        self.assertFalse(self.settings(OWN)['certificate'])
+
+    def test_servers_are_looked_up_only_when_you_ask(self):
+        self.me(OWN)
+        self.directory.return_value = {'imap': 'in.small-isp.example', 'smtp': 'out.small-isp.example', 'port': 465}
+        self.typed(OWN, lookup=True)
+        self.directory.assert_called_once_with('small-isp.example')
+        self.assertEqual(self.state['profile']['servers']['smtp'], 'out.small-isp.example')
+
+    def test_servers_named_in_the_settings_file_are_not_changed_here(self):
+        self.me(OWN)
+        with mock.patch.dict(os.environ, {'FDB_IMAP_HOST': 'mail.small-isp.example', 'FDB_SMTP_HOST': 'mail.small-isp.example'}):
+            self.assertTrue(self.settings(OWN)['fixed'])
+            self.refused('settings file names', OWN, servers=self.SERVERS)
+            self.assertIn('It works', self.typed(OWN))
+
+    def test_the_page_hides_the_password_until_you_ask(self):
+        self.assertIn("type:'password',autocomplete:'new-password'", dashboard.PAGE)
+        self.assertIn('Show password', dashboard.PAGE)
+
+    def test_the_version_is_on_the_page(self):
+        self.me(GMAIL)
+        self.assertEqual(dashboard.snapshot()['update']['version'], VERSION)

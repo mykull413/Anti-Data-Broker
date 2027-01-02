@@ -10,7 +10,7 @@ from . import commands, dashboard, errors, extension, formfill, history, install
 # Every command: its name, what it does, and what it takes.
 COMMANDS = [
     ('setup', 'tell it who you are', [('--details-only', dict(action='store_true', help='do not go over your email settings'))]), ('brokers', 'download the public list of data brokers', []),
-    ('details', 'the dashboard: save the details you changed there', []),
+    ('details', 'the dashboard: save the details you changed there', []), ('mail-password', 'the dashboard: test and save the password typed there', []),
     ('schedule', 'turn the daily run on or off, or change when it starts and the most new letters each run writes', [('at', dict(help='like 09:00, or 09:00,13:00,18:00 for several times a day; or on, or off')), ('limit', dict(type=int, nargs='?', default=None, help='new letters per run (left out: as it is)'))]),
     ('add', 'add one broker by hand', [('name', {}), ('email', dict(nargs='?', default='')), ('website', dict(nargs='?', default=''))]),
     ('letters', 'write deletion letters as drafts', [('--limit', dict(type=int, default=20)), ('--match', dict(default='', help='only brokers whose name contains this text'))]),
@@ -80,7 +80,7 @@ COMMANDS = [
 ]
 
 # Still there and still working, but left out of --help: tools for maintainers and power users, not for family setups.
-HIDDEN = {'tbhost', 'thunderbird-here', 'tbtest', 'mcp', 'update-list', 'index-lists', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger', 'details'}
+HIDDEN = {'tbhost', 'thunderbird-here', 'tbtest', 'mcp', 'update-list', 'index-lists', 'share', 'teach', 'password', 'bring-over', 'install', 'daily', 'readers', 'opened', 'stranger', 'details', 'mail-password'}
 
 
 def main(argv=None):
@@ -133,6 +133,8 @@ def run_cli(argv=None):
         return commands.attempt(lambda: print(moving.bring_over(args.old or None)))
     if args.command == 'mailbox':  # takes the lock only to write: you may be a while making an app password
         return commands.attempt(lambda: commands.do_mailbox(None, args.address, args.how))
+    if args.command == 'mail-password':  # typed on the dashboard; comes in unseen, as the details do
+        return commands.attempt(lambda: mailsetup.save_typed(json.loads(sys.stdin.read() or '{}')))
     if args.command == 'thunderbird-here':  # touches no state
         return commands.attempt(lambda: print(tbridge.connect_here()))
     if args.command == 'schedule':  # touches no state

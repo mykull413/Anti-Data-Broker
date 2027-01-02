@@ -195,7 +195,9 @@ python3 anti_data_broker.py schedule on
 
 **The address that sends your letters can be a different one from the addresses you want deleted.** In the dashboard, under **Your info and Settings**, the sending address is **Sends from**. The addresses brokers may know you by go in **Other email addresses**. Each address has its own app password.
 
-This lists your addresses and how each is reached:
+**To give an address its password, or replace it,** open **Your info and Settings** in the dashboard. Under **Your email addresses**, each address has its own box. Type the password and press **Test and save**. It is saved only when it works. If it doesn't, the page shows what the mail server said.
+
+You can do the same in a terminal. This lists your addresses and how each is reached:
 
 ```sh
 python3 anti_data_broker.py mailbox
@@ -206,11 +208,13 @@ To change which address sends, or go over all of this again, use the dashboard o
 - `mailbox you@example.com` gives an address its password, or replaces it.
 - `mailbox you@example.com none` stops reading one of your other addresses.
 
-**If you change the sending address,** give the new one its app password with the command above. Replies to letters you already sent still go to the old address. To keep reading those, add it to your other email addresses and give it its password too.
+**If you change the sending address,** give the new one its app password too. Replies to letters you already sent still go to the old address. To keep reading those, add it to your other email addresses and give it its password too.
 
 ### Your own mail server
 
-When setup doesn't know your mail server, it asks for its name, and whether it needs settings of its own: ports, encryption, a sign-in name that is not your email address, or a certificate you made yourself. When a test fails, you can change those settings and try again.
+In the dashboard, open **Server settings** in the box of your address. There you can set the server names, ports, encryption, a sign-in name that is not your email address, and a certificate you made yourself. To change only these, leave the password empty: the saved one is used.
+
+Setup and the `mailbox` command ask the same questions.
 
 - A certificate has to be for the server name you use.
 - Mail is always encrypted. A server without encryption or without a password doesn't work.
@@ -314,9 +318,9 @@ Run them in `~/Anti-Data-Broker`, each starting with `python3 anti_data_broker.p
 
 | What you see | What to do |
 |---|---|
-| `No app password` or a question for it | Save one: `python3 anti_data_broker.py mailbox you@example.com`. If you use a settings file, load it first. Passwords saved on Windows don't work here, so after copying your `data` folder from there, run `setup`: it asks for each one again |
+| `No app password` or a question for it | Type it in the dashboard, under **Your info and Settings**, or run `python3 anti_data_broker.py mailbox you@example.com`. If you use a settings file, load it first. Passwords saved on Windows don't work here, so after copying your `data` folder from there, run `setup`: it asks for each one again |
 | The password is refused | Use an app password, not your normal one |
-| `its certificate could not be checked` | Give setup the certificate file, and use the server name the certificate is for ([your own mail server](#your-own-mail-server)) |
+| `its certificate could not be checked` | Choose the certificate file under **Server settings** in the dashboard, and use the server name the certificate is for ([your own mail server](#your-own-mail-server)) |
 | `Another run of this tool is still working` | The daily run is busy. Try again in a few minutes |
 | The daily run does nothing | Look in `data/logs`. If there is no log for today, run `install` again, and check that cron is running: `systemctl status cron` (`crond` on Fedora and similar) |
 | The dashboard page doesn't open over SSH | Keep the terminal open, use the whole address with its key, and keep 8123 the same in every place |
@@ -351,5 +355,4 @@ Your details and letters stay as they are. The broker lists update by themselves
 | Installing and updating | Setup.cmd, and a button in the dashboard | `git` and a setup command |
 | Saved passwords | Encrypted | In files only you can open, not encrypted |
 | Daily run | Windows' own scheduler, which makes up for a missed run | `cron`, which doesn't |
-| Changing an email password from the dashboard | Opens a window for it | Shows the command to type in a terminal |
 | Thunderbird add-on, for Outlook.com and others without app passwords | Yes | No |

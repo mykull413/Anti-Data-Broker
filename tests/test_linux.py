@@ -64,6 +64,18 @@ class LinuxTests(FdbCase):
             cli.saved_password_here(dict(self.state, password_for='earlier@example.net'))
             self.assertNotIn('FDB_SMTP_PASS', os.environ, 'another address\'s password never goes to this one\'s server')
 
+    def test_one_typed_on_the_dashboard_is_saved_the_same_way(self):
+        storage.save(self.state)
+        for address, secret in ((MAIN, 'account-password'), (OTHER, 'other-secret')):
+            with mock.patch.object(mailsetup, 'found_servers', return_value=dict(self.FOUND)), mock.patch.object(mailsetup, 'test') as test:
+                said = self.said(lambda: mailsetup.save_typed({'address': address, 'password': secret}))
+            self.assertEqual(test.call_args[0][3], secret)
+            self.assertIn('not encrypted', said)
+            self.assertNotIn(secret, said)
+        self.assertEqual((winsys.read_password(), mailboxes.password(OTHER)), ('account-password', 'other-secret'))
+        if os.name != 'nt':
+            self.assertEqual((storage.home() / 'app.password').stat().st_mode & 0o777, 0o600)
+
     def test_the_settings_file_goes_first(self):
         with mock.patch.dict(os.environ, {'FDB_SMTP_PASS': 'already-set'}):
             self.assertEqual(self.mailbox(MAIN)[1], 'already-set', 'tested without a question')
@@ -115,7 +127,7 @@ class LinuxTests(FdbCase):
         with mock.patch.dict(os.environ), mock.patch.object(winsys, 'LOADED', None):
             os.environ.pop('FDB_SMTP_PASS', None)
             for command in ('send', 'inbox'):
-                with self.assertRaisesRegex(errors.Oops, 'mailbox ' + MAIN):
+                with self.assertRaisesRegex(errors.Oops, 'Your info and Settings.*' + MAIN):
                     dashboard.run(command, {})
 
     def test_nothing_sends_you_to_setup_cmd(self):

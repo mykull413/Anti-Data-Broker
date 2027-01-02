@@ -2,7 +2,7 @@
 
 It is a small web server on this computer only (127.0.0.1), reachable by nothing else on the network. Every request
 to it must carry a random key made when it starts, so a website you visit cannot press its buttons for you. The
-buttons run the same commands as the command line, one at a time; the ones that need you to type (setup, fill, the
+buttons run the same commands as the command line, one at a time; the ones that need you to type (setup, the
 menu) open in a console window of their own."""
 
 import base64
@@ -23,7 +23,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 
-from . import addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, mailopen, mailsetup, manage, person, records, replies, roster, rounds, storage, tbridge, templates, tracker, updater, winsys
+from . import VERSION, addresses, clock, commands, errors, extension, formcheck, formfill, formwatch, history, keep, laws, mailboxes, mailopen, mailsetup, manage, person, records, replies, roster, rounds, storage, tbridge, templates, tracker, updater, winsys
 
 
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent  # the folder that holds the anti_data_broker package
@@ -52,9 +52,9 @@ COMMANDS = {
     'formlink': {'ref': REF, 'url': TEXT}, 'newemail': {'ref': REF, 'address': TEXT},
     'use': {'detail': TEXT, 'where': TEXT, 'on': TEXT},
     'mailbox': {'address': TEXT, 'how': TEXT},
-    'thunderbird-here': {}, 'details': {}, 'schedule': {'at': TEXT, 'limit': INT, 'switch': TEXT},
+    'thunderbird-here': {}, 'details': {}, 'mail-password': {}, 'schedule': {'at': TEXT, 'limit': INT, 'switch': TEXT},
 }
-WINDOWS = {'setup': ['setup'], 'menu': [], 'mailbox': ['mailbox']}  # these need you at the keyboard
+WINDOWS = {'setup': ['setup'], 'menu': []}  # these need you at the keyboard
 
 
 def arguments(command, given):
@@ -91,7 +91,7 @@ def arguments(command, given):
         if value.get('detail') not in dict(person.DETAILS) or value.get('where') not in person.PLACES_USED or value.get('on') not in ('on', 'off'):
             raise errors.Oops('Choose a detail, letters or forms, and on or off.')
         return ['use', value['detail'], value['where'], value['on']]
-    if command == 'mailbox':  # only this way: an app password is typed in a window of its own
+    if command == 'mailbox':  # only this way: an app password comes with mail-password, off the command line
         if not value.get('address') or value['address'].startswith('-') or value.get('how') not in ('thunderbird', 'none'):
             raise errors.Oops('Choose one of your addresses and how to reach it.')
         return ['mailbox', value['address'], value['how']]
@@ -249,6 +249,15 @@ def details_given(given):
     return json.dumps(changed)
 
 
+def password_given(given):
+    """An app password and its mail servers, as typed on the page, for the command that tests and saves them. Like your
+    details it is handed over unseen, never on the command line."""
+    given = {key: value for key, value in dict(given or {}).items() if key in ('address', 'password', 'servers', 'lookup')}
+    if not isinstance(given.get('address'), str) or not isinstance(given.get('password', ''), str) or len(given.get('password', '')) > 500 or not isinstance(given.get('servers') or {}, dict):
+        raise errors.Oops('That password could not be read.')
+    return json.dumps(given)
+
+
 def through_thunderbird(main=False):
     """Your address for requests (main) or any of yours goes through Thunderbird, which needs no password here."""
     try:
@@ -263,12 +272,12 @@ def take_up_password():
     winsys.with_saved_password()
 
 
-SAVE_ONE = 'To save one, run in a terminal: python3 anti_data_broker.py mailbox '
+SAVE_ONE = 'Type it in "Your info and Settings", under '
 
 
 def other_password():
     """What to do when the only saved password is that of the address that sent before, or ''."""
-    return ('The saved one belongs to the address your letters went out from before. Press New app password beside your new address, in "Your info and Settings".'
+    return ('The saved one belongs to the address your letters went out from before. Type the new one beside your new address, in "Your info and Settings".'
             if winsys.for_another_address() else '')
 
 
@@ -287,7 +296,10 @@ def run(command, given, runner=subprocess.run):
             raise errors.Oops('No app password in this dashboard, so it cannot read your mailbox. ' + (other_password() or (
                               'Start it with its shortcut.' if storage.windows() else SAVE_ONE + mailboxes.main_address(storage.load()))))
     reply_file = None
-    typed = {'input': details_given(given)} if command == 'details' else {'stdin': subprocess.DEVNULL}
+    typed = {'input': details_given(given)} if command == 'details' else {'input': password_given(given)} if command == 'mail-password' else {'stdin': subprocess.DEVNULL}
+    env = child_env()
+    if command == 'mail-password' and env.get('FDB_SMTP_PASS') == winsys.LOADED:
+        env.pop('FDB_SMTP_PASS', None)  # the saved one, taken up above: not a setting of yours that goes before it
     if command == 'reply':
         text = str((given or {}).get('text') or '')
         if not text.strip():
@@ -300,11 +312,13 @@ def run(command, given, runner=subprocess.run):
         raise errors.Oops('Another button is still at work. Wait for it to finish.')
     started = time.strftime('%Y-%m-%dT%H:%M:%S')
     try:
-        done = runner(tool_command(line), cwd=str(PROJECT), env=child_env(), **typed, stdout=subprocess.PIPE,
+        done = runner(tool_command(line), cwd=str(PROJECT), env=env, **typed, stdout=subprocess.PIPE,
                       stderr=subprocess.STDOUT, timeout=RUN_TIMEOUT, encoding='utf-8', errors='replace', creationflags=NO_WINDOW)
         output = (done.stdout or '').strip() or '(nothing printed)'
         if command == 'schedule':
             look_up_daily()
+        if command == 'mail-password':
+            take_up_password()
         if command == 'auto':  # Run daily task now does what the scheduled run does, the update check included
             said = updater.after_run()
             output += ('\n\n' + said) if said else ''
@@ -333,16 +347,11 @@ def log_run(started, line, output, ended):
         pass
 
 
-def open_window(name, address=''):
+def open_window(name):
     """Start an interactive command in a console window of its own, in the project folder."""
     if name not in WINDOWS:
         raise errors.Oops('Not a dashboard window: ' + str(name)[:40])
     line = list(WINDOWS[name])
-    if name == 'mailbox':  # an app password for one of your addresses: you type it there yourself
-        address = str(address).strip().lower()
-        if address not in mailboxes.own_addresses(storage.load()) or address.startswith('-') or '"' in address:
-            raise errors.Oops('That is not one of your addresses. Add it to your details first.')
-        line += [address, 'app-password']
     words = ' '.join(line)
     if os.name != 'nt':
         return {'command': name, 'code': 0, 'output': 'Run this in a terminal: python3 anti_data_broker.py ' + words}
@@ -733,7 +742,7 @@ def snapshot():
         'changes': history.recent(state),
         'reask': {'days': tracker.again_days(state)},
         'open_mail': {'now': mailopen.chosen(state), 'choices': mailopen.choices()},
-        'update': {'auto': updater.is_on(state), 'lists': roster.auto_lists(state), 'help': 'https://github.com/' + updater.repo() + '/issues' if updater.repo() else '', 'source': bool(updater.repo()), 'restart': updater.running_old()},
+        'update': {'version': VERSION, 'auto': updater.is_on(state), 'lists': roster.auto_lists(state), 'help': 'https://github.com/' + updater.repo() + '/issues' if updater.repo() else '', 'source': bool(updater.repo()), 'restart': updater.running_old()},
         'mail_on': bool(os.environ.get('FDB_SMTP_PASS')) or mailboxes.main_via_thunderbird(state), 'log': latest_log(), 'today': clock.day(now),
     }
 
@@ -758,7 +767,7 @@ def mail_panel(state):
         elif address != main and mailsetup.missing(state, address):
             problem = 'No app password is saved for it on this computer.'
         rows.append({'address': address, 'main': address == main, 'how': how, 'choices': mailboxes.choices(address) if address in own else [],
-                     'usual': mailboxes.default_way(address), 'problem': problem, 'read': ago(read) if read else ''})
+                     'usual': mailboxes.default_way(address), 'setup': mailsetup.page_settings(state, address), 'problem': problem, 'read': ago(read) if read else ''})
     return rows
 
 
@@ -857,7 +866,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
                 return self.answer(200, {'command': 'stop', 'code': 0, 'output': 'The dashboard has stopped.'})
             if what == 'window':
-                return self.answer(200, open_window(str(given.get('name', '')), str(given.get('address', ''))))
+                return self.answer(200, open_window(str(given.get('name', ''))))
             if what == 'page':
                 return self.answer(200, open_page(str(given.get('name', ''))))
             if what == 'seen':  # the browser button said hello: remember its version, for Status
@@ -999,7 +1008,8 @@ tr.req{cursor:pointer}tr.req:hover{background:var(--chip)}td.ref,td.theirs{font-
 .pill.done,.pill.no_record{color:var(--good)}.pill.verify_email,.pill.message{color:var(--warn);font-weight:600}.pill.new_address{color:var(--warn);font-weight:600}.pill.form,.pill.id_wall,.pill.draft{color:var(--warn)}.pill.refused,.pill.wont_delete,.pill.bounced,.pill.unreachable,.pill.late{color:var(--bad)}.pill.skip{color:var(--muted)}.pill.todo{color:var(--accent)}
 .detail td{background:var(--chip);overflow-wrap:anywhere;word-break:break-word}.log{margin:6px 0;font-size:13px}.logline{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:2px 6px;border-bottom:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}.logline:hover,.logline:focus-within{background:color-mix(in srgb,var(--accent) 18%,transparent);box-shadow:inset 3px 0 var(--accent)}.logline button.view{padding:1px 10px;font-size:12px;flex:none}.loghead{margin-top:10px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}.detail pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;font-size:13px}.detail a{overflow-wrap:anywhere}
 pre.out{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:10px;max-height:360px;overflow:auto;font-size:13px;margin:0}
-.row[hidden]{display:none}#infobox h3{font-size:15px;margin:18px 0 4px}#infobox h3:first-of-type{margin-top:12px}#info input:not([type=checkbox]),#info select{width:100%;box-sizing:border-box}.mailline{display:flex;gap:6px;margin-bottom:6px}#info .mailline input{flex:1;min-width:0}#info .changed{border-color:var(--accent)}
+.row[hidden]{display:none}#infobox h3{font-size:15px;margin:18px 0 4px}#infobox h3:first-of-type{margin-top:12px}.info input:not([type=checkbox]),.info select{width:100%;box-sizing:border-box}.mailline{display:flex;gap:6px;margin-bottom:6px}.info .mailline input{flex:1;min-width:0}.info .changed{border-color:var(--accent)}
+.mailcard{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:10px 0}.mailcard [hidden]{display:none}.mailcard details{margin-top:6px}.mailcard summary{cursor:pointer}.mailcard .wide1{flex:0 0 150px}.out2{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px}.out2.ok{color:var(--good)}
 .muted{color:var(--muted)}.small{font-size:13px}.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
 .busy{display:none;align-items:center;gap:10px;margin:0 0 8px;font-size:13px;color:var(--muted)}.busy.on{display:flex}
 .busybar{position:relative;flex:1;height:6px;border-radius:3px;background:var(--chip);overflow:hidden}
@@ -1024,11 +1034,13 @@ dialog.mail pre.out{max-height:none;margin:10px 16px 16px;font-family:inherit;fo
   <details class="card" id="infobox"><summary style="cursor:pointer"><h2 style="margin:0;display:inline">Your info and Settings</h2> <span class="muted small hint">(click to show)</span></summary>
     <h3>Your details</h3>
     <div class="muted small" style="margin:4px 0 8px">Saved on this computer only. Change anything here, then press Save my details. Leave a box empty to not save that detail; just your state is fine. Tick where each one is used: in the letters brokers are sent, and in the forms the browser button fills in. The ones with a note under them go in no letter until a broker asks. Your name and sending address always go: brokers need them to find and answer you.</div>
-    <table id="info"></table>
-    <div class="row"><button class="primary" id="savebtn" onclick="saveDetails()" disabled>Save my details</button><button id="dropbtn" onclick="dropEdits()" disabled>Cancel changes</button><span class="small" id="infonote" role="status"></span></div>
+    <table id="info" class="info"></table>
+    <div class="row"><button class="primary savebtn" onclick="saveDetails()" disabled>Save my details</button><button class="dropbtn" onclick="dropEdits()" disabled>Cancel changes</button><span class="small infonote" role="status"></span></div>
     <h3>Your email addresses</h3>
-    <div class="muted small">Any email address works. Choose how the program reaches each one; (default) is only our suggestion. To add one, press + New email above.</div>
-    <div id="readers" class="small"></div>
+    <div class="muted small">Any email address works. Choose how the program reaches each one; (default) is only our suggestion. To add one, press + New email and then Save my details: its settings then show below.</div>
+    <table id="infomail" class="info"></table>
+    <div class="row"><button class="primary savebtn" onclick="saveDetails()" disabled>Save my details</button><button class="dropbtn" onclick="dropEdits()" disabled>Cancel changes</button><span class="small infonote" role="status"></span></div>
+    <div id="nomail" class="muted small" hidden>None set up yet.</div><div id="readers" class="small"></div><div id="tbfoot" class="small"></div>
     <h3>Program settings</h3>
     <div class="row"><label title="On: the daily run installs a newer version of the program when there is one"><input type="checkbox" id="setauto" onchange="go('update',{switch:this.checked?'on':'off'})"> Auto update</label></div>
     <div class="row"><label title="Off: your broker lists stay as they are until you press Update broker lists or Check for updates"><input type="checkbox" id="setlists" onchange="go('update',{switch:this.checked?'lists-on':'lists-off'})"> Auto update - broker lists</label></div>
@@ -1117,6 +1129,7 @@ dialog.mail pre.out{max-height:none;margin:10px 16px 16px;font-family:inherit;fo
     <div class="group"><h2>Help and updates</h2>
       <!-- Off for now; the command behind it still works: <button onclick="go('more')">Free official steps</button> -->
       <div class="row"><a class="btn" id="gethelp" target="_blank" rel="noopener noreferrer" title="Opens the project's Issues page on GitHub, where you can report a problem or ask a question" hidden>Get help</a><button onclick="go('brokers')" title="Get the newest broker lists now">Update broker lists</button><button onclick="go('update',{},'Get the newest lists, and install a newer version of the program if there is one?')">Check for updates</button></div>
+      <div class="muted small" id="version" style="margin-top:6px"></div>
       <div class="muted small" id="helpnote" style="margin-top:6px" hidden>Get help opens a public page on GitHub. Leave out your address, phone number and other personal details.</div>
     </div>
   </div>
@@ -1350,31 +1363,90 @@ function strangersPanel(){
     const see=el('button',{textContent:'View Email',title:'Open the saved email'});see.onclick=()=>view(s.ref,s.file);
     box.append(el('div',{},el('b',{textContent:s.company}),' · from '+s.sender+(s.day?' · '+s.day:''),el('div',{className:'muted',textContent:s.subject}),el('div',{className:'row'},...(s.file?[see]:[]),yes,no)))}
 }
+// Each address has a box of its own, made once and only refreshed: what you are typing stays when the page draws itself again.
+// A password goes to the program once, to be tested and saved there. The page never gets one back.
+const mailCards={};
+const mailTyping=()=>Object.values(mailCards).some(c=>c.busy||c.pass.value||c.touched);
+function helpText(text){return text.split(/(https:\/\/[^\s]+[^\s.,;:])/).map((part,n)=>n%2?el('a',{href:part,textContent:part,target:'_blank',rel:'noopener noreferrer'}):part)}
+function mailCard(m){
+  const c={touched:false,picked:false,busy:false},id='m'+Math.random().toString(36).slice(2),box=el('div',{className:'mailcard'});
+  const labelled=(text,input,more)=>{input.id=input.id||id+text.replace(/\W/g,'');return el('div',{className:'row'},el('label',{htmlFor:input.id,textContent:text,className:'wide1'}),input,...(more||[]))};
+  const now=el('div',{className:'muted'}),problem=el('div',{className:'err'}),pick=el('select',{title:'How the program reaches '+m.address}),use=el('button',{textContent:'Use this'});
+  const direct=el('div',{}),help=el('div',{className:'muted',style:'white-space:pre-line;margin:4px 0'}),said=el('div',{className:'out2'});said.setAttribute('role','status');
+  const pass=c.pass=el('input',{type:'password',autocomplete:'new-password',spellcheck:false,style:'width:230px'}),seen=el('input',{type:'checkbox'}),test=el('button',{className:'primary',textContent:'Test and save'});
+  pass.setAttribute('autocapitalize','off');
+  const hide=()=>{seen.checked=false;pass.type='password'};
+  seen.onchange=()=>{pass.type=seen.checked?'text':'password'};pass.onkeydown=e=>{if(e.key==='Enter'&&!test.disabled)test.click()};
+  // The mail servers, closed until they are needed.
+  const text=(wide,hint)=>el('input',{type:'text',autocomplete:'off',spellcheck:false,placeholder:hint||'',style:'width:'+wide+'px'}),f={};
+  const more=el('details',{}),fixed=el('div',{className:'muted',textContent:'Your settings file names the mail servers of this address, so they are changed there.'}),rows=el('div',{});
+  const edited=()=>{c.touched=true;undo.disabled=false};
+  const line=(kind,words)=>{
+    f[kind]=text(200,kind+'.example.com');f[kind+'_port']=text(60);f[kind+'_port'].inputMode='numeric';
+    const s=f[kind+'_security']=el('select',{},el('option',{value:'ssl',textContent:'ssl'}),el('option',{value:'starttls',textContent:'starttls'}));
+    f[kind+'_port'].setAttribute('aria-label',words+' port');s.setAttribute('aria-label',words+' encryption');
+    const ports=kind==='imap'?{ssl:'993',starttls:'143'}:{ssl:'465',starttls:'587'};
+    s.onchange=()=>{const p=f[kind+'_port'];if(!p.value||Object.values(ports).includes(p.value))p.value=ports[s.value];edited()};  // a port of your own stays
+    rows.append(labelled(words+' server',f[kind],['port',f[kind+'_port'],s]))};
+  line('imap','Reading (IMAP)');if(m.main)line('smtp','Sending (SMTP)');
+  f.user=text(200,m.address);rows.append(labelled('Sign-in name',f.user,[el('span',{className:'muted',textContent:'Only if it is not your email address'})]));
+  const file=el('input',{type:'file',accept:'.crt,.cer,.pem'}),drop=el('input',{type:'checkbox'}),dropRow=el('label',{},drop,' Stop using the certificate saved now');
+  rows.append(labelled('Certificate file',file,[el('span',{className:'muted',textContent:'Only if you made the server\'s certificate yourself'})]),dropRow);
+  for(const k of ['imap','imap_port','smtp','smtp_port','user'])if(f[k])f[k].oninput=edited;
+  file.onchange=drop.onchange=edited;
+  const undo=el('button',{textContent:'Cancel changes',disabled:true});undo.onclick=()=>{c.touched=false;c.refresh(c.m)};
+  rows.append(el('div',{className:'row'},undo));
+  more.append(el('summary',{textContent:'Server settings'}),el('div',{className:'muted',textContent:'Most people can leave these alone. Your mail provider\'s help pages list them. Mail is always encrypted.'}),fixed,rows);
+  const look=el('input',{type:'checkbox'}),lookRow=el('label',{},look,' Look the servers up in Thunderbird\'s public list. Only "'+m.address.split('@').pop()+'" is sent, not your address.');
+  direct.append(help,labelled('App password',pass,[el('label',{},seen,' Show password'),test]),lookRow,more,said);
+  box.append(el('b',{textContent:m.address}),now,problem,el('div',{className:'row'},pick,use),direct);
+  const say=()=>{const way=pick.value,here=way==='direct';direct.hidden=!here||c.m.setup.closed;use.hidden=here||way===c.m.how;test.disabled=c.busy;test.textContent=c.busy?'Testing...':'Test and save'};
+  pick.onchange=()=>{c.picked=pick.value!==c.m.how;say()};
+  use.onclick=async()=>{const r=await (pick.value==='none'?go('mailbox',{address:m.address,how:'none'},'Stop reading replies sent to '+m.address+'?'):go('mailbox',{address:m.address,how:'thunderbird'},m.address+': use the Mozilla Thunderbird Add-on from now on?'));
+    if(r&&!r.code){c.picked=false;c.refresh(c.m)}};
+  const tell=(words,bad)=>{said.textContent=words;said.className='out2'+(bad?' err':' ok')};
+  test.onclick=async()=>{
+    const args={address:m.address,password:pass.value,lookup:!lookRow.hidden&&look.checked};
+    if(!pass.value&&!c.m.setup.saved){tell('Type the password first.',true);pass.focus();return}
+    if(c.touched){args.servers={no_certificate:drop.checked};for(const k in f)args.servers[k]=f[k].value;
+      const cert=file.files[0];if(cert){if(cert.size>100000){tell('That file is too big to be a certificate.',true);return}
+        args.servers.certificate=btoa(String.fromCharCode(...new Uint8Array(await cert.arrayBuffer()).slice(0,60000)))}}
+    c.busy=true;say();said.className='out2 muted';said.textContent='Signing in to test it. Nothing is sent or changed. This can take a minute.';
+    let r;try{r=await api('/api/run',{do:'mail-password',args})}catch(e){r={code:1,output:'The dashboard did not answer. Is it still running?'}}
+    c.busy=false;tell(r.output,r.code);
+    if(r.code){if(!c.m.setup.known)more.open=true;say();return}
+    pass.value='';hide();c.touched=c.picked=false;await load()};
+  c.refresh=m=>{
+    c.m=m;const s=m.setup;
+    now.textContent=m.how==='none'?'Not read':(m.main?'Sends your letters and gets the replies':'Read only')+(m.read?', read '+m.read:m.main&&m.how==='direct'?'':', not read yet');
+    problem.textContent=m.problem;problem.hidden=!m.problem;
+    pick.parentNode.hidden=!m.choices.length;
+    if(!c.picked){pick.replaceChildren(...m.choices.map(([how,label])=>el('option',{value:how,textContent:label})),...(m.main?[]:[el('option',{value:'none',textContent:"Don't read it"})]));
+      pick.value=m.how==='none'?m.usual:m.how;if(m.how==='none'&&pick.value!=='direct')c.picked=false}
+    if(!m.choices.length)pick.value='';
+    pass.placeholder=s.saved?'Saved. Type to replace it':'';
+    help.replaceChildren(...(s.google?helpText('Gmail takes an app password, not your normal one. First turn on 2-Step Verification: https://myaccount.google.com/signinoptions/twosv\nThen make the app password: https://myaccount.google.com/apppasswords'):
+      helpText(s.help||'Use an app password if your provider has them. Some take your normal password.')));
+    lookRow.hidden=s.known||!!s.help;fixed.hidden=!s.fixed;rows.hidden=s.fixed;
+    if(!c.touched){for(const k in f)f[k].value=s[k]||'';file.value='';drop.checked=false;undo.disabled=true}
+    dropRow.hidden=!s.certificate;say()};
+  c.box=box;return c}
 function readersPanel(){
-  const box=$('readers');box.innerHTML='';
-  const t=data.thunderbird;
-  if(!data.mail.length){box.append(el('div',{className:'muted',textContent:'None set up yet.'}));return}
-  for(const m of data.mail){
-    const now=m.how==='none'?'Not read':(m.main?'Sends your letters and gets the replies':'Read only')+(m.read?', read '+m.read:m.main&&m.how==='direct'?'':', not read yet');
-    const line=el('div',{style:'margin:8px 0 12px'},el('b',{textContent:m.address}),el('div',{className:'muted',textContent:now}));
-    if(m.problem)line.append(el('div',{className:'err',textContent:m.problem}));
-    if(m.choices.length){
-      const pick=el('select',{title:'How the program reaches '+m.address}),set=el('button',{});pick.setAttribute('aria-label',pick.title);
-      for(const [how,label] of m.choices)pick.append(el('option',{value:how,textContent:label}));
-      if(!m.main)pick.append(el('option',{value:'none',textContent:"Don't read it"}));
-      pick.value=m.how==='none'?m.usual:m.how;
-      const say=()=>{set.textContent=pick.value!==m.how?'Use this':pick.value==='direct'?'New app password':'In use';set.disabled=pick.value===m.how&&pick.value!=='direct'};
-      pick.onchange=say;say();
-      set.onclick=()=>pick.value==='direct'?win('mailbox',m.address):pick.value==='none'?go('mailbox',{address:m.address,how:'none'},'Stop reading replies sent to '+m.address+'?'):go('mailbox',{address:m.address,how:'thunderbird'},m.address+': use the Mozilla Thunderbird Add-on from now on?');
-      line.append(el('div',{className:'row'},pick,set))}
-    box.append(line)}
+  const box=$('readers'),foot=$('tbfoot'),t=data.thunderbird,here=data.mail.map(m=>m.address);
+  for(const a in mailCards)if(!here.includes(a)){mailCards[a].box.remove();delete mailCards[a]}
+  $('nomail').hidden=!!data.mail.length;
+  data.mail.forEach((m,n)=>{
+    if(mailCards[m.address]&&mailCards[m.address].main!==m.main){mailCards[m.address].box.remove();delete mailCards[m.address]}  // another address sends now
+    const c=mailCards[m.address]||(mailCards[m.address]=Object.assign(mailCard(m),{main:m.main}));
+    c.refresh(m);if(box.children[n]!==c.box)box.insertBefore(c.box,box.children[n]||null)});
+  foot.innerHTML='';
   if(!t)return;
-  box.append(el('div',{className:'muted',textContent:'Thunderbird add-on: '+(t.seen?'connected '+t.seen:'not connected yet')}));
-  if(t.waiting)box.append(el('div',{textContent:'Waiting for Thunderbird to send: '+t.waiting+(t.waiting==1?' letter':' letters')}));
-  if(t.problem)box.append(el('div',{className:'err',textContent:t.problem}));
+  foot.append(el('div',{className:'muted',textContent:'Thunderbird add-on: '+(t.seen?'connected '+t.seen:'not connected yet')}));
+  if(t.waiting)foot.append(el('div',{textContent:'Waiting for Thunderbird to send: '+t.waiting+(t.waiting==1?' letter':' letters')}));
+  if(t.problem)foot.append(el('div',{className:'err',textContent:t.problem}));
   if(t.connect){const take=el('button',{textContent:'Connect Thunderbird to this copy'});
     take.onclick=()=>go('thunderbird-here',{},t.other?'Connect Thunderbird to this copy? The copy in '+t.other+' then cannot read or send through it.':'');
-    box.append(el('div',{className:'row'},take))}
+    foot.append(el('div',{className:'row'},take))}
 }
 // Their page said it is deleted: the step you are on counts as done too, and the request closes.
 function pageDeleted(e,move){const b=el('button',{textContent:'Data Deleted',title:'Their page said your data is deleted'});
@@ -1409,7 +1481,7 @@ let settling=false,settled=false;
 async function settleButton(){
   if(settled||!button()||!data||data.error)return;settled=true;
   if(!older(button(),data.extension.version))return tries(0);
-  const back=n=>{tries(n);settling=true;setTimeout(()=>{if(!inUse()&&!Object.keys(edits).length)return location.reload();settling=false;queue()},1500)};
+  const back=n=>{tries(n);settling=true;setTimeout(()=>{if(!inUse()&&!Object.keys(edits).length&&!mailTyping())return location.reload();settling=false;queue()},1500)};
   const n=tries();if(n===0||n===2)return back(n+1);
   if(n===1)try{const kept=await shelf('readonly',s=>s.get('button'));if(kept&&await kept.queryPermission({mode:'readwrite'})==='granted'){await writeButton(kept);return back(2)}}catch(x){}
 }
@@ -1591,7 +1663,6 @@ async function go(command,args,ask){
 async function regOnly(box){
   if(box.checked&&!confirm('Write only to brokers on a government registry?\n\nReported brokers, such as many people-search sites, get no new letters, and letters to them that are still waiting are thrown away. Requests already sent carry on.'+(data.brokers.registered_warning?'\n\n'+data.brokers.registered_warning:''))){box.checked=false;return}
   await go('registered',{switch:box.checked?'on':'off'})}
-async function win(name,address){const r=await api('/api/run',{do:'window',args:{name,address:address||''}});$('out').textContent=r.output}
 function logLines(r){const box=el('div',{className:'log'});
   const line=(text,name)=>{const row=el('div',{className:'logline'},el('span',{textContent:text}));
     if(name){const b=el('button',{className:'view',textContent:'View',title:'Open the saved email'});b.onclick=e=>{e.stopPropagation();view(r.ref,name)};row.append(b)}
@@ -1681,9 +1752,10 @@ function infoBox(){
     ...(c.alias?[{key:'alias_domain',label:'Your own catch-all domain',value:c.alias_domain}]:[]),
     {key:'reply_only',label:'Sending address is only for these requests',value:c.reply_only,check:true}];
   if(!rowsMade){
-    rowsMade=true;const t=$('info');t.innerHTML='';
-    t.append(el('tr',{},el('th',{textContent:''}),el('th',{textContent:''}),el('th',{textContent:'LETTERS',style:'width:70px'}),el('th',{textContent:'FORMS',style:'width:70px'})));
+    rowsMade=true;const tables=[$('info'),$('infomail')];
+    for(const t of tables)t.append(el('tr',{},el('th',{textContent:''}),el('th',{textContent:''}),el('th',{textContent:'LETTERS',style:'width:70px'}),el('th',{textContent:'FORMS',style:'width:70px'})));
     for(const d of list){
+      const t=tables[['email','email2','alias_domain','reply_only'].includes(d.key)?1:0];  // what is about your addresses goes with them
       const id='d-'+d.key,box=d.key==='email2'?mailLines(id):d.places?el('select',{id}):el('input',{id,type:d.check?'checkbox':'text',autocomplete:'off',spellcheck:false,placeholder:HINTS[d.key]||(d.fixed?'':'Not saved')});
       if(d.places){box.append(el('option',{value:'',textContent:'Work it out from my state and country'}));for(const [k,l] of d.places)box.append(el('option',{value:k,textContent:l}))}
       box.oninput=()=>{const now=d.check?box.checked:box.value;if(now===savedValue(d.key))delete edits[d.key];else edits[d.key]=now;editSay()};
@@ -1703,22 +1775,24 @@ function infoBox(){
   editSay();
 }
 function savedValue(key){const c=data.choices;return key in c?c[key]:(data.info.find(d=>d.key===key)||{}).value||''}
+function infoNote(text){for(const n of document.querySelectorAll('.infonote'))n.textContent=text}
 function editSay(){
-  const n=Object.keys(edits).length;$('savebtn').disabled=$('dropbtn').disabled=!n;$('infonote').textContent=n?'Not saved yet.':'';
-  for(const b of $('info').querySelectorAll('[id^="d-"]'))b.mark?b.mark(savedValue('email2')):b.classList.toggle('changed',b.id.slice(2) in edits)}
+  const n=Object.keys(edits).length;for(const b of document.querySelectorAll('.savebtn,.dropbtn'))b.disabled=!n;infoNote(n?'Not saved yet.':'');
+  for(const b of document.querySelectorAll('.info [id^="d-"]'))b.mark?b.mark(savedValue('email2')):b.classList.toggle('changed',b.id.slice(2) in edits)}
 function dropEdits(){edits={};field('email2').value=savedValue('email2');infoBox()}
 async function saveDetails(){
   const old=savedValue('email');
   if(old&&'email' in edits&&edits.email.trim().toLowerCase()!==old.toLowerCase()&&!confirm('Send your letters from '+edits.email.trim()+' from now on?\n\nReplies to letters already sent still go to '+old+'. To keep reading those, add it to Other email addresses.'))return;
   const sent={...edits},r=await go('details',sent);
   if(!r)return;
-  if(r.code){$('infonote').textContent=r.output;return}
+  if(r.code){infoNote(r.output);return}
   for(const k in sent)if(edits[k]===sent[k])delete edits[k];  // not what you typed while it was saving
   if(!('email2' in edits))field('email2').value=savedValue('email2');
-  infoBox();$('infonote').textContent=Object.keys(edits).length?'Not saved yet.':'Saved.';
+  infoBox();infoNote(Object.keys(edits).length?'Not saved yet.':'Saved.');
 }
 function settingsBox(){
   const help=data.update.help;$('gethelp').hidden=$('helpnote').hidden=!help;if(help)$('gethelp').href=help;
+  $('version').textContent='Version '+data.update.version;
   $('setauto').checked=data.update.auto;$('setlists').checked=data.update.lists;$('setwork').checked=data.brokers.business;$('setreg').checked=data.brokers.registered;
   $('dailyrow').hidden=!data.daily;$('dailynone').hidden=!!data.daily||!data.daily_looked;
   $('dailyoff').hidden=$('doffnote').hidden=!data.daily||data.daily.on;$('don').checked=!!data.daily&&data.daily.on;

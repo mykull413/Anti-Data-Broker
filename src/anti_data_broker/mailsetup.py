@@ -1,12 +1,14 @@
 """Setting up how one of your email addresses is reached: with an app password, or through the Mozilla Thunderbird add-on.
 
 One set of questions for every place an address is set up or changed: Setup, the "mailbox" and
-"readers" commands, and the window the dashboard opens. An app password is tested before anything is saved. When the
+"readers" commands. The dashboard has the same as boxes on its page (save_typed). An app password is tested before anything is saved. When the
 test fails, it says so and offers Thunderbird.
 
 `state`: your records, when the caller holds them and saves them itself; None reads and saves them here, with the
 lock held only for the moment of writing, so nothing waits while you look for an app password."""
 
+import base64
+import binascii
 import re
 import sys
 
@@ -107,10 +109,10 @@ def ask_server(question, guess, shape=mailboxes.HOST):
         print('That does not look like a mail server name, such as ' + guess + '.' + (' Type T to use Thunderbird instead.' if storage.windows() else ''))
 
 
-def servers(state, address, given=''):
-    """The servers to sign in to: {'imap', 'smtp', 'port', 'help', 'typed'}. Any the program cannot find, you are asked
-    for; None when you would rather use Thunderbird. `given`: the reading server, when you named it already."""
-    main, domain = is_main(state, address), mailboxes.domain_of(address)
+def found_servers(state, address, given=''):
+    """The servers the program can find by itself: {'imap', 'smtp', 'port', 'help', 'typed', 'own'}. What you set, then what
+    worked before, comes first. `given`: the reading server, when you named it already."""
+    main = is_main(state, address)
     found = dict(mailboxes.find_servers(address), typed=False)
     if main:  # what you set yourself, then what worked before, comes first
         saved = outbound.saved_servers(look(state)['profile'])
@@ -128,6 +130,12 @@ def servers(state, address, given=''):
         found['own'] = {} if given else reader.get('own') or {}
         given = given or reader.get('host', '')
     found['imap'] = given or found['imap']
+    return found
+
+
+def servers(state, address, given=''):
+    """The servers to sign in to. Any the program cannot find, you are asked for; None when you would rather use Thunderbird."""
+    main, domain, found = is_main(state, address), mailboxes.domain_of(address), found_servers(state, address, given)
     if found['help']:
         print('\n' + found['help'] + ('\n(The Thunderbird add-on works on Windows only.)' if 'Thunderbird' in found['help'] and not storage.windows() else ''))
     if found['imap'] and (found['smtp'] or not main):
@@ -260,6 +268,92 @@ def keep(state, address, found, secret):
 def can_change(state, address):
     """Whether other servers can be typed here: not while the settings file or the environment names them."""
     return not (is_main(state, address) and (outbound.own_server('IMAP')[0] or outbound.own_server('SMTP')[0]))
+
+
+# --- The dashboard: the same, with everything typed on its page --------------------------------------------------------
+
+def page_settings(state, address):
+    """What the dashboard shows beside an address: the servers and settings in use (or known), and whether a password is
+    saved, never the password. Nothing is looked up online: the page asks for this every time it is drawn."""
+    main, known = is_main(state, address), mailboxes.known(mailboxes.domain_of(address))
+    saved = outbound.saved_servers(state.get('profile') or {}) if main else mailboxes.readers(state).get(address) or {}
+    own, (smtp, port) = saved.get('own') or {}, mailboxes.SENDING.get(known[0], ('', None)) if known else ('', None)
+    imap = saved.get('imap' if main else 'host') or (known[0] if known else '')
+    out = {'saved': bool(saved_password(state, address)), 'known': bool(imap), 'help': known[1] if known else '', 'google': known == mailboxes.GOOGLE, 'closed': known == mailboxes.CLOSED,
+           'fixed': not can_change(state, address), 'imap': imap, 'imap_port': own.get('imap_port') or 993, 'user': own.get('user', ''), 'certificate': bool(own.get('certificate'))}
+    out['imap_security'] = own.get('imap_security') or 'ssl'
+    if main:
+        out.update(smtp=saved.get('smtp') or smtp, smtp_port=own.get('smtp_port') or saved.get('port') or port or 587)
+        out['smtp_security'] = own.get('smtp_security') or ('ssl' if out['smtp_port'] == 465 else 'starttls')
+    return out
+
+
+def typed_servers(state, address, found, typed):
+    """The server settings typed on the page, checked."""
+    main = is_main(state, address)
+    if not can_change(state, address):
+        raise errors.Oops('Your settings file names the mail servers of this address. Change them there, or take those lines out.')
+    text = lambda key: str(typed.get(key) or '').strip()
+    found, own = dict(found, help=''), {}
+    for kind, words in (('imap', 'Reading (IMAP)'), ('smtp', 'Sending (SMTP)'))[:2 if main else 1]:
+        found[kind] = text(kind).lower()
+        if not re.fullmatch(mailboxes.OWN_HOST, found[kind]):
+            raise errors.Oops('Type the name of the ' + words + ' server, such as ' + kind + '.' + mailboxes.domain_of(address) + '.')
+        if not re.fullmatch(r'[0-9]{1,5}', text(kind + '_port')) or not 1 <= int(text(kind + '_port')) <= 65535:
+            raise errors.Oops(words + ' port: a number between 1 and 65535.')
+        if text(kind + '_security') not in ('ssl', 'starttls'):
+            raise errors.Oops(words + ' encryption: ssl or starttls. The program never signs in without encryption.')
+        own.update({kind + '_port': int(text(kind + '_port')), kind + '_security': text(kind + '_security')})
+    if main:
+        found['port'] = own['smtp_port']
+    if text('user') and text('user').lower() != address:
+        own['user'] = text('user')
+    certificate = '' if typed.get('no_certificate') else (found.get('own') or {}).get('certificate', '')
+    if text('certificate'):
+        try:
+            certificate = outbound.certificate_text(base64.b64decode(text('certificate'), validate=True))
+        except binascii.Error:
+            raise errors.Oops('That certificate file could not be read.') from None
+    return dict(found, own={**own, **({'certificate': certificate} if certificate else {})})
+
+
+def save_typed(given):
+    """Test what was typed on the dashboard for one address, and save it when it works: {'address', 'password', 'servers',
+    'lookup'}. An empty password means the saved one; without 'servers', those in use or known are kept."""
+    address, state = str(given.get('address') or '').strip().lower(), storage.load()
+    if address not in mailboxes.own_addresses(state):
+        raise errors.Oops('That is not one of your addresses. Add it above and press Save my details first.')
+    if mailboxes.known(mailboxes.domain_of(address)) == mailboxes.CLOSED:
+        raise errors.Oops(mailboxes.CLOSED[1])
+    secret = winsys.without_gaps(str(given.get('password') or '')) or saved_password(state, address)
+    if not secret:
+        raise errors.Oops('Type the password first.')
+    if re.search(r'[\x00-\x1f\x7f]', secret):
+        raise errors.Oops('That password has characters a mail server does not take.')
+    main, domain = is_main(state, address), mailboxes.domain_of(address)
+    if given.get('servers'):
+        now = outbound.own_settings(state['profile']) if main else (mailboxes.readers(state).get(address) or {}).get('own') or {}
+        found = typed_servers(state, address, {'own': now}, given['servers'])
+    else:
+        found = found_servers(state, address)
+        if given.get('lookup') and not found['help'] and not (found['imap'] and (found['smtp'] or not main)):
+            listed = mailboxes.directory_servers(domain)
+            found['imap'] = found['imap'] or listed['imap']
+            if not found['smtp']:
+                found.update(smtp=listed['smtp'], port=listed['port'])
+        if not found['imap'] or main and not found['smtp']:
+            raise errors.Oops(found['help'] or 'The program does not know the mail server of ' + domain + '. Open Server settings and fill it in: your provider\'s help pages list it.')
+    instead = ' You can also choose the Mozilla Thunderbird Add-on for this address.' if storage.windows() else ''
+    try:
+        test(None, address, found, secret)
+    except errors.Oops as problem:
+        raise errors.Oops('It did not work, so nothing was changed. ' + str(problem) + instead) from None
+    keep(None, address, found, secret)
+    print('It works. ' + address + (' sends your letters and gets the replies.' if main else ' is read. Nothing is ever sent from it.'))
+    if not storage.windows():
+        print('The password is in a file that only you can open. It is not encrypted.')
+    if main and in_settings_file() and secret != in_settings_file():
+        print('But the FDB_SMTP_PASS line in your settings file is used before it. Take that line out, so that the new one counts.')
 
 
 GOOGLE_STEPS = ('  1. Sign in to that Google account in your browser.\n'

@@ -57,7 +57,7 @@ Double-click **Anti Data Broker** on your desktop. A page opens in your browser.
 - the daily run's log
 - **Non-Data Brokers**, one of the totals at the top: social media, shops and big tech, with links to opt out, download your data or delete your account. Click it to list them, and click a company for its website and privacy email. They are not data brokers, so the program never writes to them.
 
-It has a button for every command. An app password is typed in a console window of its own.
+It has a button for every command. At the bottom of the right side you can see which version you have.
 
 ### Your info and Settings
 
@@ -235,9 +235,9 @@ Any email address works, whatever its provider. For each one you choose how the 
 | **App Password** | A code you make in that account's security settings. The program signs in by itself. | Gmail |
 | **Mozilla Thunderbird Add-on** | Thunderbird, a free mail app, signs in with the provider's own window, and our add-on for it reads and sends. No app password needed. | Every other address |
 
-The default is only a suggestion. Gmail is the only provider known to work with app passwords so far, but you can try one for any address. The program tests it first. If the test fails, it tells you, keeps whatever worked before, and offers Thunderbird. You can also try another password, or choose **Change the server settings** if the servers the program knows are wrong or out of date: your provider's help pages list the right ones.
+The default is only a suggestion. Gmail is the only provider known to work with app passwords so far, but you can try one for any address. The program tests it first. If the test fails, it tells you, keeps whatever worked before, and offers Thunderbird. You can also try another password, or open **Server settings** if the servers the program knows are wrong or out of date: your provider's help pages list the right ones.
 
-For an app password the program needs the provider's mail servers. It knows more than 150 kinds of address, listed below, and checks the domain's mail record for others. With your OK it also asks Thunderbird's public list of providers, which is sent only the domain. If nothing finds them, you can type the server names from your provider's help pages, or type `T` to use Thunderbird, which finds them itself.
+For an app password the program needs the provider's mail servers. It knows more than 150 kinds of address, listed below, and checks the domain's mail record for others. With your OK it also asks Thunderbird's public list of providers, which is sent only the domain. If nothing finds them, you can type the server names from your provider's help pages, or use Thunderbird, which finds them itself.
 
 The program already knows the servers of these, so you only paste a password. It tells you where to find or make it:
 
@@ -257,7 +257,15 @@ Knowing the servers does not mean that the provider accepts a password from this
 - **Proton Mail** lets mail apps in only through its paid Bridge program, which you would add to Thunderbird.
 - **Tuta** and **HEY** let no other mail program in at all, not even Thunderbird. Use another address for your letters.
 
-To change it later, use **Your email addresses** in **Your info and Settings** on the dashboard, or a command prompt in this folder:
+To change it later, open **Your info and Settings** on the dashboard. Under **Your email addresses**, each address has its own box:
+
+1. Choose how the program reaches it.
+2. For an app password, type it and press **Test and save**. It is hidden while you type; tick **Show password** to see it.
+3. When it says **It works**, it is saved. If it doesn't work, it says why, and nothing is changed.
+
+The password is saved encrypted on this computer. The dashboard never shows it again, only that one is saved.
+
+You can do the same from a command prompt in this folder:
 
 ```powershell
 .\Setup.cmd mailbox
@@ -280,15 +288,9 @@ You can use a mail server you or your company runs, instead of Gmail or another 
 - **Mozilla Thunderbird Add-on:** if the address already works in Thunderbird, choose this. Thunderbird handles all the server settings.
 - **App Password:** the program signs in to your server by itself. Use the password of your mailbox, or an app password if your server has them.
 
-For an app password, open a command prompt in this folder and use your own address:
+For an app password, open **Your info and Settings** on the dashboard. In the box of your address, choose **App Password** and open **Server settings**:
 
-```powershell
-.\Setup.cmd mailbox you@example.com app-password
-```
-
-When it asks whether the mail server **needs settings of its own**, type `y`. Press Enter at any question to keep what is in brackets:
-
-| Question | What it is | Usual |
+| Setting | What it is | Usual |
 |---|---|---|
 | Reading (IMAP) server | The server that holds your mail. A name or an IP address | `imap.` and your domain |
 | Reading port and encryption | How the program connects to it | 993 with `ssl`, or 143 with `starttls` |
@@ -297,9 +299,11 @@ When it asks whether the mail server **needs settings of its own**, type `y`. Pr
 | Sign-in name | Only if your server wants something else than your email address | Your email address |
 | Certificate file | Only if you made your server's certificate yourself: its `.crt`, `.cer` or `.pem` file | None |
 
-The program then signs in to both servers to test the settings. **It sends nothing.** You are ready when it says **It works**. If it doesn't, it says why and you can correct your answers. To change something later, run the same command again.
+Type the password and press **Test and save**. The program then signs in to both servers to test the settings. **It sends nothing.** You are ready when it says **It works**. If it doesn't, it says why and you can correct it. To change only the settings later, leave the password empty: the saved one is used.
 
-- It works for your [other addresses](#replies-at-your-other-addresses) too. Those are only read, so you are not asked about a sending server.
+`.\Setup.cmd mailbox you@example.com app-password` asks the same questions in a command prompt.
+
+- It works for your [other addresses](#replies-at-your-other-addresses) too. Those are only read, so they have no sending server.
 - The password is saved encrypted, like any app password. The program keeps its own copy of the certificate, so you can move or delete the file. Never give it the file with the server's private key.
 - The certificate has to be for the server name you type.
 - Mail is always encrypted. A server without encryption or without a password doesn't work.
@@ -314,7 +318,7 @@ Setup can read those addresses too, each with its own app password or through Th
 - A **"your data is deleted"** or **"we have nothing on you"** reply updates the request, as with letters.
 - **Your email addresses**, in **Your info and Settings** on the dashboard, shows when each was last read, or what went wrong.
 
-To add one later, press **+ New email** beside **Other email addresses**, in **Your info and Settings** on the dashboard, type it and press **Save my details**. To read one with an app password without adding it to your details, from a command prompt in this folder:
+To add one later, press **+ New email** beside **Other email addresses**, in **Your info and Settings** on the dashboard, type it and press **Save my details**. Its own box then shows below, where you choose how it is read. To read one with an app password without adding it to your details, from a command prompt in this folder:
 
 ```powershell
 .\Setup.cmd readers add you@example.com
@@ -387,10 +391,7 @@ Use your Windows password when it asks, not your PIN.
 
 **3. Open the address it prints** in the browser on your own computer. It starts with `http://127.0.0.1:8123/`. Leave the terminal open while you use the dashboard. When you close its tab, it stops by itself after about 20 seconds.
 
-A few buttons open a window on the PC itself, where you can't see it. Do those things this way instead:
-
-- **App passwords and mail settings:** sign in with `ssh you@your-pc`, go to the program's folder and run `.\Setup.cmd mailbox`.
-- **View Email:** in **Your info and Settings**, set saved emails to open in the built-in reader.
+**View Email** opens a window on the PC itself, where you can't see it. In **Your info and Settings**, set saved emails to open in the built-in reader.
 
 **The browser button works this way too.** In the dashboard, click **Forms**, then **Put the extension on this computer**. Make a new folder, for example inside Documents, choose it and allow the page to write there. Then follow the steps it shows. You do this once. New forms and changed details reach the button by themselves while the dashboard is open, and the dashboard updates the button as well.
 
