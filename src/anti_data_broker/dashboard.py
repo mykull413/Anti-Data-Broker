@@ -454,7 +454,7 @@ STATE_NOTES = {
     'answered': 'They made an excuse, such as asking for ID, and the tool answered it. Waiting for them again.',
     'answer_waiting': 'The tool wrote an answer to their reply. It goes out with the next send.',
     'refused': 'They refused even after the tool answered back. A final notice gives them 7 days; after that they move to Refused to Delete.',
-    'opted_out': 'They refuse to delete you, but they say they opted you out: your data should no longer be sold or shared, though they keep it. The program sends them nothing more and waits for nothing. To try them again, such as after a new law in your state, press Manage.',
+    'opted_out': 'They did not delete you, but they say they opted you out: your data should no longer be sold or shared, though they may keep it. The program sends them nothing more and waits for nothing. To try them again, such as after a new law in your state, press Manage.',
     'wont_delete': 'They refuse to delete you: because of the state you live in, or by refusing twice and letting the final notice run out. You can complain about them: open Filing a Complaint, above the list, to see how. The program sends them nothing more and waits for nothing. To try them again, press Manage.',
     'bounced': 'The email to them bounced, so the address no longer works. The next inbox check looks on their website for another address or a form, so there is nothing for you to do yet.',
     'unreachable': 'No known address or form of theirs works, so there is nothing for you to do. Their website is looked at again each month.',

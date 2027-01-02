@@ -386,7 +386,7 @@ class MisreadReplyTests(FdbCase):
 
     def test_put_right_a_refusal_taken_for_a_deletion(self):
         self.saved(NOT_YOUR_STATE, 'done', '<s1@x>', self.now)
-        self.request['state'] = 'done'
+        self.request.update(state='done', law='us_other')
         self.assertEqual(inbound.put_right(self.state), [{'broker': 'Moment Data', 'kind': 'turned_away'}])
         self.assertEqual((self.request['state'], self.request['before_refusal'].get('opted_out')), ('wont_delete', True))
 
@@ -394,6 +394,72 @@ class MisreadReplyTests(FdbCase):
         for said, text in ((True, NOT_YOUR_STATE), (True, 'Your opt-out request has been processed.'), (True, 'You have been opted out.'), (False, 'If you ask by our form, your opt-out request is processed.'),
                            (False, 'Where the law requires it, we have processed your opt-out request.'), (False, 'We have not processed your opt-out.'), (False, 'We cannot process the request.')):
             self.assertEqual(replies.opted_out(text), said, text)
+
+    OPTED = 'Hello, your request to opt out of the sale or sharing of your personal information has been processed. No further action is needed for this request.'
+
+    def under(self, law, text=OPTED, **changes):
+        """What one mail does to a fresh request written under this law."""
+        for old in ('before_refusal', 'put_right', 'reminded', 'via', 'notice_due'):
+            self.request.pop(old, None)
+        self.state['mail'] = []
+        self.request.update({'state': 'sent', 'law': law, 'replies': [], 'answers': [], 'log': [], 'sent_at': self.now - 60, 'due_at': self.now + 40 * 86400, **changes})
+        return replies.read_reply(self.state, self.request['ref'], text, at=self.now)['kind']
+
+    def complained(self):
+        return [c['ref'] for c in tracker.complaints(self.state)]
+
+    def test_an_opt_out_alone_is_told_from_a_deletion(self):
+        for alone, text in ((True, self.OPTED), (True, 'Your opt-out request was resolved.'), (True, 'We resolved your Do Not Sell or Share request.'), (True, 'The information you gave us is on our suppression list.'),
+                            (True, 'Re: State privacy law deletion and opt-out request. We have completed your request. We have added the details to our suppression list.'),
+                            (False, 'We have deleted your data and added you to our suppression list.'), (False, 'Your listing was successfully opted out. It has been removed from our website.'),
+                            (False, 'We hold no record of you. Your opt-out request has been processed, and we no longer have your data.'), (False, 'We do not maintain a database of individuals. We have added your details to our suppression list.'),
+                            (False, 'We received your privacy request and have taken care of it. The addresses you gave were added to our opt-out list.'), (False, 'Your request has been completed.')):
+            self.assertEqual(replies.only_opted_out(text), alone, text)
+
+    def test_an_opt_out_alone_ends_it_only_where_no_law_helps(self):
+        for law in ('us_other', 'policy'):
+            self.assertEqual(self.under(law), 'suppressed')
+            self.assertEqual((self.request['state'], self.request['before_refusal']['opted_out'], self.complained(), self.state['mail']), ('wont_delete', True, [], []), law)
+        for law in ('ccpa', 'co_cpa', 'gdpr'):
+            self.assertEqual(self.under(law), 'suppressed')
+            self.assertEqual(self.request['state'], 'acknowledged', law)
+        self.request.update(due_at=self.now - 60)
+        self.assertEqual(len(tracker.chase(self.state)['reminders']), 1, 'the reminder asks for the deletion')
+        self.under('ccpa', via='form')
+        self.assertEqual(self.request['state'], 'done', 'their opt-out form is settled by it, as in the original')
+
+    def test_a_refusal_for_your_state_is_answered_where_a_law_applies(self):
+        self.assertEqual((self.under('us_other', NOT_YOUR_STATE), self.request['state'], self.state['mail'], self.complained()), ('turned_away', 'wont_delete', [], []))
+        self.assertEqual((self.under('ccpa', NOT_YOUR_STATE), self.request['state'], [m['label'] for m in self.state['mail']]), ('refused', 'answered', ['answer-refused']))
+        self.state['mail'] = []  # the answer went out
+        replies.read_reply(self.state, self.request['ref'], NOT_YOUR_STATE, at=self.now + 5)
+        self.assertEqual((self.request['state'], [m['label'] for m in self.state['mail']]), ('refused', ['final-notice']))
+        self.under('us_other', 'We do not process deletion requests from your state, as it has no privacy law.')
+        self.assertEqual((self.request['state'], self.complained()), ('wont_delete', [self.request['ref']]), 'no opt-out either: you can still complain')
+
+    def test_after_an_opt_out_alone_their_later_mail_still_counts(self):
+        again = lambda text: replies.read_reply(self.state, self.request['ref'], text, at=self.now + 5) and self.request['state']
+        self.under('us_other')
+        self.assertFalse(inbound.closed(self.request))
+        self.assertEqual(again('We received your request.'), 'wont_delete')
+        self.assertEqual(again(self.OPTED), 'wont_delete')
+        self.assertEqual(again('We received your request to delete your data. We will delete it from our systems and confirm within 90 days.'), 'acknowledged')
+        self.under('us_other')
+        self.assertEqual(again('We have deleted your personal information.'), 'done')
+        self.under('us_other', NOT_YOUR_STATE)
+        self.assertTrue(inbound.closed(self.request), 'they said no')
+
+    def test_put_right_an_opt_out_taken_for_a_deletion(self):
+        promise = 'We received your request to delete your data. We will delete it from our systems and confirm within 90 days.'
+        for law, mails, state in (('us_other', [(self.OPTED, 'done')], 'wont_delete'), ('ccpa', [(self.OPTED, 'done')], 'acknowledged'),
+                                  ('us_other', [(self.OPTED, 'done'), (promise, 'received')], 'acknowledged'), ('us_other', [('We have deleted your data.', 'done')], 'done')):
+            self.under(law)
+            self.request.pop('before_refusal', None)
+            self.request.update(state='done', replies=[])
+            for n, (text, kind) in enumerate(mails):
+                self.saved(text, kind, '<o%d%s%s@x>' % (n, law, len(mails) + len(text)), self.now + n * 3600 - 7200)
+            inbound.put_right(self.state)
+            self.assertEqual(self.request['state'], state, (law, mails))
 
     def test_put_right_a_request_closed_by_mistake(self):
         for text, kind, state in ((AUTO_FORM, 'use_form', 'form'), (US_FORM, 'use_form', 'form'), (AD_ID_PORTAL, 'wants_ad_id', 'message')):

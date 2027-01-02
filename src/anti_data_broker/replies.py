@@ -390,7 +390,39 @@ def opted_out(text):
     return any(re.search(OPTED_OUT, said) and not re.search(r'\b(?:if|where|unless|once|when|whether|not)\b', said) for said in re.split(r'(?<=[.!?;])\s+', ' '.join(str(text).lower().split())))
 
 
+# More ways to say that an opt-out is done, in a mail that may be about nothing else.
+OPT_OUT_DONE = (SUPPRESSION + '|' + OPTED_OUT + r"|\brequest to opt[- ]?out\b[^.!?;]{0,120}? (?:has been|was|is) (?:now )?(?:successfully )?(?:processed|completed|honou?red|resolved)\b"
+                r"|\b(?:processed|completed|honou?red|resolved) your (?:[\w-]+ ){0,4}?(?:opt[- ]?out|do[- ]not[- ](?:sell|share))\b|\b(?:is|are) (?:now )?on our (?:[\w-]+ )?(?:suppression|opt[- ]?out) list\b")
+# Any word of a deletion, whoever says it, leaves the mail to the other rules. So does "we have taken care of it", said of the whole request.
+OF_DELETING = r"\b(?:taken care of|delet|eras|remov|purg|destr[ou]|wip(?:ed?|ing)\b|scrub|tak(?:en?|ing) (?:it |them )?down|no longer (?:have|hold|store|keep)|(?:do(?:es)? not|do(?:es)?n['’]t) (?:have|hold|store|keep|maintain))"
+WILL_DELETE = r"\bwe(?: will|['’]ll| shall| are going to) (?:(?!not\b)[\w-]+ ){0,3}?(?:delete|erase|remove) (?:it|them|all|any|the|your)\b"
+
+
+def only_opted_out(text):
+    """Whether a mail that reads as done says only that you are opted out, or on their do-not-sell list, and nothing of a deletion."""
+    flat = re.sub(r'\bdeletion (?:and|&|/) ?opt[- ]?out request', ' ', ' '.join(str(text).lower().split()))  # the subject of your own letter
+    return bool(re.search(OPT_OUT_DONE, flat)) and not re.search(OF_DELETING, flat)
+
+
+def promises_deletion(text):
+    """Whether they say, without an if, that they will delete you."""
+    return any(re.search(WILL_DELETE, said) and not re.search(r'\b(?:if|where|unless|once|when|whether|extent)\b', said) for said in re.split(r'(?<=[.!?;])\s+', ' '.join(str(text).lower().split())))
+
+
+def opt_out_alone(request, text):
+    """Whether a mail read as done only opted you out, where that is not what the request asked. As in the original project,
+    an opt-out does settle their form where a law stands behind it; one filled in for each address goes on as it was."""
+    return not request.get('rounds') and not (laws.has_law(request) and inbound.by_form(request)) and only_opted_out(text)
+
+
+def deletion_to_come(state, request):
+    """Whether an earlier mail of theirs promised the deletion: some handle the opt-out and the deletion one after the other."""
+    return any(promises_deletion(without_our_words(inbound.saved_mail(state, request, saved)[1], our_letters(state, request)))
+               for saved in request.get('replies') or () if saved.get('kind') == 'received')
+
+
 MEANING = {
+    'suppressed': 'They say they opted you out, and nothing about deleting you: they may still hold your data.',
     'each_email': 'They want a separate request for each of your email addresses.',
     'new_message': 'They left a message about your request in their own portal, and the email does not say what it is. Open it from the dashboard ("Messages to Read"), then press what it said.',
     'turned_away': 'They refuse to delete you because of the state you live in. The request is marked "Refused to Delete": nothing more is sent to them. To try them again, press Manage.',
@@ -1594,6 +1626,12 @@ def take_reply(state, ref, text, links, to, at):
     theirs = without_our_words(above_the_quote(request, text), our_letters(state, request))
     broker = state['brokers'][request['broker']]
     kind = classify(theirs, state.get('learned', ()), letter=request['body'], company=broker['name'])
+    if kind == 'done' and opt_out_alone(request, theirs):
+        kind = 'suppressed'
+    if kind == 'turned_away' and laws.has_law(request):
+        kind = 'refused'  # a law stands behind you there, so they are answered like anyone else who says no
+    if records.only_opted_out(request) and (kind in ('click_link', 'log_in', 'new_message') or kind == 'received' and promises_deletion(theirs)):
+        tracker.answered_late(request)  # the deletion goes on after all
     if kind == 'click_link' and re.search(SURVEY, theirs, re.I):
         kind = 'unclear'
     if request['state'] == 'id_wall' and not request.get('sent_at') and kind in inbound.FORM_KINDS:
@@ -1631,6 +1669,14 @@ def take_reply(state, ref, text, links, to, at):
     if kind == 'unclear':
         result['meaning'] += ' Then teach me, so I read the next one myself: teach KIND "a few words from it". KIND is one of: ' + ', '.join(k for k in MEANING if k != 'unclear') + '.'
     unusable = formcheck.unusable_form(request)
+    if request['state'] == 'wont_delete' and kind == 'suppressed':
+        request['before_refusal'] = {**(request.get('before_refusal') or {}), 'opted_out': True}
+        records.log(request, 'They say they opted you out. Still not deleted.')
+        return result
+    if records.only_opted_out(request) and kind not in SETTLED:
+        result['meaning'] = 'They opted you out before, and this changes nothing: nothing is sent.'
+        records.log(request, 'Kept as opted out only: a later reply read as ' + kind + ' changes nothing.')
+        return result
     if request['state'] == 'wont_delete' and kind not in SETTLED:
         # You marked them as refusing to delete you: nothing is written to them, and only word that it is deleted, or that
         # they hold nothing, changes that. Most often this is their automatic reply again.
@@ -1796,6 +1842,16 @@ def take_reply(state, ref, text, links, to, at):
             home = addresses.web_address(re.split(r'[;,\s]', str(broker.get('website') or '').strip())[0])  # some list many sites, their own first
             request.update(state='message', before_message=before, log_in=True, log_in_as=to, message_link=home if home.startswith('https://') else '')
             records.log(request, 'They want you to log in to your account with them' + (' (' + to + ')' if to else '') + ' and ask there.')
+    elif kind == 'suppressed':
+        if request['state'] in SETTLED:
+            pass
+        elif laws.has_law(request) or deletion_to_come(state, request):
+            request['state'] = 'acknowledged' if request['state'] == 'sent' else request['state']
+            result['meaning'] += ' The request stays open until they say you are deleted.'
+            records.log(request, 'They say they opted you out. The request stays open for the deletion.')
+        else:
+            tracker.refuses(state, ref, opted_out=True, unsaid=True)
+            result['meaning'] += ' No law in your area makes them do more, so it ends here, as "Refused to Delete (Opt-out Only)".'
     elif kind == 'turned_away':
         if request['state'] not in SETTLED:
             tracker.refuses(state, ref, opted_out=opted_out(theirs))

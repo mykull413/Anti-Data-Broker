@@ -98,8 +98,9 @@ CLOSED = ('done', 'no_record', 'refused', 'wont_delete', 'bounced', 'unreachable
 
 
 def closed(request):
-    """Whether its mail is not looked for. A broker moved to "Refused to Delete" for its silence may still answer."""
-    return request['state'] in CLOSED and not records.silent(request)
+    """Whether its mail is not looked for. A broker moved to "Refused to Delete" for its silence, or
+    for an opt-out alone, may still answer."""
+    return request['state'] in CLOSED and not records.silent(request) and not records.only_opted_out(request)
 
 # Providers whose bounces come from a sister domain: Gmail's come from googlemail.com.
 SISTER_DOMAINS = ({'gmail.com', 'googlemail.com'}, {'icloud.com', 'me.com', 'mac.com'})
@@ -1032,7 +1033,7 @@ def find_confirms(state):
     return found
 
 
-PUT_RIGHT_RULES = 9  # counts up when put_right learns more
+PUT_RIGHT_RULES = 10  # counts up when put_right learns more
 
 
 def saved_mail(state, request, saved):
@@ -1123,7 +1124,7 @@ def put_right(state):
     confirm took it off your list; an opt-out that leaves the deletion for later closed the request; a question about where
     you work, or for your phone's advertising ID, was answered as a refusal; a mail that sends you to their form, or asks for
     that ID, closed the request as if they held nothing; a mail that sends you to their form, or says they hold nothing,
-    was taken for a plain receipt; one that found nothing, refused, or left the real answer in their portal was taken for a deletion; one that holds nothing, or is deleting you, was taken for a demand. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
+    was taken for a plain receipt; one that found nothing, refused, only opted you out, or left the real answer in their portal was taken for a deletion; one that holds nothing, or is deleting you, was taken for a demand. The mail behind it is read once more. Returns what was found, as {broker, kind}."""
     found = []
     for request in state['requests'].values():
         kept = [r for r in request.get('replies') or [] if r.get('kind') not in ('unconfirmed', 'unclear')]
@@ -1145,6 +1146,8 @@ def put_right(state):
                 saved, wanted = read_as_receipt(state, request, kept), ('use_form', 'no_record')
         else:
             saved = last if last['kind'] == (now if now in ('done', 'no_record') else 'refused') else None
+            if now == 'done' and last['kind'] == 'received':  # an opt-out finished first, and then word that the deletion is still to come
+                saved = next((r for r in kept if r['kind'] == 'done'), None) if replies.deletion_to_come(state, request) else None
             wanted = {'done': ('received', 'no_record', 'turned_away', 'new_message', 'unclear'), 'no_record': ('use_form', 'wants_ad_id')}.get(now, ('wants_work', 'wants_ad_id'))
             if now in ('answered', 'refused', 'message') and (not saved or now == 'message'):
                 saved = last_demand(kept)
@@ -1157,7 +1160,9 @@ def put_right(state):
             text = words_of(message, part, part.get_content() if part else '')
         except (errors.Oops, OSError, LookupError, ValueError):  # no copy, or one that cannot be read
             continue
-        if replies.classify(replies.without_our_words(text, replies.our_letters(state, request)), state.get('learned', ())) not in wanted:
+        words = replies.without_our_words(text, replies.our_letters(state, request))
+        reads = replies.classify(words, state.get('learned', ()))
+        if reads not in wanted and not (now == 'done' and reads == 'done' and replies.opt_out_alone(request, words)):
             continue
         records.log(request, 'Their mail of ' + clock.day(saved['at']) + ', read again.')
         if now in ('done', 'no_record'):

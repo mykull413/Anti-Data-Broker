@@ -168,6 +168,12 @@ for _s in us_states.STATES.values():
     REGULATOR[_s['law']] = (_s['regulator'], _s['complain'])
 
 NOTICE_DAYS = 7
+NO_LAW = ('us_other', 'policy')  # what a letter goes by where no privacy law is known: another US state, and anywhere else
+
+
+def has_law(request):
+    """Whether a privacy law stands behind a request. Without one, a refusal for where you live, or an opt-out, is the end of it."""
+    return request['law'] not in NO_LAW
 
 
 # Setup works out which of PLACES someone is in from the country and state they typed, so most people never see the list.

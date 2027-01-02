@@ -187,6 +187,7 @@ class LookupMailboxTests(FdbCase):
 
     def test_a_form_refused_for_your_state_is_marked_refused_to_delete_and_can_be_put_back(self):
         due = self.request['due_at']
+        self.request['law'] = 'us_other'
         self.read({'INBOX': {b'1': mail('no-reply@formonly-broker.example', 'Request Closed', self.AWAY, '<s1@x>')}})
         self.assertEqual(self.request['state'], 'wont_delete')
         self.assertFalse(self.state.get('mail'), 'nothing is written to them')
@@ -203,6 +204,7 @@ class LookupMailboxTests(FdbCase):
             raw = b'Authentication-Results: mx.example.com; dmarc=' + checks.encode() + b' header.from=' + sender.split('@')[1].encode() + b'\r\n' + raw
             state = copy.deepcopy(self.state)
             request = state['requests'][self.request['ref']]
+            request['law'] = 'us_other'
             keep.keep(state, request['ref'], raw, ident='<s3@x>', kind='unconfirmed', how='domain')
             self.assertEqual([f['kind'] for f in inbound.read_left_alone_again(state)], ['turned_away'] if turned else [], (sender, checks))
             self.assertEqual(request['state'], 'wont_delete' if turned else 'sent')

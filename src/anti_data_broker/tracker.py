@@ -450,10 +450,11 @@ def not_listed(state, ref):
     return broker['name'] + ': closed as not holding you. Nothing more goes to them for it. If your listing turns up later, undo this from User log on the dashboard.'
 
 
-def refuses(state, ref, undo=False, opted_out=False):
+def refuses(state, ref, undo=False, opted_out=False, unsaid=False):
     """They will not delete you, such as a site that serves only states with a privacy law: the request is set aside for good.
     Nothing more is written to them, nothing waits for them and they are not asked again later. With `undo`, the request
-    goes back to where it was. `opted_out`: they did opt you out, which the dashboard shows next to the status."""
+    goes back to where it was. `opted_out`: they did opt you out, which the dashboard shows next to the status; `unsaid`:
+    and never said no to the deletion."""
     request = state['requests'].get(str(ref or '').strip().lower())
     if not request:
         raise errors.Oops('No request with reference ' + str(ref) + '.')
@@ -471,9 +472,9 @@ def refuses(state, ref, undo=False, opted_out=False):
     if request['state'] in ('done', 'no_record', 'wont_delete'):
         raise errors.Oops(name + ': this request is already closed (' + STATE_WORDS[request['state']] + ').')
     records.clear_mail(state, lambda item: item['ref'] == request['ref'], sent=False)
-    request['before_refusal'] = {'state': request['state'], 'due_at': request['due_at'], **({'opted_out': True} if opted_out else {})}
+    request['before_refusal'] = {'state': request['state'], 'due_at': request['due_at'], **({'opted_out': True} if opted_out else {}), **({'unsaid': True} if unsaid else {})}
     request.update(state='wont_delete', due_at=0)
-    records.log(request, 'They refuse to delete you' + (', but they opted you out' if opted_out else '') + ': nothing more is sent to them.')
+    records.log(request, ('They opted you out, and say nothing of deleting you' if unsaid else 'They refuse to delete you' + (', but they opted you out' if opted_out else '')) + ': nothing more is sent to them.')
     return name + ': marked as refusing to delete you. Nothing more goes to them, and nothing waits for them. To try them again later, press Manage.'
 
 
@@ -506,7 +507,7 @@ def silence_over(state):
                 or any(r['state'] not in WAITS or not r.get('due_at') or r['due_at'] >= now for r in others)):
             continue
         why = 'They never answered' if request['state'] == 'sent' else 'They did not carry it out'
-        request.update(before_refusal={'state': request['state'], 'due_at': request['due_at'], 'silent': True}, state='wont_delete', due_at=0)
+        request.update(before_refusal={'state': request['state'], 'due_at': request['due_at'], 'silent': True, **({'opted_out': True} if any(r.get('kind') == 'suppressed' for r in request.get('replies') or ()) else {})}, state='wont_delete', due_at=0)
         records.log(request, why + ', even after a reminder: moved to Refused to Delete.')
         rounds.settle(request)
         moved.append(state['brokers'][request['broker']]['name'])
@@ -605,6 +606,8 @@ def complaints(state):
         broker = state['brokers'][request['broker']]
         if request['ref'] in queued:  # a reminder or notice still waiting to go has not been ignored: nobody has it yet (issue 113)
             continue
+        if not laws.has_law(request) and request['state'] == 'wont_delete' and (request.get('before_refusal') or {}).get('opted_out'):
+            continue  # no law in your area makes them do more than that
         regulator, how = laws.REGULATOR[request['law']]
         quiet = ('never answered' if (request.get('before_refusal') or {}).get('state') == 'sent' else 'did not carry it out') + ', even after a reminder'
         why = (quiet if records.silent(request) else 'refused twice and ignored the final notice' if 'final_notice' in request['answers'] and request.get('notice_due', 0) < clock.now() and request['state'] not in ('done', 'no_record') else 'refuses to delete you' if request['state'] == 'wont_delete' else

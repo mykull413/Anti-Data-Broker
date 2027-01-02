@@ -36,6 +36,11 @@ def drop_confirm(request):
 SILENCE_DAYS = 14
 
 
+def only_opted_out(request):
+    """Whether it is closed because they opted you out and never said no to the deletion: a later mail of theirs still counts."""
+    return request['state'] == 'wont_delete' and bool((request.get('before_refusal') or {}).get('unsaid'))
+
+
 def silent(request):
     """Whether it is under "Refused to Delete" because they never answered or finished, not because they said no. Such a
     broker may still write: its mail is looked for, and brings the request back."""

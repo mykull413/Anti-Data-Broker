@@ -127,7 +127,7 @@ class WhichBrokerTests(FdbCase):
         with mock.patch.object(registry, 'corrections', return_value={'domains': {request['broker']: {'domains': ['oldname.example.org']}}}):
             self.state['brokers'][request['broker']].update(registry.usable({request['broker']: self.state['brokers'][request['broker']]})[request['broker']])
         found = self.mail('privacy@' + 'oldname.example.org', 'Old Name Privacy Request', said, '<m2@x.example>')
-        self.assertEqual((found['ref'], request['state'], other['state']), (request['ref'], 'done', 'sent'))
+        self.assertEqual((found['ref'], request['state'], other['state']), (request['ref'], 'acknowledged', 'sent'), 'opted out, and a law applies: the deletion is still open')
         self.assertNotEqual(replies.classify('Your opt-out request was resolved. Your deletion request is still being looked at.'), 'done')
 
     def walled(self):

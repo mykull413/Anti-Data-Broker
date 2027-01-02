@@ -76,7 +76,9 @@ def words_in(raw, state=None, request=None):
 
 
 def reading(state, request, said):
-    return replies.classify(said, state.get('learned', ()), letter=request.get('body') or '', company=state['brokers'][request['broker']]['name'])
+    kind = replies.classify(said, state.get('learned', ()), letter=request.get('body') or '', company=state['brokers'][request['broker']]['name'])
+    alone = getattr(replies, 'opt_out_alone', None)  # older rules, for `compare`, do not have it
+    return 'suppressed' if kind == 'done' and alone and alone(request, said) else kind
 
 
 def saved_replies(state, looked=()):
