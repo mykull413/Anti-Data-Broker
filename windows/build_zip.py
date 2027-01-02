@@ -151,7 +151,15 @@ def own_details():
                 for item in value:
                     walk(item)
         walk({key: value for key, value in profile.items() if key not in ('place', 'country', 'region', 'state')})
-    return found
+    return found - public_words()
+
+
+def public_words():
+    """What saved mail settings hold that says nothing about you: the servers of the big providers, which the program lists
+    for everyone, and the name of an encryption. A server of your own is not among them."""
+    sys.path.insert(0, str(ROOT / 'src'))
+    from anti_data_broker import mailboxes
+    return {'starttls', *mailboxes.SENDING, *(smtp for smtp, _ in mailboxes.SENDING.values())}
 
 
 def check(files):
