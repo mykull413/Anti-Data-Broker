@@ -301,12 +301,13 @@ def signed_by_sister(name, writer, subject):
 
 def whose_number(state, sent, text):
     """The request a mail names by the broker's own number for it, open or closed, or ''. Two companies may share one form and one
-    desk: the number tells their mail apart. Where both noted it, it belongs to the one that had it first."""
-    found = {}
+    desk: the number tells their mail apart. Where both noted it, it belongs to the one that had it first. The start of an address
+    of yours, once noted as such a number, is none: it is in mail from everyone."""
+    found, mine = {}, {address.split('@')[0].lower() for address in mailboxes.own_addresses(state)}
     for ref, request in sent.items():
         for line in request.get('log', []):
             noted = re.match(r'(\d{4}-\d\d-\d\d)\s+Their reference: (\S+)\.$', line)
-            if noted and len(noted[2]) >= 8 and re.search(r'\d', noted[2]) and re.search(r'[a-z]', noted[2], re.I) and re.search(r'(?<![\w-])' + re.escape(noted[2]) + r'(?![\w-])', text, re.I):
+            if noted and noted[2].lower() not in mine and len(noted[2]) >= 8 and re.search(r'\d', noted[2]) and re.search(r'[a-z]', noted[2], re.I) and re.search(r'(?<![\w-])' + re.escape(noted[2]) + r'(?![\w-])', text, re.I):
                 found[ref] = min(noted[1], found.get(ref, noted[1]))
     first = [ref for ref, day in found.items() if day == min(found.values())]
     return first[0] if len(first) == 1 else ''

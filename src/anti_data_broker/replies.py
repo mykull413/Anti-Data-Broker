@@ -1201,11 +1201,12 @@ THEIR_STAMP = r'#([A-Za-z]{2,8}-\d{3,})\b|\b((?:DSAR|DSR|REQ|CASE|TKT|INC)-\d{4,
 
 def their_ref(text, ours=''):
     """The first number a broker's reply gives its request, in its own spelling; '' if none. `ours` is the reply as the
-    rules read it, with every sentence of our own letters taken out: a number only in what we wrote is not theirs."""
+    rules read it, with every sentence of our own letters taken out: a number only in what we wrote is not theirs.
+    Nor is the start of an email address, as in "your request (name99@...)"."""
     for match in re.finditer(THEIR_LABEL + '|' + THEIR_STAMP, str(text), re.I):
         number = next(part for part in match.groups() if part).rstrip('-_')
         if (re.search(r'\d', number) and len(number) >= 4 and not re.fullmatch(r'req-[0-9a-f]{8}', number, re.I)
-                and not re.fullmatch(r'\d{1,4}[-_]\d{1,2}[-_]\d{1,4}', number) and (not ours or number.lower() in ours)):
+                and not re.fullmatch(r'\d{1,4}[-_]\d{1,2}[-_]\d{1,4}', number) and not re.match(r'[\w.+-]*@', str(text)[match.end():match.end() + 80]) and (not ours or number.lower() in ours)):
             return number
     return ''
 

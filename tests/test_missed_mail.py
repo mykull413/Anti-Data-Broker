@@ -117,6 +117,13 @@ class MissedMailTests(FdbCase):
         self.read('Your personal information has been deleted, as you asked in your privacy request.', 'privacy@' + 'moment.example', 'Privacy Request ABC-1000-004')
         self.assertEqual((self.moment['state'], self.other['state']), ('done', 'sent'))
 
+    def test_the_start_of_your_own_address_is_nobodys_number(self):
+        self.state['profile']['email2'] = 'somebody77@' + 'mail.example'
+        records.log(self.other, 'Their reference: somebody77.')
+        self.other['state'] = 'no_record'
+        self.read('Your personal information has been deleted, as you asked in your privacy request for somebody77@' + 'mail.example.', 'privacy@' + 'moment.example', 'Your privacy request')
+        self.assertEqual(self.moment['state'], 'done', self.moment['log'])
+
     def test_a_number_noted_by_both_belongs_to_the_first(self):
         self.moment['log'].append('2026-12-16  Their reference: QW34ERTY78.')
         self.other['log'].append('2026-12-20  Their reference: QW34ERTY78.')

@@ -621,6 +621,9 @@ class ReplyTests(FdbCase):
                      'For your case, call 1-800-PRIVACY.', 'Your request has been received.'):
             self.assertEqual(replies.their_ref(text), '', text)
         self.assertEqual(replies.their_ref('Ticket 55555', 'thank you for writing'), '')
+        for mine in ('somebody77@' + 'mail.example', 'some.body77@' + 'mail.example', 'body77.some@' + 'mail.example'):
+            self.assertEqual(replies.their_ref('We searched with what came with the request (' + mine + ') and found nothing.'), '', mine)
+            self.assertEqual(replies.their_ref('Your request (' + mine + ') is case 99887.'), '99887', mine)
         request = self.sent_request('california')
         ref = request['ref']
         first = replies.read_reply(self.state, ref, 'Re: ' + request['subject'] + '\n\nTicket #48213: we received your request.')
